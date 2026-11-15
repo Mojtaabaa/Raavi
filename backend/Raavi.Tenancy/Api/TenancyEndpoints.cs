@@ -99,6 +99,11 @@ public static class TenancyEndpoints
             return result.ToHttp(Results.Ok);
         });
 
+        var feat = api.MapGroup("/tenant/features").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.TenantAdministrator);
+        feat.MapGet(string.Empty, async (FeatureSettingsService svc, CancellationToken ct) => (await svc.GetAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        feat.MapPut(string.Empty, async (UpdateTenantFeaturesRequest body, FeatureSettingsService svc, CancellationToken ct) =>
+            (await svc.UpdateAsync(body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
         // ── System host, anonymous, rate-limited: login discovery by tenant code. ───────────────────
         api.MapGet("/discovery/tenants/{code}", async (string code, ITenantDirectory directory, ITenantUrlResolver urls, CancellationToken ct) =>
             {

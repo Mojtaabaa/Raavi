@@ -90,6 +90,28 @@ export interface JiraLinkContext {
   createdAt: string
 }
 
+export interface TaskJiraLink {
+  id: string
+  taskId: string
+  connectorId: string
+  connectorName: string
+  issueId: string
+  issueKey: string
+  summary: string | null
+  status: string | null
+  issueType: string | null
+  priority: string | null
+  assignee: string | null
+  projectKey: string | null
+  issueUrl: string | null
+  source: string
+  syncState: string
+  createdAt: string
+  createdByName: string | null
+  lastSyncedAt: string | null
+  lastSyncError: string | null
+}
+
 export interface PageJiraLink {
   id: string
   contentId: string
@@ -160,6 +182,16 @@ export const jiraLinksApi = {
     api<PageJiraLink>('POST', `/pages/${enc(contentId)}/jira-links`, body),
   refresh: (contentId: string, linkId: string) => api<PageJiraLink>('POST', `/pages/${enc(contentId)}/jira-links/${enc(linkId)}/refresh`, {}),
   unlink: (contentId: string, linkId: string) => api<void>('DELETE', `/pages/${enc(contentId)}/jira-links/${enc(linkId)}`),
+}
+
+export const taskJiraLinksApi = {
+  list: (taskId: string) => api<TaskJiraLink[]>('GET', `/tasks/${enc(taskId)}/jira-links`),
+  create: (taskId: string, body: { connectorId: string; projectKey: string; issueTypeId: string; summary: string; description?: string }) =>
+    api<TaskJiraLink>('POST', `/tasks/${enc(taskId)}/jira-links/create`, body),
+  link: (taskId: string, body: { connectorId: string; issueKeyOrId: string }) =>
+    api<TaskJiraLink>('POST', `/tasks/${enc(taskId)}/jira-links`, body),
+  refresh: (taskId: string, linkId: string) => api<TaskJiraLink>('POST', `/tasks/${enc(taskId)}/jira-links/${enc(linkId)}/refresh`, {}),
+  unlink: (taskId: string, linkId: string) => api<void>('DELETE', `/tasks/${enc(taskId)}/jira-links/${enc(linkId)}`),
 }
 
 export const webhooksApi = {

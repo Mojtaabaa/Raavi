@@ -32,7 +32,7 @@ public sealed partial class TenantDeletionService(
     private static readonly string[] KeptSchemas = ["audit", "system", "hangfire", "sys", "INFORMATION_SCHEMA"];
 
     /// <summary>Tenant-owned tables of the system schema; <c>Tenants</c>, <c>TenantDomains</c> and the system audit log stay.</summary>
-    private static readonly string[] TenancyOwnedTables = ["system.TenantSettings", "system.TenantBranding", "system.TenantLogos"];
+    private static readonly string[] TenancyOwnedTables = ["system.TenantSettings", "system.TenantBranding", "system.TenantFeatureFlags", "system.TenantLogos"];
 
     public const int MaxPasses = 8;
 

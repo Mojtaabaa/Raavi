@@ -3,7 +3,7 @@ import CalendarDateInput from '@/app/CalendarDateInput.vue'
 import UserAvatar from '@/app/UserAvatar.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
@@ -14,7 +14,15 @@ import Textarea from 'primevue/textarea'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
-import { tasksApi, type Task, type TaskAssigneeRole, type TaskChecklist, type TaskPriority } from '@/core/api/tasks'
+import {
+  tasksApi,
+  type Task,
+  type TaskAssigneeRole,
+  type TaskChecklist,
+  type TaskInboxItem,
+  type TaskInboxSourceKind,
+  type TaskPriority,
+} from '@/core/api/tasks'
 import { wikiApi, contentRoute, type Space } from '@/core/api/wiki'
 import { errorMessage } from '@/core/api/errors'
 import { formatDate } from '@/core/i18n/locales'
@@ -22,7 +30,17 @@ import { useLocaleStore } from '@/stores/locale'
 import PrincipalPicker from '@/modules/wiki/components/PrincipalPicker.vue'
 import TaskCollaborationPanel from '@/modules/tasks/TaskCollaborationPanel.vue'
 import TaskTimePanel from '@/modules/tasks/TaskTimePanel.vue'
+import TaskKanbanBoard from '@/modules/tasks/TaskKanbanBoard.vue'
+import TaskTimelineView from '@/modules/tasks/TaskTimelineView.vue'
+import TaskWorkloadView from '@/modules/tasks/TaskWorkloadView.vue'
+import TaskAllocationEditor from '@/modules/tasks/TaskAllocationEditor.vue'
+import TaskRelatedPagesPanel from '@/modules/tasks/TaskRelatedPagesPanel.vue'
+import TaskLinkedJiraPanel from '@/modules/tasks/TaskLinkedJiraPanel.vue'
+import TaskRemindersPanel from '@/modules/tasks/TaskRemindersPanel.vue'
+import TaskRecurrencePanel from '@/modules/tasks/TaskRecurrencePanel.vue'
 import { formatDuration } from '@/modules/tasks/duration'
+import TaskAiPanel from '@/modules/tasks/TaskAiPanel.vue'
+import TaskAnalyticsView from '@/modules/tasks/TaskAnalyticsView.vue'
 
 /**
  * Tasks (Phase 9a + ADR-056). Under a space: create/edit/export need Edit; archive soft-hides.
@@ -30,6 +48,7 @@ import { formatDuration } from '@/modules/tasks/duration'
  */
 const { t, te } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const toast = useToast()
 const confirm = useConfirm()
 const locale = useLocaleStore()
@@ -47,7 +66,33 @@ const tasks = ref<Task[]>([])
 const space = ref<Space | null>(null)
 const loading = ref(true)
 const filter = ref<'Open' | 'Done' | 'All'>('Open')
+const sourceKind = ref<TaskInboxSourceKind>('Native')
+const inboxItems = ref<TaskInboxItem[]>([])
+const sourceKinds = computed(() => [
+  { value: 'Native' as const, label: t('tasks.sourceNative') },
+  { value: 'Jira' as const, label: t('tasks.sourceJira') },
+  { value: 'All' as const, label: t('tasks.sourceAll') },
+])
 const showArchived = ref(false)
+type TaskLayout = 'list' | 'board' | 'timeline' | 'workload' | 'analytics'
+const layout = ref<TaskLayout>(
+  route.query.view === 'board'
+    ? 'board'
+    : route.query.view === 'timeline'
+      ? 'timeline'
+      : route.query.view === 'workload'
+        ? 'workload'
+        : route.query.view === 'analytics'
+          ? 'analytics'
+          : 'list',
+)
+const layoutOptions = computed(() => [
+  { value: 'list' as const, label: t('tasks.viewList') },
+  { value: 'board' as const, label: t('tasks.viewBoard') },
+  { value: 'timeline' as const, label: t('tasks.viewTimeline') },
+  { value: 'workload' as const, label: t('tasks.viewWorkload') },
+  { value: 'analytics' as const, label: t('tasks.viewAnalytics') },
+])
 const filters = computed(() => [
   { value: 'Open', label: t('tasks.filterOpen') },
   { value: 'Done', label: t('tasks.filterDone') },
@@ -59,6 +104,12 @@ const priorities = computed(() =>
     label: t(`tasks.priority${value}`),
   })),
 )
+
+const taskTemplates = ref<{ id: string; name: string }[]>([])
+const selectedTemplateId = ref<string | null>(null)
+const templateSaving = ref(false)
+const saveTemplateOpen = ref(false)
+const saveTemplateName = ref('')
 
 const editing = ref<Task | 'new' | null>(null)
 const form = ref({
@@ -87,7 +138,64 @@ const roots = computed(() => tasks.value.filter((t) => !t.parentTaskId || !tasks
 const childrenOf = (id: string) => tasks.value.filter((t) => t.parentTaskId === id)
 
 const fail = (e: unknown) => toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 6000 })
+
+async function createFromTemplate() {
+  if (!spaceKey.value || !selectedTemplateId.value) return
+  try {
+    const task = await tasksApi.createFromTemplate(spaceKey.value, selectedTemplateId.value)
+    selectedTemplateId.value = null
+    await load()
+    openEditor(task)
+    toast.add({ severity: 'success', summary: t('tasks.templateApplied'), life: 2500 })
+  } catch (e) {
+    fail(e)
+  }
+}
+
+async function confirmSaveTemplate() {
+  if (!editing.value || editing.value === 'new' || !saveTemplateName.value.trim()) return
+  templateSaving.value = true
+  try {
+    await tasksApi.saveAsTemplate(editing.value.id, { name: saveTemplateName.value.trim() })
+    saveTemplateOpen.value = false
+    saveTemplateName.value = ''
+    if (spaceKey.value) taskTemplates.value = await tasksApi.taskTemplates(spaceKey.value)
+    toast.add({ severity: 'success', summary: t('tasks.templateSaved'), life: 2500 })
+  } catch (e) {
+    fail(e)
+  } finally {
+    templateSaving.value = false
+  }
+}
 const canCreate = computed(() => !!spaceKey.value && !!space.value?.rights.canCreate)
+const canBulk = computed(() => !!spaceKey.value && layout.value === 'list' && sourceKind.value === 'Native' && !!space.value?.rights.canCreate)
+const bulkMode = ref(false)
+const bulkIds = ref<string[]>([])
+const bulkBusy = ref(false)
+
+function toggleBulkPick(id: string) {
+  const set = new Set(bulkIds.value)
+  if (set.has(id)) set.delete(id)
+  else set.add(id)
+  bulkIds.value = [...set]
+}
+
+async function runBulk(operation: 'archive' | 'complete') {
+  if (!spaceKey.value || bulkIds.value.length === 0) return
+  bulkBusy.value = true
+  try {
+    const res = await tasksApi.bulk(spaceKey.value, { operation, taskIds: bulkIds.value })
+    bulkIds.value = []
+    bulkMode.value = false
+    await load()
+    toast.add({ severity: res.failed ? 'warn' : 'success', summary: t('tasks.bulkResult', { ok: res.succeeded, fail: res.failed }), life: 4000 })
+  } catch (e) {
+    fail(e)
+  } finally {
+    bulkBusy.value = false
+  }
+}
+
 const dueLabel = (d: string | null) => (d ? formatDate(`${d}T00:00:00Z`, locale.locale, { dateStyle: 'medium', timeZone: 'UTC' }) : '')
 const people = (task: Task) => (task.assignees?.length ? task.assignees : task.assigneeId ? [{ userId: task.assigneeId, name: task.assigneeName, role: 'Responsible', isPrimary: true }] : [])
 
@@ -96,14 +204,28 @@ async function load() {
   try {
     const status = filter.value === 'All' ? undefined : filter.value
     if (spaceKey.value) {
-      const [list, sp] = await Promise.all([
-        tasksApi.list(spaceKey.value, status, { archived: showArchived.value }),
-        space.value?.key === spaceKey.value ? Promise.resolve({ value: space.value }) : wikiApi.space(spaceKey.value),
-      ])
-      tasks.value = list
-      space.value = sp.value
+      const spacePromise = space.value?.key === spaceKey.value ? Promise.resolve(space.value) : wikiApi.space(spaceKey.value).then((r) => r.value)
+      if (layout.value === 'board' || layout.value === 'timeline' || layout.value === 'workload') {
+        space.value = await spacePromise
+      } else {
+        const [items, sp] = await Promise.all([
+          tasksApi.inbox(spaceKey.value, { status, sourceKind: sourceKind.value, archived: showArchived.value }),
+          spacePromise,
+        ])
+        inboxItems.value = items
+        tasks.value = items.filter((i) => i.task).map((i) => i.task!)
+        space.value = sp
+      }
+      if (space.value?.rights.canCreate) {
+        taskTemplates.value = await tasksApi.taskTemplates(spaceKey.value)
+      } else {
+        taskTemplates.value = []
+      }
     } else {
-      tasks.value = await tasksApi.mine(status)
+      layout.value = 'list'
+      const items = await tasksApi.mineInbox({ status, sourceKind: sourceKind.value })
+      inboxItems.value = items
+      tasks.value = items.filter((i) => i.task).map((i) => i.task!)
     }
   } catch (e) {
     fail(e)
@@ -112,7 +234,52 @@ async function load() {
   }
 }
 onMounted(load)
-watch([filter, spaceKey, showArchived], load)
+watch([filter, spaceKey, showArchived, layout, sourceKind], load)
+
+watch(layout, (v) => {
+  if (!spaceKey.value) return
+  const want = v === 'list' ? undefined : v
+  const cur = typeof route.query.view === 'string' ? route.query.view : undefined
+  if (want === cur || (!want && !cur)) return
+  const query = { ...route.query }
+  if (want) query.view = want
+  else delete query.view
+  router.replace({ query })
+})
+
+watch(
+  () => route.query.view,
+  (v) => {
+    const next: TaskLayout =
+      spaceKey.value && (v === 'board' || v === 'timeline' || v === 'workload') ? (v as TaskLayout) : 'list'
+    if (layout.value !== next) layout.value = next
+  },
+)
+
+async function openTaskFromQuery() {
+  const taskId = typeof route.query.task === 'string' ? route.query.task : null
+  if (!taskId) return
+  try {
+    const task = await tasksApi.one(taskId)
+    openEditor(task)
+    const query = { ...route.query }
+    delete query.task
+    router.replace({ query })
+  } catch (e) {
+    fail(e)
+  }
+}
+
+watch(() => route.query.task, () => void openTaskFromQuery(), { immediate: true })
+
+async function openInboxNativeTask(taskId: string) {
+  try {
+    const local = tasks.value.find((t) => t.id === taskId)
+    openEditor(local ?? (await tasksApi.one(taskId)))
+  } catch (e) {
+    fail(e)
+  }
+}
 
 async function toggle(task: Task) {
   try {
@@ -382,27 +549,137 @@ async function removeItem(itemId: string) {
     <header class="head">
       <h1>{{ spaceKey ? t('tasks.spaceTitle', { name: space?.name ?? spaceKey }) : t('tasks.myTitle') }}</h1>
       <div class="tools">
+        <SelectButton v-if="spaceKey" v-model="layout" :options="layoutOptions" option-label="label" option-value="value" :allow-empty="false" :aria-label="t('tasks.layout')" data-testid="task-layout" />
         <SelectButton v-model="filter" :options="filters" option-label="label" option-value="value" :allow-empty="false" :aria-label="t('tasks.filter')" />
+        <SelectButton v-if="layout === 'list'" v-model="sourceKind" :options="sourceKinds" option-label="label" option-value="value" :allow-empty="false" :aria-label="t('tasks.sourceKind')" data-testid="task-source-kind" />
         <label v-if="spaceKey" class="archived">
           <Checkbox v-model="showArchived" binary input-id="tasks-archived" data-testid="show-archived" />
           <span>{{ t('tasks.showArchived') }}</span>
         </label>
+        <Select
+          v-if="canCreate && taskTemplates.length"
+          v-model="selectedTemplateId"
+          :options="taskTemplates"
+          option-label="name"
+          option-value="id"
+          :placeholder="t('tasks.pickTemplate')"
+          show-clear
+          data-testid="task-template-pick"
+        />
+        <Button
+          v-if="canCreate && selectedTemplateId"
+          type="button"
+          icon="pi pi-copy"
+          :label="t('tasks.fromTemplate')"
+          data-testid="task-from-template"
+          @click="createFromTemplate"
+        />
         <Button v-if="canCreate" icon="pi pi-plus" :label="t('tasks.new')" data-testid="new-task" @click="openEditor('new')" />
         <Button v-if="spaceKey" as="a" :href="tasksApi.exportUrl(spaceKey)" icon="pi pi-download" text :label="t('tasks.export')" data-testid="export-tasks" />
+        <template v-if="canBulk">
+          <Button
+            type="button"
+            text
+            :icon="bulkMode ? 'pi pi-check-square' : 'pi pi-stop'"
+            :label="bulkMode ? t('tasks.bulkDone') : t('tasks.bulkSelect')"
+            data-testid="task-bulk-mode"
+            @click="bulkMode = !bulkMode; bulkIds = []"
+          />
+          <Button v-if="bulkMode && bulkIds.length" type="button" severity="secondary" :loading="bulkBusy" icon="pi pi-box" :label="t('tasks.bulkArchive')" data-testid="task-bulk-archive" @click="runBulk('archive')" />
+          <Button v-if="bulkMode && bulkIds.length" type="button" :loading="bulkBusy" icon="pi pi-check" :label="t('tasks.bulkComplete')" data-testid="task-bulk-complete" @click="runBulk('complete')" />
+        </template>
       </div>
     </header>
 
-    <p v-if="!loading && tasks.length === 0" class="muted" data-testid="no-tasks">{{ spaceKey ? t('tasks.noneSpace') : t('tasks.noneMine') }}</p>
-    <ul class="list">
-      <template v-for="task in (spaceKey ? roots : tasks)" :key="task.id">
+    <TaskAiPanel
+      v-if="spaceKey && layout === 'list'"
+      :space-key="spaceKey"
+      :task-id="editing && editing !== 'new' ? editing.id : null"
+      :can-create="canCreate"
+      data-testid="task-ai-wrap"
+      @task-created="load"
+    />
+
+    <TaskKanbanBoard
+      v-if="spaceKey && layout === 'board'"
+      :space-key="spaceKey"
+      :filter="filter"
+      :show-archived="showArchived"
+      @fail="fail"
+    />
+    <TaskTimelineView
+      v-else-if="spaceKey && layout === 'timeline'"
+      :space-key="spaceKey"
+      :filter="filter"
+      :show-archived="showArchived"
+      @fail="fail"
+    />
+    <TaskWorkloadView
+      v-else-if="spaceKey && layout === 'workload'"
+      :space-key="spaceKey"
+      :show-archived="showArchived"
+      @fail="fail"
+    />
+    <TaskAnalyticsView
+      v-else-if="spaceKey && layout === 'analytics'"
+      :space-key="spaceKey"
+      :show-archived="showArchived"
+      @fail="fail"
+    />
+    <p v-else-if="!loading && inboxItems.length === 0" class="muted" data-testid="no-tasks">{{ spaceKey ? t('tasks.noneSpace') : t('tasks.noneMine') }}</p>
+    <ul v-else class="list">
+      <template v-if="sourceKind !== 'Native'">
+        <li
+          v-for="item in inboxItems"
+          :key="`${item.sourceKind}-${item.external?.linkId ?? item.task?.id}`"
+          :class="['task', { external: !!item.external, done: item.task?.status === 'Done' || item.external?.isDone, archived: !!item.task?.archivedAt }]"
+          data-testid="task-inbox-row"
+        >
+          <template v-if="item.task">
+            <Checkbox :model-value="item.task.status === 'Done'" binary :disabled="!item.task.rights.canComplete || !!item.task.archivedAt" :input-id="`t-${item.task.id}`" @update:model-value="toggle(item.task)" />
+            <div class="body">
+              <label :for="`t-${item.task.id}`" class="title" dir="auto">{{ item.task.title }}</label>
+              <p class="meta"><Tag severity="info" :value="t('tasks.sourceNative')" /></p>
+            </div>
+            <div v-if="item.task.rights.canEdit" class="actions">
+              <Button text rounded size="small" icon="pi pi-pencil" :aria-label="t('common.edit')" @click="openEditor(item.task)" />
+            </div>
+          </template>
+          <template v-else-if="item.external">
+            <Tag severity="contrast" :value="t('tasks.sourceJira')" />
+            <div class="body">
+              <a v-if="item.external.issueUrl" :href="item.external.issueUrl" target="_blank" rel="noopener" class="title" dir="ltr">{{ item.external.issueKey }}</a>
+              <span v-else class="title" dir="ltr">{{ item.external.issueKey }}</span>
+              <p v-if="item.external.summary" class="notes" dir="auto">{{ item.external.summary }}</p>
+              <p class="meta">
+                <Tag v-if="item.external.status" severity="secondary" :value="item.external.status" />
+                <span v-if="item.external.taskTitle">· {{ t('tasks.jiraLinkedTask', { title: item.external.taskTitle }) }}</span>
+                <span>· {{ item.external.connectorName }}</span>
+              </p>
+            </div>
+            <div class="actions">
+              <Button text rounded size="small" icon="pi pi-pencil" :aria-label="t('common.edit')" @click="openInboxNativeTask(item.external.taskId)" />
+            </div>
+          </template>
+        </li>
+      </template>
+      <template v-else v-for="task in (spaceKey ? roots : tasks)" :key="task.id">
         <li :class="['task', { done: task.status === 'Done', archived: !!task.archivedAt }]" data-testid="task">
+          <Checkbox v-if="bulkMode && !task.archivedAt" :model-value="bulkIds.includes(task.id)" binary :input-id="`b-${task.id}`" :aria-label="t('tasks.bulkSelect')" data-testid="task-bulk-pick" @update:model-value="toggleBulkPick(task.id)" />
           <Checkbox :model-value="task.status === 'Done'" binary :disabled="!task.rights.canComplete || !!task.archivedAt" :input-id="`t-${task.id}`" :aria-label="t(task.status === 'Done' ? 'tasks.reopen' : 'tasks.complete', { title: task.title })" @update:model-value="toggle(task)" />
           <div class="body">
             <label :for="`t-${task.id}`" class="title" dir="auto">{{ task.title }}</label>
             <p v-if="task.notes" class="notes" dir="auto">{{ task.notes }}</p>
             <p class="meta">
+              <Tag
+                v-if="task.workflowStatus"
+                :value="task.workflowStatus.name"
+                :style="task.workflowStatus.color ? { background: task.workflowStatus.color, color: '#fff' } : undefined"
+                severity="info"
+              />
               <Tag :value="t(`tasks.priority${task.priority || 'Normal'}`)" :severity="task.priority === 'Highest' || task.priority === 'High' ? 'warn' : 'secondary'" />
               <Tag v-if="task.isOverdue" severity="danger" :value="t('tasks.overdue')" />
+              <Tag v-if="task.slaBreachedAt" severity="danger" :value="t('tasks.slaBreached')" />
               <Tag v-if="task.archivedAt" severity="contrast" :value="t('tasks.archived')" />
               <span v-if="task.childCount">{{ t('tasks.childrenCount', { n: task.childCount, open: task.openChildCount }) }}</span>
               <span v-if="task.checklistProgressPercent != null">{{ t('tasks.checklistProgress', { n: task.checklistProgressPercent }) }}</span>
@@ -446,6 +723,19 @@ async function removeItem(itemId: string) {
         <CalendarDateInput id="task-start" v-model="form.startDate" />
         <label for="task-due">{{ t('tasks.dueDate') }}</label>
         <CalendarDateInput id="task-due" v-model="form.dueDate" />
+        <TaskRemindersPanel
+          v-if="editing && editing !== 'new'"
+          :task-id="editing.id"
+          :can-edit="editing.rights.canEdit"
+          :due-date="form.dueDate || null"
+        />
+        <TaskRecurrencePanel
+          v-if="editing && editing !== 'new'"
+          :task-id="editing.id"
+          :can-edit="editing.rights.canEdit"
+          :due-date="form.dueDate || null"
+          :start-date="form.startDate || null"
+        />
         <label for="task-original-estimate">{{ t('tasks.originalEstimate') }}</label>
         <InputText id="task-original-estimate" v-model="form.originalEstimateMinutes" inputmode="numeric" data-testid="task-original-estimate" :placeholder="t('tasks.minutesHint')" />
         <label for="task-remaining-estimate">{{ t('tasks.remainingEstimate') }}</label>
@@ -516,18 +806,51 @@ async function removeItem(itemId: string) {
             <Button type="button" :label="t('tasks.addChecklist')" data-testid="save-checklist" @click="addChecklist" />
           </div>
 
+          <TaskRelatedPagesPanel
+            v-if="spaceKey"
+            :task="editing"
+            :space-key="spaceKey"
+            @refreshed="(t) => { editing = t; tasks = tasks.map((x) => (x.id === t.id ? t : x)) }"
+          />
+          <TaskLinkedJiraPanel
+            :task-id="editing.id"
+            :can-edit="editing.rights.canEdit"
+            :default-summary="form.title"
+          />
+          <TaskAllocationEditor
+            :task="editing"
+            :assignees="form.assignees"
+            @saved="(t) => { editing = t; form.originalEstimateMinutes = t.originalEstimateMinutes == null ? '' : String(t.originalEstimateMinutes) }"
+            @fail="fail"
+          />
           <TaskTimePanel :task-id="editing.id" />
           <TaskCollaborationPanel :task-id="editing.id" />
         </template>
 
         <Button type="submit" :label="t('common.save')" :loading="saving" :disabled="!form.title.trim() || saving" data-testid="save-task" />
+        <Button
+          v-if="editing && editing !== 'new' && editing.rights.canEdit"
+          type="button"
+          text
+          :label="t('tasks.saveAsTemplate')"
+          data-testid="save-as-template"
+          @click="saveTemplateName = form.title; saveTemplateOpen = true"
+        />
       </form>
+    </Dialog>
+    <Dialog v-model:visible="saveTemplateOpen" modal :header="t('tasks.saveAsTemplate')" :style="{ inlineSize: 'min(24rem, 95vw)' }">
+      <label for="tpl-name">{{ t('tasks.templateName') }}</label>
+      <InputText id="tpl-name" v-model="saveTemplateName" maxlength="200" data-testid="template-name" />
+      <div class="row">
+        <Button type="button" :label="t('common.save')" :loading="templateSaving" :disabled="!saveTemplateName.trim()" @click="confirmSaveTemplate" />
+      </div>
     </Dialog>
   </section>
 </template>
 
 <style scoped>
 .tasks { display: grid; gap: var(--raavi-space-3); max-inline-size: 56rem; }
+.tasks:has([data-testid="task-workload"]) { max-inline-size: none; }
 .head { display: flex; justify-content: space-between; gap: var(--raavi-space-3); flex-wrap: wrap; align-items: center; }
 h1 { margin: 0; font-size: 1.5rem; }
 .tools { display: flex; gap: var(--raavi-space-2); flex-wrap: wrap; align-items: center; }

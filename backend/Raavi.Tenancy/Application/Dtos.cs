@@ -36,7 +36,14 @@ public sealed record PurgeTenantRequest(string? ConfirmCode);
 public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Total, int Skip, int Take);
 
 /// <summary>Public, anonymous bootstrap information for the SPA on a tenant host. Contains no ids or internal state.</summary>
-public sealed record TenantPublicContextDto(string Slug, LocalizedText DisplayName, string DefaultLocale, string TimeZone, string Calendar, TenantBrandingDto Branding);
+public sealed record TenantPublicContextDto(
+    string Slug,
+    LocalizedText DisplayName,
+    string DefaultLocale,
+    string TimeZone,
+    string Calendar,
+    TenantBrandingDto Branding,
+    IReadOnlyDictionary<string, bool> Features);
 
 public sealed record LocalizedText(string Fa, string En);
 

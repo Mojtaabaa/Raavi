@@ -223,6 +223,13 @@ public sealed class CalendarService(
             filtered = filtered.Where(o => string.Equals(o.SourceKind, sourceFilter, StringComparison.OrdinalIgnoreCase));
         }
 
+        if (spaceKey is not null)
+        {
+            filtered = filtered.Where(o =>
+                !string.Equals(o.SourceKind, "Task", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(o.SpaceKey, spaceKey, StringComparison.OrdinalIgnoreCase));
+        }
+
         IReadOnlyList<OccurrenceDto> ordered = filtered.OrderBy(o => o.StartDate, StringComparer.Ordinal).ThenBy(o => o.StartTime ?? string.Empty, StringComparer.Ordinal).ThenBy(o => o.Title, StringComparer.Ordinal).Take(MaxOccurrences).ToList();
         return Result<IReadOnlyList<OccurrenceDto>>.Success(ordered);
     }
@@ -1062,9 +1069,19 @@ public sealed class CalendarService(
             e.Rule.IsRecurring, Date(start), canEdit, "Raavi", null, freeBusyOnly, freeBusyOnly ? null : e.Type.ToString(), freeBusyOnly ? null : (e.Color ?? a.Calendar.Color));
     }
 
-    private static OccurrenceDto FromOverlay(CalendarOverlayOccurrence o) =>
-        new(null, null, null, null, o.FreeBusyOnly ? string.Empty : o.Title, o.FreeBusyOnly ? null : o.Location, o.AllDay,
-            o.StartDate, o.StartTime, o.EndDate, o.EndTime, o.TimeZone ?? "UTC", null, null, false, o.StartDate, false, o.SourceKind, o.Url, o.FreeBusyOnly, null, null);
+    private static OccurrenceDto FromOverlay(CalendarOverlayOccurrence o)
+    {
+        Guid? eventId = string.Equals(o.SourceKind, "Task", StringComparison.OrdinalIgnoreCase) && Guid.TryParse(o.ExternalId, out var taskId)
+            ? taskId
+            : null;
+        return new(eventId, null, o.SpaceKey, o.SpaceName, o.FreeBusyOnly ? string.Empty : o.Title, o.FreeBusyOnly ? null : o.Location, o.AllDay,
+            o.StartDate, o.StartTime, o.EndDate, o.EndTime, o.TimeZone ?? "UTC", null, null, false, o.StartDate, o.CanEdit, o.SourceKind, o.Url, o.FreeBusyOnly, null, o.Color);
+    }
+
+    public Task<Result<(CalendarEvent Event, WikiCalendar Calendar, CalendarGrant Grant)>> LoadEventAccessAsync(Guid id, CancellationToken ct) =>
+        LoadAsync(id, track: false, ct);
+
+    public bool EventEditAllowed(CalendarGrant grant, Guid createdBy) => CallerCanEdit(grant, createdBy);
 
     private bool CallerCanEdit(CalendarGrant grant, Guid createdBy) =>
         grant >= CalendarGrant.EditAll || (grant == CalendarGrant.EditOwn && createdBy == current.UserId);

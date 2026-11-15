@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Raavi.Application.Abstractions.Authorization;
+using Raavi.Application.Abstractions.Features;
 using Raavi.Infrastructure.Http;
 using Raavi.Wiki.Application;
 
@@ -15,7 +16,7 @@ public static class CalendarEndpoints
     public static void MapCalendarEndpoints(this RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
-        var g = api.MapGroup("").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser);
+        var g = api.MapGroup("").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser).RequireRaaviFeature(RaaviFeatures.Calendar);
 
         g.MapGet("/calendars", async (string? spaceKey, bool? includeArchived, CalendarService svc, CancellationToken ct) =>
             (await svc.ListCalendarsAsync(spaceKey, includeArchived == true, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
@@ -98,6 +99,12 @@ public static class CalendarEndpoints
 
         g.MapPost("/calendar/events/{id:guid}/rsvp", async (Guid id, CalendarRsvpRequest body, CalendarService svc, HttpContext http, CancellationToken ct) =>
             (await svc.RsvpAsync(id, body, ct).ConfigureAwait(false)).ToHttp(e => ETags.OkWithETag(http, e, e.Revision)));
+
+        g.MapGet("/calendar/events/{id:guid}/tasks", async (Guid id, MeetingActionService svc, CancellationToken ct) =>
+            (await svc.ListAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPost("/calendar/events/{id:guid}/tasks", async (Guid id, MeetingActionRequest body, MeetingActionService svc, CancellationToken ct) =>
+            (await svc.CaptureAsync(id, body, ct).ConfigureAwait(false)).ToHttp(t => Results.Created($"/api/v1/tasks/{t.Id}", t)));
 
         g.MapDelete("/calendar/events/{id:guid}", async (Guid id, CalendarService svc, CancellationToken ct) => (await svc.DeleteAsync(id, ct).ConfigureAwait(false)).ToHttp());
     }

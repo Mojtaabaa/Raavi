@@ -54,15 +54,54 @@ Paths under `/api/v1`, **tenant host only**, signed-in members (`AuthenticatedUs
 
 Page DTO `rights` gained `canComment`, `canModerateComments`. Push: WebSocket `/hubs/events` (SignalR, tenant host, same-origin only); the server sends the content-free message `notifications`, clients then call the REST endpoints above.
 
-## Tasks (Phase 9a + ADR-056)
+## Tasks (Phase 9a + ADR-056; Stage C1 + ADR-057)
+
+### Task workflows (Stage C1–C2)
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/spaces/{key}/tasks?status=&assignee=&archived=` | View on the space; open first, then by priority/due (max 500). `archived=true` includes soft-archived |
+| GET | `/spaces/{key}/task-workflows` | View. Space definitions (v1: single default) with draft + latest published |
+| GET | `/spaces/{key}/task-workflows/default` | View. Default published graph for the space (lazy-created open/done v1) |
+| GET | `/task-workflows/{id}` · PUT | View / **Administer**. PUT saves draft JSON (`statuses[]`, `transitions[]`) + **If-Match** |
+| POST | `/task-workflows/{id}/publish` | **Administer** + **If-Match** → immutable version++ |
+| POST | `/task-workflows/{id}/enable` · `/disable` | **Administer** + **If-Match** |
+| POST | `/spaces/{key}/task-workflows/migrate-tasks` | **Administer** — rebind pinned tasks to latest version (match status keys) |
+| GET | `/task-workflows/{id}/versions` · `…/versions/{n}` | View historical snapshots |
+| GET | `/tasks/{id}/transitions` | View. `{ fromStatusId, allowed[{ toStatusId, key, name }] }` for caller |
+| POST | `/tasks/{id}/transitions` | **If-Match**; body `{ transitionKey? \| toStatusId? }`. Only path for arbitrary status changes |
+
+Errors: `task.transition_forbidden` (409), `task.transition_unknown` (400). Complete guards unchanged: `task.open_children`, `task.mandatory_incomplete`.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/spaces/{key}/tasks?status=&assignee=&archived=&limit=&after=` | View on the space; open first, then by priority/due (max 500). Plain **array** by default; with `limit` or `after` → `{ items, nextCursor, limit }`. `archived=true` includes soft-archived |
+| GET | `/spaces/{key}/tasks/inbox?status=&sourceKind=Native\|Jira\|All&archived=` | Unified list rows `{ sourceKind, task?, external? }` (Jira from task links; default **Native** when omitted) |
+| GET | `/tasks/mine/inbox?status=&sourceKind=` | Assigned tasks across viewable spaces + linked Jira |
+| GET | `/spaces/{key}/tasks/board?status=&assignee=&priority=&dueBefore=&dueAfter=&q=&archived=` | Kanban columns from the latest published workflow; tasks match by **status key** across pinned versions; up to **50** cards per column + `total` + optional `nextCursor` |
+| GET | `/spaces/{key}/tasks/timeline?from=&to=&status=&root=&archived=` | Gantt-lite tree for tasks overlapping the window (+ undated bucket); FS dependencies included; window ≤ **400** days |
+| GET | `/spaces/{key}/workload?from=&to=&bucket=week\|day&userIds=&archived=` | Per-member capacity vs allocated estimate share vs actual time; window ≤ **90** days (`Raavi:Tasks:Workload`) |
+| GET/PUT | `/tasks/{id}/allocations` | View / replace per-assignee minutes; PUT needs **If-Match** on the task. Errors: `task.allocation_exceeds_estimate`, `task.allocation_user_invalid`, `task.allocation_observer`, `task.allocation_no_estimate` |
+| GET | `/tasks/{id}/dependencies` | View — edges where task is predecessor or successor |
+| POST | `/tasks/{id}/dependencies` | Edit — body `{ predecessorTaskId }` (successor = task); `task.dependency_cycle` / `task.dependency_duplicate` |
+| GET/PUT | `/tasks/{id}/reminders` | View / replace up to **5** due-date offsets `{ minutesBefore, inApp, email }`; PUT needs a due date (`task.reminder_no_due`). Worker fires relative to **09:00 UTC** on the due date; in-app notifications require a linked page on the task |
+| GET/PUT/DELETE | `/tasks/{id}/recurrence` | Series repeat rule (calendar-frequency shape); materialized tasks via worker. Not on subtasks or materialized copies |
+| GET | `/tasks/{id}/recurrence/instances` | Materialized occurrence tasks `{ taskId, occurrence, dueDate, status }` |
+| GET/POST | `/spaces/{key}/task-templates` | List / create templates (Edit on space) |
+| GET/PUT/DELETE | `/task-templates/{id}` | Template detail / update / remove |
+| POST | `/tasks/{id}/save-as-template` | Snapshot task into a new template (Edit) |
+| POST | `/spaces/{key}/tasks/from-template/{templateId}` | Create task + apply payload (optional title override) |
+| POST | `/spaces/{key}/tasks/bulk` | Edit; `{operation, taskIds[]}` (≤32). `archive` \| `restore` \| `complete` \| `reopen` \| `transition` (with `toStatusId`/`transitionKey`) \| `priority` (with `priority`) |
+| DELETE | `/task-dependencies/{id}` | Edit |
 | POST | `/spaces/{key}/tasks` | `{title, notes?, assigneeId?, assignees?[{userId,role,isPrimary}], priority?, dueDate?, startDate?, parentTaskId?, estimates?, contentId?}`; Edit on an active space. Dual-write: `assigneeId` ↔ primary Responsible. Errors: `task.assignee_invalid`, `task.assignee_no_access`, `task.content_invalid`, `task.title_invalid`, `task.priority_invalid`, `task.parent_invalid`, `task.role_invalid` |
-| GET | `/spaces/{key}/tasks/export` | CSV (UTF-8 BOM, formula-safe; includes priority/start/estimate) |
+| GET | `/spaces/{key}/tasks/export` | CSV (UTF-8 BOM, formula-safe; workflow status, archived, SLA columns) |
+| GET | `/spaces/{key}/tasks/analytics` | View; task overview counts and breakdowns; `?archived=true` includes archived in active totals |
+| GET | `/spaces/{key}/tasks/analytics/export` | Same summary as JSON file download |
+| GET | `/content/{id}/tasks?status=&archived=` | View on the page; tasks with primary `contentId` or a **TaskContentLink** to that page (excludes archived by default) |
+| GET/POST | `/tasks/{id}/content-links` | View / add secondary page links (`relationshipType` = ADR-055 names). Edit to add; target page must be in the same space + View |
+| POST | `/tasks/{id}/content-links/{linkId}/make-primary` | Edit; **If-Match** on task — sets `ContentId` and primary flag |
+| DELETE | `/task-content-links/{id}` | Edit; removing primary clears `ContentId` |
 | GET | `/tasks/mine?status=` | tasks where the caller is AssigneeId or an active TaskAssignee, in spaces they can still view (excludes archived) |
-| GET/PUT | `/tasks/{id}` | PUT needs **If-Match** `"r{n}"` (Edit). Assignees: at most one Responsible; role change soft-removes prior row (history). `task.multiple_responsible`, `task.assignee_conflict` |
+| GET/PUT | `/tasks/{id}` | PUT needs **If-Match** `"r{n}"` (Edit). Assignees: at most one Responsible; role change soft-removes prior row (history). Optional `slaResolveBy` / `clearSlaResolveBy` (extension point; worker emits `task.sla.breached`). `task.multiple_responsible`, `task.assignee_conflict`, `task.sla_invalid` |
 | GET | `/tasks/{id}/assignees?history=` | View: active; `history=true` needs Edit (includes RemovedAt rows) |
 | GET | `/tasks/{id}/children` | Direct non-archived children |
 | POST | `/tasks/{id}/promote` | Clear parent (Edit); becomes independent root |
@@ -78,11 +117,11 @@ Page DTO `rights` gained `canComment`, `canModerateComments`. Push: WebSocket `/
 | GET | `/tasks/{id}/activity?limit=` | Task-scoped activity feed (View) |
 | GET/POST | `/tasks/{id}/time?userId=&from=&to=` | Time summary + entries; POST logs effort minutes. Summary includes `actualSpentMatchesEntries` (cache vs sum) |
 | PUT/DELETE | `/task-time/{id}` | Own entry or Edit; opening-balance edit needs Edit; **If-Match** on PUT; soft-delete recomputes `ActualSpentMinutes` |
-| POST | `/tasks/{id}/complete` · `/reopen` | Edit, or Responsible/Contributor assignee |
+| POST | `/tasks/{id}/complete` · `/reopen` | Edit, or Responsible/Contributor assignee; executes workflow transitions `complete` / `reopen` |
 | POST | `/tasks/{id}/archive` · `/restore` | Soft archive (Edit) |
 | DELETE | `/tasks/{id}` | Edit; `task.has_children` when children remain |
 
-Task DTO: `{id, spaceKey, spaceName, contentId, title, notes, status, priority, assigneeId, assigneeName, assignees[{userId,name,role,isPrimary}], dueDate, startDate, parentTaskId, originalEstimateMinutes, remainingEstimateMinutes, actualSpentMinutes, progressPercent, checklistProgressPercent, blockCompleteWhenOpenChildren, blockCompleteWhenMandatoryIncomplete, childCount, openChildCount, isOverdue, completedAt, archivedAt, createdAt, createdByName, revision, rights{canEdit, canComplete, canDelete}}`. One active role per user; complete may return `task.open_children` / `task.mandatory_incomplete` (409). ActualSpent is denormalized sum of active time entries (incl. opening-balance rows); Remaining/Progress stay manual.
+Task DTO: `{…, status, workflowStatus:{id,key,name,category,color}|null, …}`. Top-level `status` remains **Open|Done** (lifecycle). `workflowStatus` is the pinned workflow node (backfilled lazily on list/get/transition). One active role per user; complete may return `task.open_children` / `task.mandatory_incomplete` (409). ActualSpent is denormalized sum of active time entries (incl. opening-balance rows); Remaining/Progress stay manual.
 
 ## Workspace export (Phase 12a, ADR-037)
 
@@ -132,6 +171,11 @@ Raavi owns Page–Issue relationships; Jira owns issue fields. Requires an enabl
 | POST | `/pages/{contentId}/jira-links` | Edit; link existing `{connectorId, issueKeyOrId, quote?}` |
 | POST | `/pages/{contentId}/jira-links/{linkId}/refresh` | Refresh cached issue fields |
 | DELETE | `/pages/{contentId}/jira-links/{linkId}` | Soft unlink (does not delete the Jira issue) |
+| GET | `/tasks/{taskId}/jira-links` | View task |
+| POST | `/tasks/{taskId}/jira-links/create` | Edit task; create issue + Jira Remote Link to the task |
+| POST | `/tasks/{taskId}/jira-links` | Edit; link existing `{connectorId, issueKeyOrId}` |
+| POST | `/tasks/{taskId}/jira-links/{linkId}/refresh` | Refresh cached issue fields |
+| DELETE | `/tasks/{taskId}/jira-links/{linkId}` | Soft unlink |
 | GET | `/integrations/jira/issues/{connectorId}/{issueId}/pages` | Related pages the caller may View |
 
 Request to the receiver: `POST` JSON `{id, type, occurredAt, tenant, data}` with ids only; headers `X-Raavi-Event`, `X-Raavi-Delivery` (event id), `X-Raavi-Signature: t=<unix>,v1=<hex(HMAC-SHA256(secret, "<t>.<body>"))>`. 2xx = delivered; 5xx/408/429/timeouts are retried by the outbox; other 4xx are final; 20 consecutive failures switch the webhook off. Global configuration (`sandbox/config/integrations.json`): `AllowedWebhookHosts` (empty = webhooks off), `TimeoutSeconds`. Errors: `webhook.name_invalid|url_invalid|host_not_allowed|host_forbidden|events_invalid|not_found|too_many`.
@@ -146,6 +190,12 @@ Request to the receiver: `POST` JSON `{id, type, occurredAt, tenant, data}` with
 | POST | `/ai/pages/{id}/editor/summarize` | Edit + `confirmed`; client `selection` only |
 | POST | `/ai/pages/{id}/editor/rewrite` | Edit + `confirmed`; `selection` + optional `instruction` |
 | GET | `/ai/pages/{id}/label-suggestions` | View; catalog-constrained AI label picks (`label_suggest`) |
+| POST | `/ai/tasks/draft` | `{spaceKey?, prompt}` (1–2000 chars); JSON task fields only (`task_draft`) |
+| POST | `/ai/tasks/assist` | `{question, spaceKey?}` over tasks the caller can view (`task_assist`) |
+| GET | `/ai/tasks/risks` | Optional `spaceKey`; factual overdue / no Responsible / SLA breached (no model) |
+| GET | `/ai/tasks/{id}/recommend-assignees` | View task; workload-based candidates (no auto-assign) |
+| POST | `/ai/pages/{id}/tasks/extract` | View page; `{selection?, spaceKey?, confirmed}` — `confirmed: true` creates the task (`task_from_page`) |
+| POST | `/ai/meetings/{id}/tasks/extract` | View meeting; `{spaceKey?, confirmed}` from notes (+ linked page); confirm creates up to 10 (`task_meeting_extract`) |
 | GET/PUT | `/ai/settings` | **Tenant administrator.** `{enabled, baseUrl, model, apiKey?, monthlyTokenCap, maxOutputTokens}`; the key is write-only (`hasApiKey` is returned), omit it to keep it, send `""` to remove it. The first save needs no `If-Match`; later saves do |
 | GET | `/ai/usage` | Tenant administrator: tokens/requests/failures this month, by feature, top users |
 
@@ -249,10 +299,12 @@ Errors: `db.name_invalid`, `db.column_invalid`, `db.too_many_columns`, `db.colum
 | GET/PUT | `/calendars/{id}/grants` | Manage; list or upsert `{subjectType: User\|Group, subjectId, grant: FreeBusy\|View\|Create\|EditOwn\|EditAll\|Manage}` |
 | DELETE | `/calendars/{id}/grants/{grantId}` | Manage |
 | GET/PUT | `/calendar/preferences` | Caller’s browser/TTS/quiet-hours prefs |
-| GET | `/spaces/{key}/calendar/occurrences?from=&to=&calendarIds=&q=&type=&sourceKind=` | View; window ≤ 400 days; merges Raavi events + Jira due-date overlay + Templar (empty until configured). FreeBusy strips titles; `sourceKind` / `freeBusyOnly` / `externalUrl` on rows; optional `q` / `type` / `sourceKind` filters |
+| GET | `/spaces/{key}/calendar/occurrences?from=&to=&calendarIds=&q=&type=&sourceKind=` | View; window ≤ 400 days; merges Raavi events + **Task** date overlay (start/due span, `sourceKind=Task`, `eventId`=task id) + Jira due-date overlay + Templar (empty until configured). Space feed excludes tasks from other spaces. FreeBusy strips titles; optional `q` / `type` / `sourceKind` filters |
 | GET | `/calendar/occurrences?from=&to=&calendarIds=&q=&type=&sourceKind=` | Same across personal/org/space calendars the caller may access |
 | POST | `/calendar/events/{id}/move` | Edit on source + Create on target; body `{targetCalendarId}` → moved event with ETag |
 | POST | `/calendar/events/{id}/rsvp` | Attendee only; body `{response: Accepted\|Declined\|Tentative}` |
+| GET | `/calendar/events/{id}/tasks` | View event; for `type=Meeting` returns tasks captured from this meeting (empty for other types) |
+| POST | `/calendar/events/{id}/tasks` | Edit event; **Meeting** on a **space** calendar only; body `{title, notes?, dueDate?, assigneeId?}` → creates a space task + `TaskMeetingCaptures` row (appends meeting line to notes). Errors: `meeting.not_meeting`, `meeting.space_required`, `meeting.title_required`, `meeting.action_cap` |
 | POST | `/calendars/{id}/import` | Create+; body `{ics}` (≤ 1 MB / 200 VEVENTs); returns `{imported, skipped, warnings[]}`; sanitized SUMMARY/DESCRIPTION/LOCATION/RRULE |
 | POST | `/spaces/{key}/calendar/events` | Edit on an active space (default space calendar). Rich fields: `type`, `status`, `priority`, `color`, `onlineUrl`, `isPrivate`, `reminders[]` |
 | POST | `/calendars/{id}/events` | Create on a writable calendar (Create+) |
@@ -325,3 +377,41 @@ Occurrence DTO: `{eventId, spaceKey, spaceName, title, location, allDay, startDa
 | GET/PUT/DELETE | `/templates/{id}` | PUT *If-Match* |
 | GET/PUT | `/tenant/permissions` | Tenant administrators: who may create spaces (`action: Create` grants only). Default: administrators only |
 | GET | `/directory?q=` | Users and groups of the current tenant for pickers (Identity module) |
+
+## Public documentation portal (ADR-058)
+
+Two surfaces: **anonymous** routes under `/api/v1/public/docs` (`AllowAnonymous`, rate-limited, tenant host) and **administration** routes below (authenticated, space administrators).
+
+### Administration (members)
+
+Requires `rights.canAdminister` on the space (404 if not).
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/spaces/{key}/public-portal` | Portal shell: `enabled`, branding fields, chrome toggles, `portalRevision`, `tenantFeatureEnabled` |
+| PUT | `/spaces/{key}/public-portal` | Same body as GET fields (except revision timestamps); enabling does **not** publish pages; `homePageContentId` must be an explicit public page when portal is on |
+| GET | `/spaces/{key}/public-pages` | Matrix: wiki publish state, `isPublic`, `allowSearchIndexing`, `viewRestrictionsBlockPublic`, meta |
+| PUT | `/content/{id}/public-settings` | `{isPublic, allowSearchIndexing, metaDescription}`; `400 public_docs.wiki_not_published` without `CurrentVersionId`; `400 public_docs.restrictions_block` when view restrictions exist |
+| POST | `/spaces/{key}/public-portal/preview-token` | `{contentId}` → `{token, expiresAt}` HMAC preview (same signing key as attachment tokens) |
+
+Outbox: `wiki.public.portal_updated`, `wiki.public.page_published`, `wiki.public.page_unpublished`.
+
+### Anonymous read
+
+Prefix `/api/v1/public/docs`. No session. **404** for wrong tenant, disabled feature, disabled portal, non-public page, draft-only body, view restrictions (uniform; no enumeration).
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/spaces` | Spaces with portal enabled |
+| GET | `/spaces/{spaceKey}` | Portal chrome + `portalRevision` (`ETag`) |
+| GET | `/spaces/{spaceKey}/navigation` | Tree of explicitly public pages only |
+| GET | `/spaces/{spaceKey}/pages/{slug}` | Title, Raavi JSON body (`CurrentVersionId`), breadcrumbs, `attachmentTokens`, meta; optional `?previewToken=` (member preview; `isPreview: true`) |
+| HEAD | same | `ETag`: version + portal + settings revision |
+| GET | `/attachments/{token}` | HMAC attachment stream; `?disposition=attachment` for download |
+| GET | `/spaces/{spaceKey}/search?q=&limit=` | SQL search over public corpus only; `Cache-Control: private` |
+| GET | `/robots.txt` | Plain text crawl policy |
+| GET | `/spaces/{spaceKey}/sitemap.xml` | Public + `allowSearchIndexing` pages only |
+
+SPA routes: `/docs`, `/docs/{spaceKey}`, `/docs/{spaceKey}/{slug}` (`meta.bare`, no AppShell).
+
+Config: `Raavi:PublicDocumentation:*` in sandbox config; `AttachmentSigningKey` via env `RAAVI_Raavi__PublicDocumentation__AttachmentSigningKey` (required for attachment + preview tokens).

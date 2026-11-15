@@ -42,6 +42,9 @@ public static class IntegrationsModule
         services.AddScoped<Raavi.Application.Abstractions.Calendar.ICalendarOverlaySource, JiraCalendarOverlay>();
         services.AddScoped<PageIssueLinkService>();
         services.AddScoped<PageIssueRemoteLinkJob>();
+        services.AddScoped<TaskIssueLinkService>();
+        services.AddScoped<Raavi.Application.Abstractions.Integrations.ITaskExternalListReader, TaskExternalListReader>();
+        services.AddScoped<TaskIssueRemoteLinkJob>();
         services.AddScoped<Raavi.Application.Abstractions.Ai.IIssueContextReader, IssueContextReader>();
         services.AddScoped<WebhookSender>();
         services.AddScoped<WebhookService>();
@@ -146,5 +149,17 @@ public static class IntegrationsModule
             (await svc.RefreshAsync(contentId, linkId, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
         pageLinks.MapDelete("/{linkId:guid}", async (Guid contentId, Guid linkId, PageIssueLinkService svc, CancellationToken ct) =>
             (await svc.UnlinkAsync(contentId, linkId, ct).ConfigureAwait(false)).ToHttp());
+
+        var taskLinks = api.MapGroup("/tasks/{taskId:guid}/jira-links").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser);
+        taskLinks.MapGet(string.Empty, async (Guid taskId, TaskIssueLinkService svc, CancellationToken ct) =>
+            (await svc.ListForTaskAsync(taskId, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        taskLinks.MapPost("/create", async (Guid taskId, CreateJiraIssueRequest body, TaskIssueLinkService svc, CancellationToken ct) =>
+            (await svc.CreateIssueAsync(taskId, body, ct).ConfigureAwait(false)).ToHttp(d => Results.Created($"/api/v1/tasks/{taskId:D}/jira-links/{d.Id:D}", d)));
+        taskLinks.MapPost(string.Empty, async (Guid taskId, LinkJiraIssueRequest body, TaskIssueLinkService svc, CancellationToken ct) =>
+            (await svc.LinkExistingAsync(taskId, body, ct).ConfigureAwait(false)).ToHttp(d => Results.Created($"/api/v1/tasks/{taskId:D}/jira-links/{d.Id:D}", d)));
+        taskLinks.MapPost("/{linkId:guid}/refresh", async (Guid taskId, Guid linkId, TaskIssueLinkService svc, CancellationToken ct) =>
+            (await svc.RefreshAsync(taskId, linkId, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        taskLinks.MapDelete("/{linkId:guid}", async (Guid taskId, Guid linkId, TaskIssueLinkService svc, CancellationToken ct) =>
+            (await svc.UnlinkAsync(taskId, linkId, ct).ConfigureAwait(false)).ToHttp());
     }
 }

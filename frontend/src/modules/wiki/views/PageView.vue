@@ -24,6 +24,7 @@ import { useCrumbsStore } from '@/stores/crumbs'
 import { spaceTrail } from '@/core/navigation/trail'
 import CommentsPanel from '../comments/CommentsPanel.vue'
 import LinkedJiraPanel from '../components/LinkedJiraPanel.vue'
+import PageRelatedTasksPanel from '../components/PageRelatedTasksPanel.vue'
 import GovernancePanel from '../components/GovernancePanel.vue'
 import RelationshipsPanel from '../components/RelationshipsPanel.vue'
 import PageApprovals from '@/modules/approvals/PageApprovals.vue'
@@ -69,6 +70,7 @@ function onQuote(q: TextQuote | null) {
 }
 const promptsOpen = ref(false)
 const jiraPanel = ref<InstanceType<typeof LinkedJiraPanel> | null>(null)
+const tasksPanel = ref<InstanceType<typeof PageRelatedTasksPanel> | null>(null)
 
 function jiraQuote() {
   return selection.value
@@ -86,6 +88,22 @@ function createJiraFromSelection() {
 function linkJiraFromSelection() {
   pendingQuote.value = selection.value
   jiraPanel.value?.openLink()
+}
+
+function createTaskFromSelection() {
+  tasksPanel.value?.openCreate()
+}
+
+function selectionTaskTitle() {
+  const exact = selection.value?.exact?.trim()
+  return exact ? exact.slice(0, 500) : null
+}
+
+function selectionTaskNotes() {
+  const q = selection.value
+  if (!q) return null
+  const parts = [q.prefix, q.exact, q.suffix].filter(Boolean)
+  return parts.length ? parts.join(' ') : null
 }
 
 function locateQuote(exact: string, prefix: string | null, suffix: string | null) {
@@ -374,6 +392,7 @@ function onMoved(p: Page, newEtag: string | null) {
       <Button v-if="page.rights.canComment" size="small" icon="pi pi-comment" :label="t('comments.commentOnSelection')" data-testid="comment-selection" @click="commentOnSelection" />
       <Button v-if="page.rights.canEdit" size="small" icon="pi pi-ticket" :label="t('jiraLinks.create')" data-testid="jira-selection-create" @click="createJiraFromSelection" />
       <Button v-if="page.rights.canEdit" size="small" text icon="pi pi-link" :label="t('jiraLinks.linkExisting')" data-testid="jira-selection-link" @click="linkJiraFromSelection" />
+      <Button v-if="page.rights.canEdit" size="small" icon="pi pi-check-square" :label="t('tasks.pagePanel.createFromSelection')" data-testid="task-selection-create" @click="createTaskFromSelection" />
       <span class="muted" dir="auto">“{{ selection.exact.length > 80 ? selection.exact.slice(0, 80) + '…' : selection.exact }}”</span>
     </div>
 
@@ -417,6 +436,15 @@ function onMoved(p: Page, newEtag: string | null) {
 
     <GovernancePanel v-if="page.governance" :page="page" :can-edit="page.rights.canEdit" @updated="(p) => (page = p)" />
     <RelationshipsPanel :content-id="page.id" :can-edit="page.rights.canEdit" />
+
+    <PageRelatedTasksPanel
+      v-if="discussable && page.contentType === 'page'"
+      ref="tasksPanel"
+      :content-id="page.id"
+      :space-key="page.spaceKey"
+      :preset-title="selectionTaskTitle()"
+      :preset-notes="selectionTaskNotes()"
+    />
 
     <PageApprovals v-if="discussable" :content-id="page.id" :can-request="page.rights.canEdit" />
 

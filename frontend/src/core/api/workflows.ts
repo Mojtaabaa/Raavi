@@ -1,9 +1,9 @@
 import { api, apiRequest } from './http'
 
-export type WfField = 'Title' | 'ContentType' | 'Label'
+export type WfField = 'Title' | 'ContentType' | 'Label' | 'TaskTitle' | 'TaskPriority' | 'TaskLifecycle'
 export type WfOperator = 'Contains' | 'Equals' | 'StartsWith' | 'Has'
 export type WfActionType = 'AddLabel' | 'Notify'
-export type WfRecipients = 'Watchers' | 'Actor'
+export type WfRecipients = 'Watchers' | 'Actor' | 'TaskWatchers' | 'TaskAssignees'
 
 export interface WfCondition {
   field: WfField
@@ -62,6 +62,30 @@ export const OPERATORS: Record<WfField, WfOperator[]> = {
   Title: ['Contains', 'Equals', 'StartsWith'],
   ContentType: ['Equals'],
   Label: ['Has'],
+  TaskTitle: ['Contains', 'Equals', 'StartsWith'],
+  TaskPriority: ['Equals'],
+  TaskLifecycle: ['Equals'],
+}
+
+export const TASK_TRIGGERS = new Set([
+  'task.created',
+  'task.assigned',
+  'task.completed',
+  'task.reopened',
+  'task.archived',
+  'task.status.changed',
+])
+
+export function isTaskTrigger(trigger: string) {
+  return TASK_TRIGGERS.has(trigger)
+}
+
+export function fieldsForTrigger(trigger: string): WfField[] {
+  return isTaskTrigger(trigger) ? ['TaskTitle', 'TaskPriority', 'TaskLifecycle'] : ['Title', 'ContentType', 'Label']
+}
+
+export function recipientsForTrigger(trigger: string): WfRecipients[] {
+  return isTaskTrigger(trigger) ? ['TaskWatchers', 'TaskAssignees', 'Actor'] : ['Watchers', 'Actor']
 }
 
 const enc = encodeURIComponent

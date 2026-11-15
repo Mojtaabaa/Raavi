@@ -32,6 +32,7 @@ public static class SandboxConfiguration
         "integrations",
         "security",
         "feature-flags",
+        "public-documentation",
     ];
 
     /// <summary>Adds the sandbox sources to <paramref name="configuration"/> and returns the resolved sandbox path.</summary>

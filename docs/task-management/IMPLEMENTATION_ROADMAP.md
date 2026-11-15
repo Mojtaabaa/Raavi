@@ -27,14 +27,14 @@ Docs under `docs/task-management/`. No code.
 
 | Work | Complexity | Status |
 |------|------------|--------|
-| **C0** Architecture assessment & design | M | Done — `stage-c/C0_*.md`; await PO for C1 |
-| **C1** Configurable workflow foundation | L | Not started |
-| **C2** Workflow designer & transition rules | L | Not started |
-| **C3** Kanban (server transition only) | L | Not started |
-| **C4** Calendar task overlays | M | Not started |
-| **C5** Timeline / Gantt-lite + FS deps | L | Not started |
-| **C6** Workload + estimate allocation | L | Not started |
-| **C7** Integration, testing, stabilization | M–L | Not started |
+| **C0** Architecture assessment & design | M | Done — `stage-c/C0_*.md` |
+| **C1** Configurable workflow foundation | L | [C1_WORKFLOW_FOUNDATION_REPORT.md](C1_WORKFLOW_FOUNDATION_REPORT.md) |
+| **C2** Workflow designer & transition rules | L | [C2_WORKFLOW_DESIGNER_REPORT.md](C2_WORKFLOW_DESIGNER_REPORT.md) |
+| **C3** Kanban (server transition only) | L | [C3_KANBAN_REPORT.md](C3_KANBAN_REPORT.md) |
+| **C4** Calendar task overlays | M | [C4_CALENDAR_OVERLAY_REPORT.md](C4_CALENDAR_OVERLAY_REPORT.md) |
+| **C5** Timeline / Gantt-lite + FS deps | L | [C5_TIMELINE_REPORT.md](C5_TIMELINE_REPORT.md) |
+| **C6** Workload + estimate allocation | L | [C6_WORKLOAD_REPORT.md](C6_WORKLOAD_REPORT.md) |
+| **C7** Integration, testing, stabilization | M–L | [C7_STABILIZATION_REPORT.md](C7_STABILIZATION_REPORT.md) — **Stage C exit** |
 
 Detail, order, and acceptance: [`stage-c/C0_IMPLEMENTATION_ROADMAP.md`](stage-c/C0_IMPLEMENTATION_ROADMAP.md).
 
@@ -52,15 +52,23 @@ Detail, order, and acceptance: [`stage-c/C0_IMPLEMENTATION_ROADMAP.md`](stage-c/
 
 ## Stage E — Advanced (L)
 
+| Slice | Scope |
+|-------|--------|
+| **E1** | Due-date reminders (done — [E1_TASK_REMINDERS_REPORT.md](E1_TASK_REMINDERS_REPORT.md)) |
+| **E2** | Recurrence + bounded materialization (done — [E2_TASK_RECURRENCE_REPORT.md](E2_TASK_RECURRENCE_REPORT.md)) |
+| **E3** | Space task templates (done — [E3_TASK_TEMPLATES_REPORT.md](E3_TASK_TEMPLATES_REPORT.md)) |
+| **E4** | Automation (`task.*`), bulk ops, SLA (done — [E4_TASK_AUTOMATION_REPORT.md](E4_TASK_AUTOMATION_REPORT.md)) |
+| — | Dependencies largely covered in C5 (`TaskDependency`) |
+
 Dependencies, recurrence, reminders, templates, automation (`task.*` triggers), bulk ops, SLA extension points only.
 
-## Stage F — AI (L)
+## Stage F — AI (L) ✅
 
-Draft/extract/recommend/risk/assistant with confirm-to-apply; index or SQL retrieval with ACL.
+Draft/extract/recommend/risk/assistant with confirm-to-apply; SQL task context with ACL. [F_TASK_AI_REPORT.md](F_TASK_AI_REPORT.md)
 
-## Stage G — Analytics and harden (M–L)
+## Stage G — Analytics and harden (M–L) ✅
 
-Dashboards, exports, perf, security regression, docs/user-guide, release package.
+Space task overview dashboard, JSON analytics export, CSV columns, worker DI regression fix. [G_TASK_ANALYTICS_REPORT.md](G_TASK_ANALYTICS_REPORT.md)
 
 ## Suggested first vertical after approval
 
@@ -71,7 +79,7 @@ Dashboards, exports, perf, security regression, docs/user-guide, release package
 **B4:** Comments / attachments / watchers — complete (`B4_TASK_COLLABORATION_REPORT.md`).  
 **B5:** Estimation + time tracking — complete (`B5_ESTIMATION_TIME_TRACKING_REPORT.md`).  
 **B6:** Testing and stabilization — complete (`B6_STABILIZATION_REPORT.md`).  
-**Stage B** approved by PO. **C0** design complete (`stage-c/`); await PO before C1.
+**Stage B** approved by PO. **Stage C** complete (C0–C7). **Stage D** complete — D1–D5 ([D1](D1_PAGE_TASK_LINKS_REPORT.md)–[D5](D5_UNIFIED_INBOX_REPORT.md) reports). **Stage E** complete — E1–E4. **Stage F** — [F_TASK_AI_REPORT.md](F_TASK_AI_REPORT.md). **Stage G** — [G_TASK_ANALYTICS_REPORT.md](G_TASK_ANALYTICS_REPORT.md). **Task-management roadmap complete.**
 
 ## Deviation rule
 

@@ -3,7 +3,7 @@ import CalendarDateInput from '@/app/CalendarDateInput.vue'
 import PrincipalPicker from '@/modules/wiki/components/PrincipalPicker.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
@@ -32,6 +32,8 @@ import {
 } from '@/core/api/calendar'
 import { connection } from '@/core/api/connection'
 import { wikiApi, type Space } from '@/core/api/wiki'
+import { tasksApi } from '@/core/api/tasks'
+import MeetingActionsPanel from '@/modules/calendar/MeetingActionsPanel.vue'
 import { errorMessage } from '@/core/api/errors'
 import { LOCALES } from '@/core/i18n/locales'
 import { useAuthStore } from '@/stores/auth'
@@ -61,6 +63,7 @@ import { calendarEventLabel } from './eventLabel'
 
 const { t, te } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const toast = useToast()
 const confirm = useConfirm()
 const locale = useLocaleStore()
@@ -98,6 +101,7 @@ const scopePrompt = ref(false)
 const searchQ = ref('')
 const filterType = ref('')
 const filterSource = ref('')
+const includeTasks = ref(true)
 const offline = computed(() => connection.down.value)
 const shareBoard = ref<CalendarBoard | null>(null)
 const grants = ref<CalendarGrant[]>([])
@@ -159,8 +163,12 @@ const typeFilterChoices = computed(() => [
 const sourceFilterChoices = computed(() => [
   { value: '', label: t('calendar.filterAllSources') },
   { value: 'Raavi', label: t('calendar.sourceRaavi') },
+  { value: 'Task', label: t('calendar.sourceTask') },
   { value: 'Jira', label: t('calendar.sourceJira') },
 ])
+const visibleOccurrences = computed(() =>
+  includeTasks.value ? occurrences.value : occurrences.value.filter((o) => o.sourceKind !== 'Task'),
+)
 const scopeCreateChoices = computed(() => {
   const list = [{ value: 'Personal', label: t('calendar.scopePersonal') }]
   if (spaceKey.value) list.push({ value: 'Space', label: t('calendar.scopeSpace') })
@@ -179,13 +187,13 @@ const recurrencePresets = computed(() => [
   { id: 'biweekly', label: t('calendar.presetBiweekly') },
 ])
 
-const byDay = computed(() => buildOccurrencesByDay(occurrences.value, range.value.from, range.value.to))
+const byDay = computed(() => buildOccurrencesByDay(visibleOccurrences.value, range.value.from, range.value.to))
 
 const agendaList = computed(() =>
-  [...occurrences.value].sort((a, b) => a.startDate.localeCompare(b.startDate) || (a.startTime ?? '').localeCompare(b.startTime ?? '')),
+  [...visibleOccurrences.value].sort((a, b) => a.startDate.localeCompare(b.startDate) || (a.startTime ?? '').localeCompare(b.startTime ?? '')),
 )
 
-const rangeStats = computed(() => computeCalendarRangeStats(occurrences.value, range.value.from, range.value.to, today))
+const rangeStats = computed(() => computeCalendarRangeStats(visibleOccurrences.value, range.value.from, range.value.to, today))
 
 const fail = (e: unknown) => toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 6000 })
 const timeLabel = (o: Occurrence) => (o.freeBusyOnly ? t('calendar.freeBusy') : o.allDay ? t('calendar.allDay') : (o.startTime ?? ''))
@@ -417,6 +425,10 @@ function jumpMonth(iso: string) {
 }
 
 async function openOccurrence(o: Occurrence) {
+  if (o.sourceKind === 'Task' && o.spaceKey) {
+    await router.push({ name: 'space-tasks', params: { key: o.spaceKey } })
+    return
+  }
   if (o.sourceKind !== 'Raavi' || !o.eventId) {
     if (o.externalUrl) window.open(o.externalUrl, '_blank', 'noopener')
     return
@@ -798,7 +810,7 @@ function openContext(e: MouseEvent, o: Occurrence) {
 }
 
 function onDragStart(e: DragEvent, o: Occurrence) {
-  if (!o.canEdit || o.sourceKind !== 'Raavi' || offline.value) {
+  if (!o.canEdit || offline.value || (o.sourceKind !== 'Raavi' && o.sourceKind !== 'Task')) {
     e.preventDefault()
     return
   }
@@ -822,6 +834,33 @@ async function onDayDrop(e: DragEvent, targetDate: string) {
   if (!o?.eventId || !o.canEdit || offline.value) return
   const delta = daysBetween(o.occurrenceDate || o.startDate, targetDate)
   if (delta === 0) return
+  if (o.sourceKind === 'Task') {
+    try {
+      const task = await tasksApi.one(o.eventId)
+      const startDate = task.startDate ? addDays(task.startDate, delta) : null
+      const dueDate = task.dueDate ? addDays(task.dueDate, delta) : startDate
+      await tasksApi.update(task, {
+        title: task.title,
+        notes: task.notes,
+        assigneeId: task.assigneeId,
+        dueDate,
+        startDate,
+        contentId: task.contentId,
+        priority: task.priority,
+        parentTaskId: task.parentTaskId,
+        progressPercent: task.progressPercent,
+        originalEstimateMinutes: task.originalEstimateMinutes,
+        remainingEstimateMinutes: task.remainingEstimateMinutes,
+        blockCompleteWhenOpenChildren: task.blockCompleteWhenOpenChildren,
+        blockCompleteWhenMandatoryIncomplete: task.blockCompleteWhenMandatoryIncomplete,
+      })
+      toast.add({ severity: 'success', summary: t('calendar.taskRescheduled'), life: 2500 })
+      await loadOccurrences()
+    } catch (err) {
+      fail(err)
+    }
+    return
+  }
   try {
     const ev = await calendarApi.event(o.eventId)
     const startDate = addDays(ev.startDate, delta)
@@ -1039,6 +1078,11 @@ function timelineHeight(o: Occurrence): string {
             <Button icon="pi pi-inbox" text rounded size="small" :aria-label="t('calendar.archive')" data-testid="archive-calendar" :disabled="offline" @click="archiveBoard(b)" />
           </div>
         </div>
+        <label class="inline" data-testid="show-tasks">
+          <Checkbox v-model="includeTasks" binary input-id="cal-tasks" />
+          {{ t('calendar.showTasks') }}
+        </label>
+        <p class="muted small overlay-hint">{{ t('calendar.tasksOverlayHint') }}</p>
         <label class="inline"><Checkbox v-model="showArchived" binary input-id="cal-archived" /> {{ t('calendar.showArchived') }}</label>
         <div v-for="b in archivedBoards" :key="b.id" class="board-row archived">
           <span dir="auto">{{ b.name }}</span>
@@ -1153,7 +1197,7 @@ function timelineHeight(o: Occurrence): string {
                   type="button"
                   class="event month-event"
                   data-testid="occurrence"
-                  :draggable="o.canEdit && o.sourceKind === 'Raavi' && !offline"
+                  :draggable="o.canEdit && (o.sourceKind === 'Raavi' || o.sourceKind === 'Task') && !offline"
                   :style="o.color ? { borderInlineStartColor: o.color } : undefined"
                   :title="o.title || t('calendar.freeBusy')"
                   @click="openOccurrence(o)"
@@ -1165,6 +1209,7 @@ function timelineHeight(o: Occurrence): string {
                   <span class="time">{{ timeLabel(o) }}</span>
                   <span class="name" dir="auto">{{ calendarEventLabel(o.title) || t('calendar.freeBusy') }}</span>
                   <span v-if="o.sourceKind === 'Jira'" class="space">· {{ t('calendar.sourceJira') }}</span>
+                  <span v-if="o.sourceKind === 'Task'" class="space">· {{ t('calendar.sourceTask') }}</span>
                   <span v-else-if="!spaceKey && o.spaceName" class="space">· {{ o.spaceName }}</span>
                 </button>
               </li>
@@ -1208,7 +1253,7 @@ function timelineHeight(o: Occurrence): string {
               type="button"
               class="event timeline-event"
               data-testid="occurrence"
-              :draggable="o.canEdit && o.sourceKind === 'Raavi' && !offline"
+              :draggable="o.canEdit && (o.sourceKind === 'Raavi' || o.sourceKind === 'Task') && !offline"
               :style="{ insetBlockStart: timelineTop(o), blockSize: o.allDay ? '1.5rem' : timelineHeight(o), ...(o.color ? { borderInlineStartColor: o.color } : {}) }"
               @click="openOccurrence(o)"
               @dblclick.stop
@@ -1290,7 +1335,7 @@ function timelineHeight(o: Occurrence): string {
               type="button"
               class="event wide"
               data-testid="occurrence"
-              :draggable="o.canEdit && o.sourceKind === 'Raavi' && !offline"
+              :draggable="o.canEdit && (o.sourceKind === 'Raavi' || o.sourceKind === 'Task') && !offline"
               @click="openOccurrence(o)"
               @dblclick.stop
               @contextmenu="openContext($event, o)"
@@ -1398,6 +1443,13 @@ function timelineHeight(o: Occurrence): string {
         <InputText id="ev-location" v-model="form.location" maxlength="200" :disabled="readOnly" />
         <label for="ev-description">{{ t('calendar.description') }}</label>
         <Textarea id="ev-description" v-model="form.description" rows="3" maxlength="4000" auto-resize :disabled="readOnly" />
+
+        <MeetingActionsPanel
+          v-if="editing && editing !== 'new' && form.type === 'Meeting'"
+          :event-id="editing.id"
+          :space-key="editing.spaceKey"
+          :can-edit="!readOnly && !offline"
+        />
 
         <fieldset class="reminders">
           <legend>{{ t('calendar.reminders') }}</legend>

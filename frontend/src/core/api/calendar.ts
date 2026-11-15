@@ -1,4 +1,5 @@
 import { api, apiRequest } from './http'
+import type { Task } from './tasks'
 import { prefixed } from '@/core/runtime/base'
 
 export type Frequency = 'None' | 'Daily' | 'Weekly' | 'Monthly' | 'Yearly'
@@ -190,4 +191,7 @@ export const calendarApi = {
   deleteGrant: (calendarId: string, grantId: string) => api<void>('DELETE', `/calendars/${enc(calendarId)}/grants/${enc(grantId)}`),
   prefs: () => api<CalendarPrefs>('GET', '/calendar/preferences'),
   updatePrefs: (body: Partial<CalendarPrefs>) => api<CalendarPrefs>('PUT', '/calendar/preferences', body),
+  meetingTasks: (eventId: string) => api<Task[]>('GET', `/calendar/events/${enc(eventId)}/tasks`),
+  captureMeetingTask: (eventId: string, body: { title: string; notes?: string | null; dueDate?: string | null; assigneeId?: string | null }) =>
+    api<Task>('POST', `/calendar/events/${enc(eventId)}/tasks`, body),
 }

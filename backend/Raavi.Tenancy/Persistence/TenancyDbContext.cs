@@ -22,6 +22,8 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options,
 
     public DbSet<TenantBranding> TenantBranding => Set<TenantBranding>();
 
+    public DbSet<TenantFeatureFlags> TenantFeatureFlags => Set<TenantFeatureFlags>();
+
     public DbSet<TenantLogo> TenantLogos => Set<TenantLogo>();
 
     public DbSet<ErrorLogEntry> ErrorLog => Set<ErrorLogEntry>();
@@ -123,6 +125,17 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options,
             b.Property(x => x.SecondaryColor).HasMaxLength(7).IsUnicode(false);
             b.Property(x => x.WelcomeMessageFa).HasMaxLength(Domain.TenantBranding.MaxWelcomeLength);
             b.Property(x => x.WelcomeMessageEn).HasMaxLength(Domain.TenantBranding.MaxWelcomeLength);
+            b.Property(x => x.RowVersion).IsRowVersion();
+            b.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<TenantFeatureFlags>(b =>
+        {
+            b.ToTable("TenantFeatureFlags");
+            b.HasKey(x => x.Id).IsClustered(false);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.HasIndex(x => x.TenantId).IsUnique().IsClustered();
+            b.Property(x => x.DisabledJson).HasMaxLength(4000).IsUnicode(false);
             b.Property(x => x.RowVersion).IsRowVersion();
             b.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         });

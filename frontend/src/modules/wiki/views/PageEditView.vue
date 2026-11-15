@@ -26,6 +26,7 @@ import EditorAiDialog from '@/modules/ai/EditorAiDialog.vue'
 import { aiApi } from '@/core/api/ai'
 import { useAuthStore } from '@/stores/auth'
 import { useSpaceContext } from '../spaceContext'
+import PageQuickTaskDialog from '../components/PageQuickTaskDialog.vue'
 
 /**
  * Create (title, type, template → private draft page) or edit the shared draft of a page (ADR-019). Every change is
@@ -49,6 +50,8 @@ const editorRef = ref<{ replaceRange: (from: number, to: number, text: string) =
 const textSel = ref<EditorTextSelection | null>(null)
 const aiAvailable = ref(false)
 const aiAction = ref<'summarize' | 'rewrite' | null>(null)
+const canCreateTask = ref(false)
+const taskCreateOpen = ref(false)
 
 onMounted(() => {
   void aiApi.status().then((s) => (aiAvailable.value = s.available)).catch(() => (aiAvailable.value = false))
@@ -103,6 +106,19 @@ const id = computed(() => String(route.params.id ?? ''))
 
 const loaded = ref(false)
 const page = ref<Page | null>(null)
+
+watch(page, async (p) => {
+  if (!p) {
+    canCreateTask.value = false
+    return
+  }
+  try {
+    canCreateTask.value = (await wikiApi.space(p.spaceKey)).value.rights.canCreate
+  } catch {
+    canCreateTask.value = false
+  }
+})
+
 const pageEtag = ref<string | null>(null)
 const draft = ref<Draft | null>(null)
 const draftEtag = ref<string | null>(null)
@@ -438,10 +454,11 @@ function close() {
     </Message>
     <p v-if="draft.contributors.length" class="muted small">{{ t('wiki.draft.contributors', { names: draft.contributors.join('، ') }) }}</p>
 
-    <div v-if="aiAvailable && textSel && page?.rights.canEdit" class="ai-bar" data-testid="editor-ai-bar">
+    <div v-if="textSel && page?.rights.canEdit && (aiAvailable || canCreateTask)" class="ai-bar" data-testid="editor-ai-bar">
       <span class="muted">{{ t('editor.ai.selected', { n: textSel.text.length }) }}</span>
-      <Button size="small" text icon="pi pi-align-left" :label="t('editor.ai.summarize')" data-testid="editor-ai-summarize" @click="aiAction = 'summarize'" />
-      <Button size="small" text icon="pi pi-pencil" :label="t('editor.ai.rewrite')" data-testid="editor-ai-rewrite" @click="aiAction = 'rewrite'" />
+      <Button v-if="canCreateTask" size="small" text icon="pi pi-check-square" :label="t('tasks.pagePanel.createFromSelection')" data-testid="editor-task-create" @click="taskCreateOpen = true" />
+      <Button v-if="aiAvailable" size="small" text icon="pi pi-align-left" :label="t('editor.ai.summarize')" data-testid="editor-ai-summarize" @click="aiAction = 'summarize'" />
+      <Button v-if="aiAvailable" size="small" text icon="pi pi-pencil" :label="t('editor.ai.rewrite')" data-testid="editor-ai-rewrite" @click="aiAction = 'rewrite'" />
     </div>
 
     <RaaviEditor
@@ -466,6 +483,16 @@ function close() {
       :action="aiAction"
       @close="aiAction = null"
       @apply="applyAi"
+    />
+
+    <PageQuickTaskDialog
+      v-if="page && !isCreate"
+      v-model:visible="taskCreateOpen"
+      :space-key="page.spaceKey"
+      :content-id="page.id"
+      :page-id="page.id"
+      :selection="textSel?.text ?? null"
+      :preset-title="textSel?.text.slice(0, 500) ?? null"
     />
 
     <Dialog v-model:visible="publishOpen" modal :header="t('wiki.publish.title')" :style="{ inlineSize: 'min(30rem, 95vw)' }">

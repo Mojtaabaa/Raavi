@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Raavi.Application.Abstractions.Authorization;
+using Raavi.Application.Abstractions.Features;
 using Raavi.Application.Common;
 using Raavi.Infrastructure.Http;
 using Raavi.Wiki.Application;
@@ -18,7 +19,7 @@ public static class WikiEndpoints
     public static void MapWikiEndpoints(this RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
-        var g = api.MapGroup("").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser);
+        var g = api.MapGroup("").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser).RequireRaaviFeature(RaaviFeatures.Wiki);
 
         // ── Spaces ─────────────────────────────────────────────────────────────────────────────
         g.MapGet("/spaces", async (bool? includeArchived, string? scope, SpaceService svc, CancellationToken ct) =>
@@ -305,6 +306,22 @@ public static class WikiEndpoints
 
         g.MapDelete("/templates/{id:guid}", async (Guid id, TemplateService svc, CancellationToken ct) =>
             (await svc.DeleteAsync(id, ct).ConfigureAwait(false)).ToHttp());
+
+        // ── Public documentation administration (ADR-058 Phase E) ──────────────────────────────
+        g.MapGet("/spaces/{key}/public-portal", async (string key, PublicDocumentationAdminService svc, CancellationToken ct) =>
+            (await svc.GetPortalAsync(key, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPut("/spaces/{key}/public-portal", async (string key, UpdatePublicPortalRequest body, PublicDocumentationAdminService svc, CancellationToken ct) =>
+            (await svc.UpdatePortalAsync(key, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapGet("/spaces/{key}/public-pages", async (string key, PublicDocumentationAdminService svc, CancellationToken ct) =>
+            (await svc.ListPagesAsync(key, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPut("/content/{id:guid}/public-settings", async (Guid id, UpdatePagePublicSettingsRequest body, PublicDocumentationAdminService svc, CancellationToken ct) =>
+            (await svc.UpdatePageSettingsAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPost("/spaces/{key}/public-portal/preview-token", async (string key, CreatePublicPreviewTokenRequest body, PublicDocumentationAdminService svc, CancellationToken ct) =>
+            (await svc.CreatePreviewTokenAsync(key, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
         // ── Tenant-scope permissions (who may create spaces) ───────────────────────────────────
         var admin = api.MapGroup("/tenant").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.TenantAdministrator);

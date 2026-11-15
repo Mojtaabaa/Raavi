@@ -36,6 +36,9 @@ public static class WikiEventTypes
     public const string ContentGovernanceUpdated = "content.governance_updated";
     public const string ContentRelationshipCreated = "content.relationship_created";
     public const string ContentRelationshipRemoved = "content.relationship_removed";
+    public const string PublicPortalUpdated = "wiki.public.portal_updated";
+    public const string PublicPagePublished = "wiki.public.page_published";
+    public const string PublicPageUnpublished = "wiki.public.page_unpublished";
     public const string LabelCreated = "label.created";
     public const string LabelUpdated = "label.updated";
     public const string LabelArchived = "label.archived";
@@ -51,6 +54,7 @@ public static class WikiEventTypes
     public const string TaskUnassigned = "task.unassigned";
     public const string TaskCompleted = "task.completed";
     public const string TaskReopened = "task.reopened";
+    public const string TaskStatusChanged = "task.status.changed";
     public const string TaskArchived = "task.archived";
     public const string TaskCommentCreated = "task.comment.created";
     public const string TaskCommentUpdated = "task.comment.updated";
@@ -65,6 +69,7 @@ public static class WikiEventTypes
     public const string TaskEstimateOriginalChanged = "task.estimate.original_changed";
     public const string TaskEstimateRemainingChanged = "task.estimate.remaining_changed";
     public const string TaskProgressChanged = "task.progress.changed";
+    public const string TaskSlaBreached = "task.sla.breached";
 
     public static bool IsWiki(string type) =>
         type.StartsWith("space.", StringComparison.Ordinal)

@@ -91,6 +91,11 @@ public sealed class TenantAdministrationService(
                 tenantDb.TenantBranding.Add(TenantBranding.CreateEmpty());
             }
 
+            if (!await tenantDb.TenantFeatureFlags.AnyAsync(ct).ConfigureAwait(false))
+            {
+                tenantDb.TenantFeatureFlags.Add(TenantFeatureFlags.CreateEmpty());
+            }
+
             scope.ServiceProvider.GetRequiredService<TenancyAudit>().Tenant("tenant.provisioned", "tenant", tenant.Id.ToString());
             await tenantDb.SaveChangesAsync(ct).ConfigureAwait(false);
         }

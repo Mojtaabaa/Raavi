@@ -1,6 +1,86 @@
 # Implementation Status
 
-**Last updated:** 2026-11-12 (Task Management C0)
+**Last updated:** 2026-11-15 (workspace feature toggles)
+
+### Workspace feature toggles (2026-11-15, complete)
+
+Installation caps in `sandbox/config/feature-flags.json`; per-workspace disable list in `system.TenantFeatureFlags`; effective flags on `GET /host/context` and admin `GET/PUT /tenant/features`; module route groups return 404 `feature.disabled` when off. Frontend: `/admin/features`, router/nav guards. Tests: `TenantFeatureTests`. Docs: `TENANCY_API.md`, user guide (fa).
+
+### Enterprise Task Management — G analytics / harden (2026-11-15, complete)
+
+`GET /spaces/{key}/tasks/analytics` + JSON export, **Overview** task view, CSV columns extended, worker `HostCompositionTests` fix. Report: [G_TASK_ANALYTICS_REPORT.md](task-management/G_TASK_ANALYTICS_REPORT.md). Tests: `TaskGTests`. **Stages B–G complete.**
+
+### Enterprise Task Management — F task AI (2026-11-15, complete)
+
+Task draft, page/meeting extract (confirm-to-apply), assist, factual risks, assignee recommendations; `TaskAiService` + wiki ports; Tasks `TaskAiPanel`, page/meeting UI. Report: [F_TASK_AI_REPORT.md](task-management/F_TASK_AI_REPORT.md). Tests: `TaskAiTests`.
+
+### Enterprise Task Management — E4 automation / bulk / SLA (2026-11-14, complete)
+
+`task.*` workflow triggers, `POST /spaces/{key}/tasks/bulk`, `SlaResolveBy` + `TaskSlaSweepJob`, UI bulk + workflow designer. Report: [E4_TASK_AUTOMATION_REPORT.md](task-management/E4_TASK_AUTOMATION_REPORT.md). Tests: `TaskE4Tests`.
+
+### Enterprise Task Management — E3 task templates (2026-11-14, complete)
+
+`TaskTemplates`, template API, save-from-task / create-from-template, Tasks UI. Report: [E3_TASK_TEMPLATES_REPORT.md](task-management/E3_TASK_TEMPLATES_REPORT.md). Test: `TaskTemplateTests`.
+
+### Enterprise Task Management — E2 task recurrence (2026-11-14, complete)
+
+`TaskRecurrences`, materialized instances, recurrence API/job, task editor **Repeat** panel. Report: [E2_TASK_RECURRENCE_REPORT.md](task-management/E2_TASK_RECURRENCE_REPORT.md). Tests: `TaskRecurrenceTests`.
+
+### Enterprise Task Management — E1 task due reminders (2026-11-14, complete)
+
+`TaskReminders`, `GET/PUT /tasks/{id}/reminders`, `TaskReminderJob`, task editor reminders panel. Report: [E1_TASK_REMINDERS_REPORT.md](task-management/E1_TASK_REMINDERS_REPORT.md). Tests: `TaskReminderTests`.
+
+### Enterprise Task Management — D5 unified inbox (2026-11-14, complete)
+
+`tasks/inbox` with `sourceKind`; list **Source** filter. Report: [D5_UNIFIED_INBOX_REPORT.md](task-management/D5_UNIFIED_INBOX_REPORT.md). Test: `TaskInboxTests.Inbox_merges_native_tasks_and_linked_jira_issues`. **Stage D complete.**
+
+### Enterprise Task Management — D4 task Jira links (2026-11-14, complete)
+
+`TaskIssueLinks`, task editor Jira panel, `/tasks/{id}/jira-links`. Report: [D4_TASK_JIRA_LINKS_REPORT.md](task-management/D4_TASK_JIRA_LINKS_REPORT.md). Test: `TaskIssueLinkTests.Create_and_link_jira_issue_from_task`.
+
+### Enterprise Task Management — D3 meeting actions (2026-11-14, complete)
+
+`TaskMeetingCaptures`, calendar **Action items** panel, `GET/POST /calendar/events/{id}/tasks`. Report: [D3_MEETING_ACTIONS_REPORT.md](task-management/D3_MEETING_ACTIONS_REPORT.md). Test: `CalendarTests.Meeting_events_capture_manual_action_items_as_tasks`.
+
+### Enterprise Task Management — D2 task↔content links (2026-11-14, complete)
+
+`TaskContentLinks`, ADR-059, API + task editor **Related pages**; page task list includes secondary links. Report: [D2_TASK_CONTENT_LINKS_REPORT.md](task-management/D2_TASK_CONTENT_LINKS_REPORT.md). Test: `TaskTests.Task_content_links_support_secondary_pages_and_primary_sync`.
+
+### Enterprise Task Management — D1 page task links (2026-11-14, complete)
+
+`GET /content/{id}/tasks`, page **Related tasks** panel, create from selection (read + edit), `?task=` deep link. Report: [D1_PAGE_TASK_LINKS_REPORT.md](task-management/D1_PAGE_TASK_LINKS_REPORT.md). Test: `TaskTests.Content_tasks_list_requires_page_view_and_returns_linked_tasks_only`.
+
+### Enterprise Task Management — C7 stabilization (2026-11-14, complete)
+
+List cursor (opt-in), `task.status.changed` activity, task date index, cross-view regression. Report: [C7_STABILIZATION_REPORT.md](task-management/C7_STABILIZATION_REPORT.md). **Stage C complete.**
+
+### Enterprise Task Management — C6 workload & allocation (2026-11-14, complete)
+
+`TaskEstimateAllocations`, workload API, tenant default capacity, space **Workload** view + allocation editor. Report: [C6_WORKLOAD_REPORT.md](task-management/C6_WORKLOAD_REPORT.md). Test: `TaskTests.Workload_allocations_enforce_sum_and_unassign_clears_rows`.
+
+### Enterprise Task Management — C5 timeline / Gantt-lite (2026-11-14, complete)
+
+`TaskDependencies` + timeline API; space tasks **Timeline** view with bars and FS deps (cycle-safe). Report: [C5_TIMELINE_REPORT.md](task-management/C5_TIMELINE_REPORT.md). Test: `TaskTests.Timeline_tree_and_dependencies_reject_cycles`.
+
+### Enterprise Task Management — C4 calendar overlay (2026-11-14, complete)
+
+Tasks with start/due dates on `/calendar/occurrences` as `sourceKind=Task` overlay (`TaskCalendarOverlay`); calendar UI toggle, filter, drag-reschedule via task PUT. Report: [C4_CALENDAR_OVERLAY_REPORT.md](task-management/C4_CALENDAR_OVERLAY_REPORT.md). Test: `CalendarTests.Task_overlay_*`.
+
+### Enterprise Task Management — C3 Kanban board (2026-11-14, complete)
+
+`GET /spaces/{key}/tasks/board` (columns by workflow status key, cap 50/column); transition `toStatusId` resolves across pinned versions; space tasks **List | Board** UI with drag-and-drop. Report: [C3_KANBAN_REPORT.md](task-management/C3_KANBAN_REPORT.md). Tests: `TaskTests` **17**; `tasks.test.ts` **5**.
+
+### Enterprise Task Management — C2 workflow designer (2026-11-14, complete)
+
+Draft/publish, transition matrix UI, enable/disable, migrate-tasks-to-latest, version list. Report: [C2_WORKFLOW_DESIGNER_REPORT.md](task-management/C2_WORKFLOW_DESIGNER_REPORT.md). Tests: `TaskTests` **16**; `dotnet test` **598** (with C1/C2 suite).
+
+### Enterprise Task Management — C1 workflow foundation (2026-11-14)
+
+ADR-057 Accepted. Default open/done workflow per space; transitions-only status changes; lazy + list/get backfill for legacy tasks. Report: [C1_WORKFLOW_FOUNDATION_REPORT.md](task-management/C1_WORKFLOW_FOUNDATION_REPORT.md). Tests: `TaskTests` 13; `dotnet test` **595**; `tasks.test.ts` 4.
+
+### Public documentation portal — Phases B–F complete (2026-11-13)
+
+ADR-058 Accepted. Anonymous portal (`/docs/**`, `/api/v1/public/docs/*`), admin (`SpacePublicDocsPanel`, wiki admin API), HMAC attachments + SQL search, SEO sitemap/robots, preview tokens. Docs: [WIKI_API.md](api/WIKI_API.md), user guide fa `#a-public-docs`, [PHASE_F_STABILIZATION.md](public-documentation/PHASE_F_STABILIZATION.md). Regression (2026-11-13): `PublicDocumentationTests` (8); `dotnet build`/`dotnet test` **594** passed; `npm run build`; `npm test` **267** passed.
 
 ### Enterprise Task Management — C0 Stage C architecture (2026-11-12)
 

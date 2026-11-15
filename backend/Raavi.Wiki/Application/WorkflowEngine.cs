@@ -17,14 +17,7 @@ public static class WorkflowNotificationKinds
 }
 
 /// <summary>
-/// Runs the enabled workflows of a space for each page event (outbox handler, Phase 10a, ADR-031). Guarantees:
-/// <list type="bullet">
-/// <item>at-least-once delivery is made idempotent by the run log: one run per (workflow, event), and actions are idempotent themselves;</item>
-/// <item>an unexpected failure is logged on the run and rethrown, so the outbox retries it with back-off (and later gives up visibly);</item>
-/// <item>a content problem (page gone, condition false, rate limit) is a <i>skipped</i> run, never a retry;</item>
-/// <item>actions never emit page events and notifications re-check every recipient's View right now, so rules can neither loop nor leak;</item>
-/// <item>at most <see cref="Workflow.MaxRunsPerHour"/> executed runs per workflow and hour.</item>
-/// </list>
+/// Runs the enabled workflows of a space for each page or task event (outbox handler, Phase 10a + Stage E4).
 /// </summary>
 public sealed class WorkflowEngine(
     WikiDbContext db,
@@ -49,11 +42,18 @@ public sealed class WorkflowEngine(
         {
             try
             {
-                await RunAsync(w, outboxEvent.Id, outboxEvent.Type, e, ct).ConfigureAwait(false);
+                if (WorkflowTriggers.IsTaskTrigger(outboxEvent.Type))
+                {
+                    await RunTaskAsync(w, outboxEvent.Id, outboxEvent.Type, e, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    await RunContentAsync(w, outboxEvent.Id, outboxEvent.Type, e, ct).ConfigureAwait(false);
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                failure ??= ex; // the other workflows still run; the event is retried for the failed one
+                failure ??= ex;
             }
         }
 
@@ -63,27 +63,18 @@ public sealed class WorkflowEngine(
         }
     }
 
-    /// <summary>Runs one workflow for one event. <paramref name="eventId"/> is the idempotency key (outbox event id, or a deterministic id for sweeps).</summary>
-    internal async Task RunAsync(Workflow w, Guid eventId, string eventType, WikiEvent e, CancellationToken ct)
+    /// <summary>Runs one workflow for one content event.</summary>
+    internal async Task RunContentAsync(Workflow w, Guid eventId, string eventType, WikiEvent e, CancellationToken ct)
     {
-        var run = await db.WorkflowRuns.FirstOrDefaultAsync(r => r.WorkflowId == w.Id && r.EventId == eventId, ct).ConfigureAwait(false);
-        if (run is not null && run.Status != WorkflowRunStatus.Failed)
+        var run = await BeginRunAsync(w, eventId, eventType, e.ContentId, null, ct).ConfigureAwait(false);
+        if (run is null)
         {
-            return; // already handled
+            return;
         }
 
         var now = clock.UtcNow;
-        if (run is null)
+        if (!await CheckRateLimitAsync(w, run, ct).ConfigureAwait(false))
         {
-            run = WorkflowRun.Start(w.Id, eventId, eventType, e.ContentId, now);
-            db.WorkflowRuns.Add(run);
-        }
-
-        var since = now.AddHours(-1);
-        var recent = await db.WorkflowRuns.CountAsync(r => r.WorkflowId == w.Id && r.StartedAt >= since && r.Status != WorkflowRunStatus.Skipped && r.Id != run.Id, ct).ConfigureAwait(false);
-        if (recent >= Workflow.MaxRunsPerHour)
-        {
-            await FinishAsync(run, WorkflowRunStatus.Skipped, "rate_limited", ct).ConfigureAwait(false);
             return;
         }
 
@@ -94,7 +85,7 @@ public sealed class WorkflowEngine(
             return;
         }
 
-        if (!await ConditionsHoldAsync(w, node, ct).ConfigureAwait(false))
+        if (!await ContentConditionsHoldAsync(w, node, ct).ConfigureAwait(false))
         {
             await FinishAsync(run, WorkflowRunStatus.Skipped, "conditions_not_met", ct).ConfigureAwait(false);
             return;
@@ -105,24 +96,138 @@ public sealed class WorkflowEngine(
             var notes = new List<string>();
             foreach (var action in w.Actions)
             {
-                notes.Add(action.Type == WfActionType.AddLabel ? await AddLabelAsync(w, node, action, now, ct).ConfigureAwait(false) : await NotifyAsync(w, eventId, e, node, action, now, ct).ConfigureAwait(false));
+                notes.Add(action.Type == WfActionType.AddLabel
+                    ? await AddLabelAsync(w, node, action, now, ct).ConfigureAwait(false)
+                    : await NotifyContentAsync(w, eventId, e, node, action, now, ct).ConfigureAwait(false));
             }
 
             await FinishAsync(run, WorkflowRunStatus.Succeeded, string.Join("; ", notes), ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            db.ChangeTracker.Clear();
-            var failed = await db.WorkflowRuns.FirstOrDefaultAsync(r => r.WorkflowId == w.Id && r.EventId == eventId, ct).ConfigureAwait(false);
-            if (failed is null)
-            {
-                failed = WorkflowRun.Start(w.Id, eventId, eventType, e.ContentId, now);
-                db.WorkflowRuns.Add(failed);
-            }
-
-            await FinishAsync(failed, WorkflowRunStatus.Failed, ex.GetType().Name + ": " + ex.Message, ct).ConfigureAwait(false);
+            await FailRunAsync(w, eventId, eventType, e.ContentId, null, run, now, ex, ct).ConfigureAwait(false);
             throw;
         }
+    }
+
+    /// <summary>Runs one workflow for one task event.</summary>
+    internal async Task RunTaskAsync(Workflow w, Guid eventId, string eventType, WikiEvent e, CancellationToken ct)
+    {
+        if (e.TaskId is not { } taskId)
+        {
+            return;
+        }
+
+        var run = await BeginRunAsync(w, eventId, eventType, e.ContentId, taskId, ct).ConfigureAwait(false);
+        if (run is null)
+        {
+            return;
+        }
+
+        var now = clock.UtcNow;
+        if (!await CheckRateLimitAsync(w, run, ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var task = await db.WorkTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == taskId, ct).ConfigureAwait(false);
+        if (task is null)
+        {
+            await FinishAsync(run, WorkflowRunStatus.Skipped, "task_gone", ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (eventType != WikiEventTypes.TaskArchived && task.ArchivedAt is not null)
+        {
+            await FinishAsync(run, WorkflowRunStatus.Skipped, "task_gone", ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (!await TaskConditionsHoldAsync(w, task, ct).ConfigureAwait(false))
+        {
+            await FinishAsync(run, WorkflowRunStatus.Skipped, "conditions_not_met", ct).ConfigureAwait(false);
+            return;
+        }
+
+        ContentNode? linkedPage = null;
+        if (task.ContentId is { } pageId)
+        {
+            linkedPage = await db.Nodes.AsNoTracking().FirstOrDefaultAsync(n => n.Id == pageId && n.Status == ContentStatus.Current, ct).ConfigureAwait(false);
+        }
+
+        try
+        {
+            var notes = new List<string>();
+            foreach (var action in w.Actions)
+            {
+                if (action.Type == WfActionType.AddLabel)
+                {
+                    notes.Add(linkedPage is null
+                        ? "label not added: no linked page"
+                        : await AddLabelAsync(w, linkedPage, action, now, ct).ConfigureAwait(false));
+                }
+                else
+                {
+                    notes.Add(await NotifyTaskAsync(w, eventId, e, task, linkedPage, action, now, ct).ConfigureAwait(false));
+                }
+            }
+
+            await FinishAsync(run, WorkflowRunStatus.Succeeded, string.Join("; ", notes), ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await FailRunAsync(w, eventId, eventType, e.ContentId, taskId, run, now, ex, ct).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>Stale-page sweep entry point (content only).</summary>
+    internal Task RunAsync(Workflow w, Guid eventId, string eventType, WikiEvent e, CancellationToken ct) =>
+        RunContentAsync(w, eventId, eventType, e, ct);
+
+    private async Task<WorkflowRun?> BeginRunAsync(Workflow w, Guid eventId, string eventType, Guid? contentId, Guid? taskId, CancellationToken ct)
+    {
+        var run = await db.WorkflowRuns.FirstOrDefaultAsync(r => r.WorkflowId == w.Id && r.EventId == eventId, ct).ConfigureAwait(false);
+        if (run is not null && run.Status != WorkflowRunStatus.Failed)
+        {
+            return null;
+        }
+
+        var now = clock.UtcNow;
+        if (run is null)
+        {
+            run = WorkflowRun.Start(w.Id, eventId, eventType, contentId, taskId, now);
+            db.WorkflowRuns.Add(run);
+        }
+
+        return run;
+    }
+
+    private async Task<bool> CheckRateLimitAsync(Workflow w, WorkflowRun run, CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+        var since = now.AddHours(-1);
+        var recent = await db.WorkflowRuns.CountAsync(r => r.WorkflowId == w.Id && r.StartedAt >= since && r.Status != WorkflowRunStatus.Skipped && r.Id != run.Id, ct).ConfigureAwait(false);
+        if (recent >= Workflow.MaxRunsPerHour)
+        {
+            await FinishAsync(run, WorkflowRunStatus.Skipped, "rate_limited", ct).ConfigureAwait(false);
+            return false;
+        }
+
+        return true;
+    }
+
+    private async Task FailRunAsync(Workflow w, Guid eventId, string eventType, Guid? contentId, Guid? taskId, WorkflowRun run, DateTimeOffset now, Exception ex, CancellationToken ct)
+    {
+        db.ChangeTracker.Clear();
+        var failed = await db.WorkflowRuns.FirstOrDefaultAsync(r => r.WorkflowId == w.Id && r.EventId == eventId, ct).ConfigureAwait(false);
+        if (failed is null)
+        {
+            failed = WorkflowRun.Start(w.Id, eventId, eventType, contentId, taskId, now);
+            db.WorkflowRuns.Add(failed);
+        }
+
+        await FinishAsync(failed, WorkflowRunStatus.Failed, ex.GetType().Name + ": " + ex.Message, ct).ConfigureAwait(false);
     }
 
     private async Task FinishAsync(WorkflowRun run, WorkflowRunStatus status, string message, CancellationToken ct)
@@ -131,7 +236,7 @@ public sealed class WorkflowEngine(
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task<bool> ConditionsHoldAsync(Workflow w, ContentNode node, CancellationToken ct)
+    private async Task<bool> ContentConditionsHoldAsync(Workflow w, ContentNode node, CancellationToken ct)
     {
         foreach (var c in w.Conditions)
         {
@@ -153,6 +258,31 @@ public sealed class WorkflowEngine(
         }
 
         return true;
+    }
+
+    private static Task<bool> TaskConditionsHoldAsync(Workflow w, WorkTask task, CancellationToken ct)
+    {
+        foreach (var c in w.Conditions)
+        {
+            var ok = c.Field switch
+            {
+                WfField.TaskTitle => c.Operator switch
+                {
+                    WfOperator.Equals => string.Equals(task.Title, c.Value, StringComparison.OrdinalIgnoreCase),
+                    WfOperator.StartsWith => task.Title.StartsWith(c.Value, StringComparison.OrdinalIgnoreCase),
+                    _ => task.Title.Contains(c.Value, StringComparison.OrdinalIgnoreCase),
+                },
+                WfField.TaskPriority => Enum.TryParse<WorkTaskPriority>(c.Value, true, out var p) && task.Priority == p,
+                WfField.TaskLifecycle => string.Equals(task.Status.ToString(), c.Value, StringComparison.Ordinal),
+                _ => false,
+            };
+            if (!ok)
+            {
+                return Task.FromResult(false);
+            }
+        }
+
+        return Task.FromResult(true);
     }
 
     private async Task<string> AddLabelAsync(Workflow w, ContentNode node, WfAction action, DateTimeOffset now, CancellationToken ct)
@@ -179,39 +309,67 @@ public sealed class WorkflowEngine(
         return $"label '{name}' added";
     }
 
-    private async Task<string> NotifyAsync(Workflow w, Guid eventId, WikiEvent e, ContentNode node, WfAction action, DateTimeOffset now, CancellationToken ct)
+    private async Task<string> NotifyContentAsync(Workflow w, Guid eventId, WikiEvent e, ContentNode node, WfAction action, DateTimeOffset now, CancellationToken ct)
     {
         var recipients = action.Recipients == WfRecipients.Actor
             ? new List<Guid> { e.ActorId }
             : await db.Watches.AsNoTracking().Where(x => x.ContentId == node.Id && x.State == WatchState.Watching).Select(x => x.UserId).Take(MaxRecipients).ToListAsync(ct).ConfigureAwait(false);
+        return await SendNotificationsAsync(w, eventId, e, node.SpaceId, node.Id, node.Title, action, recipients, node, now, ct).ConfigureAwait(false);
+    }
+
+    private async Task<string> NotifyTaskAsync(Workflow w, Guid eventId, WikiEvent e, WorkTask task, ContentNode? linkedPage, WfAction action, DateTimeOffset now, CancellationToken ct)
+    {
+        var recipients = action.Recipients switch
+        {
+            WfRecipients.Actor => new List<Guid> { e.ActorId },
+            WfRecipients.TaskWatchers => await db.TaskWatchers.AsNoTracking()
+                .Where(x => x.TaskId == task.Id && x.State == WatchState.Watching)
+                .Select(x => x.UserId).Take(MaxRecipients).ToListAsync(ct).ConfigureAwait(false),
+            WfRecipients.TaskAssignees => await db.TaskAssignees.AsNoTracking()
+                .Where(x => x.TaskId == task.Id && x.RemovedAt == null)
+                .Select(x => x.UserId).Take(MaxRecipients).ToListAsync(ct).ConfigureAwait(false),
+            _ => new List<Guid>(),
+        };
+
+        if (task.ContentId is not { } anchor || linkedPage is null)
+        {
+            return "notify skipped: task has no linked page";
+        }
+
+        return await SendNotificationsAsync(w, eventId, e, task.SpaceId, anchor, task.Title, action, recipients, linkedPage, now, ct).ConfigureAwait(false);
+    }
+
+    private async Task<string> SendNotificationsAsync(
+        Workflow w, Guid eventId, WikiEvent e, Guid spaceId, Guid contentAnchorId, string title, WfAction action,
+        List<Guid> recipients, ContentNode contentForAuthz, DateTimeOffset now, CancellationToken ct)
+    {
         recipients.Remove(Guid.Empty);
-        if (action.Recipients == WfRecipients.Watchers)
+        if (action.Recipients == WfRecipients.Watchers || action.Recipients == WfRecipients.TaskWatchers)
         {
             recipients.Remove(e.ActorId);
         }
 
-        var space = await db.Spaces.AsNoTracking().FirstAsync(s => s.Id == node.SpaceId, ct).ConfigureAwait(false);
-        var provider = providers.Get(node.ContentType);
+        var space = await db.Spaces.AsNoTracking().FirstAsync(s => s.Id == spaceId, ct).ConfigureAwait(false);
         var notificationId = DeterministicId(w.Id, eventId, action.Message ?? string.Empty);
         var sent = 0;
         foreach (var userId in recipients)
         {
             var principal = await directory.GetPrincipalAsync(userId, fresh: true, ct).ConfigureAwait(false);
             var spaceRights = await authz.GetSpaceRightsAsync(space, principal, ct).ConfigureAwait(false);
-            var rights = await authz.GetContentRightsAsync(node, spaceRights, provider, principal, ct).ConfigureAwait(false);
-            if (!rights.CanView || await db.Notifications.AnyAsync(n => n.EventId == notificationId && n.RecipientId == userId, ct).ConfigureAwait(false))
+            var rights = await authz.GetContentRightsAsync(contentForAuthz, spaceRights, providers.Get(contentForAuthz.ContentType), principal, ct).ConfigureAwait(false);
+            var canView = rights.CanView;
+            if (!canView || await db.Notifications.AnyAsync(n => n.EventId == notificationId && n.RecipientId == userId, ct).ConfigureAwait(false))
             {
                 continue;
             }
 
-            db.Notifications.Add(Notification.Create(notificationId, userId, WorkflowNotificationKinds.Workflow, node.SpaceId, node.Id, null, e.ActorId, node.Title, action.Message ?? string.Empty, false, now));
+            db.Notifications.Add(Notification.Create(notificationId, userId, WorkflowNotificationKinds.Workflow, spaceId, contentAnchorId, null, e.ActorId, title, action.Message ?? string.Empty, false, now));
             sent++;
         }
 
         return $"notified {sent} of {recipients.Count}";
     }
 
-    /// <summary>Stable id per (workflow, event, message), so a retry never notifies twice.</summary>
-    private static Guid DeterministicId(Guid workflowId, Guid eventId, string message) =>
+  private static Guid DeterministicId(Guid workflowId, Guid eventId, string message) =>
         new(SHA256.HashData(Encoding.UTF8.GetBytes($"{workflowId:N}|{eventId:N}|{message}"))[..16]);
 }

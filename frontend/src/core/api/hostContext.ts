@@ -17,6 +17,7 @@ export interface TenantPublicContext {
   timeZone: string
   calendar: 'persian' | 'gregorian'
   branding: TenantBranding
+  features: Record<string, boolean>
 }
 
 export type HostContext =

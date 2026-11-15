@@ -715,4 +715,65 @@ public sealed class CalendarTests(SqlServerFixture fx)
             ["2026-05-04 Standup", "2026-06-01 Standup", "2026-07-06 Standup"],
             await TitlesAsync(admin, $"api/v1/spaces/{key}/calendar/occurrences?from=2026-05-01&to=2026-07-31&calendarIds={calendarId}"));
     }
+
+    [Fact]
+    public async Task Task_overlay_projects_due_and_start_dates_and_scopes_to_space()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var other = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        using (var create = await admin.PostAsync($"api/v1/spaces/{key}/tasks", new { title = "Ship feature", dueDate = "2026-08-15", startDate = "2026-08-10" }))
+        {
+            await ReadAsync(create);
+        }
+
+        using (var foreign = await admin.PostAsync($"api/v1/spaces/{other}/tasks", new { title = "Elsewhere", dueDate = "2026-08-20" }))
+        {
+            await ReadAsync(foreign);
+        }
+
+        var occ = (await admin.GetJsonAsync($"api/v1/spaces/{key}/calendar/occurrences?from=2026-08-01&to=2026-08-31&sourceKind=Task")).EnumerateArray().ToList();
+        var row = Assert.Single(occ);
+        Assert.Equal("Task", row.GetProperty("sourceKind").GetString());
+        Assert.Equal("Ship feature", row.GetProperty("title").GetString());
+        Assert.Equal("2026-08-10", row.GetProperty("startDate").GetString());
+        Assert.Equal("2026-08-15", row.GetProperty("endDate").GetString());
+        Assert.Equal(key, row.GetProperty("spaceKey").GetString());
+        Assert.True(row.GetProperty("canEdit").GetBoolean());
+
+        Assert.Equal(2, (await admin.GetJsonAsync("api/v1/calendar/occurrences?from=2026-08-01&to=2026-08-31&sourceKind=Task")).GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Meeting_events_capture_manual_action_items_as_tasks()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var meeting = await CreateEventAsync(admin, key, new
+        {
+            title = "Sprint planning", allDay = true, startDate = "2026-09-10", type = "Meeting",
+        });
+        var eventId = meeting.GetProperty("id").GetGuid();
+        var standup = await CreateEventAsync(admin, key, new { title = "Standup", allDay = true, startDate = "2026-09-11", type = "Event" });
+        var standupId = standup.GetProperty("id").GetGuid();
+
+        Assert.Empty((await admin.GetJsonAsync($"api/v1/calendar/events/{eventId}/tasks")).EnumerateArray());
+
+        using (var badType = await admin.PostAsync($"api/v1/calendar/events/{standupId}/tasks", new { title = "Should fail" }))
+        {
+            await Browser.AssertStatusAsync(badType, HttpStatusCode.BadRequest, "meeting.not_meeting");
+        }
+
+        var captured = await ReadAsync(await admin.PostAsync($"api/v1/calendar/events/{eventId}/tasks", new
+        {
+            title = "Write release notes", notes = "Before Friday", dueDate = "2026-09-12",
+        }));
+        Assert.Equal("Write release notes", captured.GetProperty("title").GetString());
+        Assert.Equal(key, captured.GetProperty("spaceKey").GetString());
+        Assert.Contains("Sprint planning", captured.GetProperty("notes").GetString()!);
+
+        var list = (await admin.GetJsonAsync($"api/v1/calendar/events/{eventId}/tasks")).EnumerateArray().ToArray();
+        Assert.Single(list);
+        Assert.Equal(captured.GetProperty("id").GetGuid(), list[0].GetProperty("id").GetGuid());
+    }
 }

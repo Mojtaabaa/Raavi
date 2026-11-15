@@ -13,7 +13,11 @@ public sealed record CalendarOverlayOccurrence(
     string? EndTime,
     string? TimeZone,
     string? Url,
-    bool FreeBusyOnly);
+    bool FreeBusyOnly,
+    string? SpaceKey = null,
+    string? SpaceName = null,
+    bool CanEdit = false,
+    string? Color = null);
 
 /// <summary>Read-only overlay contributions to the calendar occurrence feed (Integrations / Templar).</summary>
 public interface ICalendarOverlaySource

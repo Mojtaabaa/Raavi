@@ -18,6 +18,7 @@ using Raavi.Tenancy;
 using Raavi.Tenancy.Api;
 using Raavi.Wiki;
 using Raavi.Wiki.Api;
+using PublicDocsEndpoints = Raavi.Wiki.Api.PublicDocsEndpoints;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -40,6 +41,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
     }
 });
 
+var publicDocsRateLimit = builder.Configuration.GetValue<int?>("Raavi:PublicDocumentation:RateLimitPerMinute") ?? 60;
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -49,6 +51,9 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy(TenancyEndpoints.DiscoveryRateLimitPolicy, ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy(PublicDocsEndpoints.RateLimitPolicy, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = publicDocsRateLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 
 builder.Services.AddRaaviHttpFoundation();
@@ -99,6 +104,7 @@ var api = app.MapRaaviApiV1();
 api.MapTenancyEndpoints();
 api.MapIdentityEndpoints();
 api.MapWikiEndpoints();
+api.MapPublicDocsEndpoints();
 api.MapCollaborationEndpoints();
 api.MapCommentEndpoints();
 api.MapTaskEndpoints();

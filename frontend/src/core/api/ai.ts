@@ -72,6 +72,71 @@ export interface AiUsage {
   topUsers: { userId: string; name: string | null; requests: number; tokens: number }[]
 }
 
+export interface TaskAiDraft {
+  title: string
+  notes: string | null
+  priority: string
+  dueDate: string | null
+  assigneeName: string | null
+  contentId: string | null
+  sourceCitation: string | null
+}
+
+export interface TaskAiRisk {
+  taskId: string
+  title: string
+  spaceKey: string
+  code: string
+  detail: string
+}
+
+export interface TaskAiAssigneeCandidate {
+  userId: string
+  name: string | null
+  openTaskCount: number
+  reason: string
+}
+
+export interface TaskAiSummary {
+  id: string
+  title: string
+  status: string
+  priority: string
+  dueDate: string | null
+  assigneeName: string | null
+  spaceKey: string
+  spaceName: string
+  isOverdue: boolean
+  workflowStatusName: string | null
+}
+
+export interface TaskAiDraftResponse {
+  draft: TaskAiDraft
+  model: string
+  promptTokens: number
+  completionTokens: number
+}
+
+export interface TaskAiFromPageResponse extends TaskAiDraftResponse {
+  createdTaskId: string | null
+}
+
+export interface TaskAiAssistResponse {
+  text: string
+  model: string
+  promptTokens: number
+  completionTokens: number
+  sources: TaskAiSummary[]
+}
+
+export interface TaskAiMeetingExtractResponse {
+  drafts: TaskAiDraft[]
+  createdTaskIds: string[]
+  model: string | null
+  promptTokens: number
+  completionTokens: number
+}
+
 const enc = encodeURIComponent
 
 export const aiApi = {
@@ -122,4 +187,17 @@ export const aiApi = {
   /** EKOS-9: catalog-constrained label suggestions (View). Empty / error → caller keeps heuristic list. */
   labelSuggestions: (pageId: string) =>
     api<{ slug: string; displayName: string; source: string }[]>('GET', `/ai/pages/${enc(pageId)}/label-suggestions`),
+  /** Stage F: natural-language task draft (no persist until the caller creates the task). */
+  taskDraft: (body: { spaceKey?: string | null; prompt?: string | null }) =>
+    api<TaskAiDraftResponse>('POST', '/ai/tasks/draft', body),
+  taskRisks: (spaceKey?: string | null) =>
+    api<TaskAiRisk[]>('GET', `/ai/tasks/risks${spaceKey ? `?spaceKey=${enc(spaceKey)}` : ''}`),
+  taskAssist: (body: { question?: string | null; spaceKey?: string | null }) =>
+    api<TaskAiAssistResponse>('POST', '/ai/tasks/assist', body),
+  taskRecommendAssignees: (taskId: string) =>
+    api<TaskAiAssigneeCandidate[]>('GET', `/ai/tasks/${enc(taskId)}/recommend-assignees`),
+  taskExtractFromPage: (pageId: string, body: { selection?: string | null; confirmed?: boolean; spaceKey?: string | null }) =>
+    api<TaskAiFromPageResponse>('POST', `/ai/pages/${enc(pageId)}/tasks/extract`, body),
+  taskExtractFromMeeting: (eventId: string, body: { confirmed?: boolean; spaceKey?: string | null }) =>
+    api<TaskAiMeetingExtractResponse>('POST', `/ai/meetings/${enc(eventId)}/tasks/extract`, body),
 }

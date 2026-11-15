@@ -38,6 +38,7 @@ public static class AiModule
         services.AddScoped<RagService>();
         services.AddScoped<AiIndexJob>();
         services.AddScoped<AiService>();
+        services.AddScoped<TaskAiService>();
         services.AddScoped<PromptHub.PromptHubService>();
         services.AddScoped<PromptHub.PromptRunService>();
         services.AddScoped<PromptHub.PromptCommunityService>();
@@ -72,6 +73,19 @@ public static class AiModule
             (await svc.EditorRewriteAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
         members.MapGet("/pages/{id:guid}/label-suggestions", async (Guid id, AiService svc, CancellationToken ct) =>
             (await svc.SuggestLabelsAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        members.MapPost("/tasks/draft", async (TaskAiDraftRequest body, TaskAiService svc, CancellationToken ct) =>
+            (await svc.DraftAsync(body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        members.MapPost("/tasks/assist", async (TaskAiAssistRequest body, TaskAiService svc, CancellationToken ct) =>
+            (await svc.AssistAsync(body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        members.MapGet("/tasks/risks", async (string? spaceKey, TaskAiService svc, CancellationToken ct) =>
+            (await svc.RisksAsync(spaceKey, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        members.MapGet("/tasks/{id:guid}/recommend-assignees", async (Guid id, TaskAiService svc, CancellationToken ct) =>
+            (await svc.RecommendAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        members.MapPost("/pages/{id:guid}/tasks/extract", async (Guid id, TaskAiFromPageRequest body, TaskAiService svc, CancellationToken ct) =>
+            (await svc.FromPageAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        members.MapPost("/meetings/{id:guid}/tasks/extract", async (Guid id, TaskAiMeetingExtractRequest body, TaskAiService svc, CancellationToken ct) =>
+            (await svc.ExtractMeetingAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
         // Smart search works with keywords alone (no AI needed); with an embedding model it becomes hybrid. Results are filtered by the caller's own View right.
         members.MapGet("/search", async (

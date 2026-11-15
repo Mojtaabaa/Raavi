@@ -396,6 +396,35 @@ public sealed class CalendarEvent : Entity, ITenantOwned
 
         return r with { WeekDays = days, MonthWeek = r.IsNthWeekday ? (r.MonthWeek == 5 ? -1 : r.MonthWeek) : 0 };
     }
+
+    /// <summary>Validates and normalises a repeat rule from its anchor date (calendar events and task series).</summary>
+    public static RecurrenceRule NormaliseRecurrence(RecurrenceRule r, DateOnly anchor) => Normalise(r, anchor);
+}
+
+/// <summary>Manual action item captured from a calendar meeting (Stage D3).</summary>
+public sealed class TaskMeetingCapture : Entity, ITenantOwned
+{
+    public const int MaxPerMeeting = 100;
+
+    private TaskMeetingCapture() { }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid CalendarEventId { get; private set; }
+
+    public Guid TaskId { get; private set; }
+
+    public Guid CreatedBy { get; private set; }
+
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public static TaskMeetingCapture Create(Guid calendarEventId, Guid taskId, Guid userId, DateTimeOffset now) => new()
+    {
+        CalendarEventId = calendarEventId,
+        TaskId = taskId,
+        CreatedBy = userId,
+        CreatedAt = now,
+    };
 }
 
 /// <summary>Validated-on-apply input of an event (wall-clock values in <see cref="TimeZone"/>).</summary>

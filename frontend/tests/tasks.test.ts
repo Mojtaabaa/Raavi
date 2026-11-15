@@ -11,11 +11,20 @@ import { createRaaviI18n } from '@/core/i18n'
 import { createRaaviRouter, resetRouterBootstrap } from '@/router'
 import { fakeFetch, json, problem } from './support/fakeApi'
 
-const tenantCtx = { kind: 'tenant', tenant: { slug: 'acme', displayName: { fa: 'اکمی', en: 'Acme' }, defaultLocale: 'en', timeZone: 'UTC', calendar: 'gregorian', branding: { primaryColor: null, secondaryColor: null, welcomeMessageFa: null, welcomeMessageEn: null } } }
+const defaultFeatures = { Wiki: true, Whiteboards: true, Slides: true, Databases: true, Calendar: true, Tasks: true, Workflows: true }
+const tenantCtx = {
+  kind: 'tenant',
+  tenant: {
+    slug: 'acme', displayName: { fa: 'اکمی', en: 'Acme' }, defaultLocale: 'en', timeZone: 'UTC', calendar: 'gregorian',
+    branding: { primaryColor: null, secondaryColor: null, welcomeMessageFa: null, welcomeMessageEn: null },
+    features: defaultFeatures,
+  },
+}
+const inbox = (items: ReturnType<typeof task>[]) => items.map((t) => ({ sourceKind: 'Raavi', task: t, external: null }))
 const me = { id: 'u1', displayName: 'Sara', email: 's@x.io', preferredLocale: 'en', hostKind: 'tenant', isTenantAdministrator: false, isSystemAdministrator: false, provider: 'local' }
 const space = (canCreate: boolean) => ({ id: 's1', key: 'ENG', name: 'Engineering', description: null, type: 'Team', status: 'Active', homePageId: 'home', updatedAt: '2026-11-07T08:00:00Z', createdBy: 'u1', createdByName: 'Sara', createdAt: '2026-11-07T08:00:00Z', revision: 1, requirePublishApproval: false, rights: { canView: true, canCreate, canAdminister: false, canManageTemplates: false } })
 const task = (id: string, title: string, over: Record<string, unknown> = {}) => ({
-  id, spaceKey: 'ENG', spaceName: 'Engineering', contentId: null, title, notes: null, status: 'Open', priority: 'Normal',
+  id, spaceKey: 'ENG', spaceName: 'Engineering', contentId: null, title, notes: null, status: 'Open', workflowStatus: null, priority: 'Normal',
   assigneeId: 'u1', assigneeName: 'Sara', assignees: [{ userId: 'u1', name: 'Sara', role: 'Responsible', isPrimary: true }],
   dueDate: null, startDate: null, parentTaskId: null, originalEstimateMinutes: null, remainingEstimateMinutes: null,
   actualSpentMinutes: null, progressPercent: null, blockCompleteWhenOpenChildren: true, blockCompleteWhenMandatoryIncomplete: true,
@@ -59,7 +68,7 @@ describe('tasks', () => {
   it('"My tasks" lists assigned tasks across spaces, flags overdue ones and completes a task', async () => {
     const f = fakeFetch({
       ...base,
-      'GET /api/v1/tasks/mine': () => json([task('t1', 'Ship it', { dueDate: '2020-01-01', isOverdue: true }), task('t2', 'Write docs', { dueDate: '2099-05-06', spaceKey: 'OPS', spaceName: 'Operations' })]),
+      'GET /api/v1/tasks/mine/inbox': () => json(inbox([task('t1', 'Ship it', { dueDate: '2020-01-01', isOverdue: true }), task('t2', 'Write docs', { dueDate: '2099-05-06', spaceKey: 'OPS', spaceName: 'Operations' })])),
       'POST /api/v1/tasks/t1/complete': () => json(task('t1', 'Ship it', { status: 'Done', completedAt: '2026-11-08T08:00:00Z' })),
     })
     const w = await open('/tasks', f)
@@ -70,7 +79,7 @@ describe('tasks', () => {
     expect(rows[0]!.text()).toContain('Overdue')
     expect(rows[1]!.text()).toContain('Operations') // other spaces are named and linked
     expect(w.find('[data-testid="new-task"]').exists()).toBe(false) // tasks are created inside a space
-    expect(f.calls.find((c) => c.url.startsWith('/api/v1/tasks/mine'))!.url).toContain('status=Open')
+    expect(f.calls.find((c) => c.url.startsWith('/api/v1/tasks/mine/inbox'))!.url).toContain('status=Open')
 
     await rows[0]!.get('input[type="checkbox"]').setValue(true)
     await flushPromises()
@@ -78,12 +87,77 @@ describe('tasks', () => {
     expect(w.findAll('[data-testid="task"]')).toHaveLength(1) // the Open filter drops it
   })
 
+  it('board view loads columns from the board API', async () => {
+    const board = {
+      workflowDefinitionId: 'wf1',
+      workflowVersion: 1,
+      columns: [
+        {
+          status: { id: 'st-open', key: 'open', name: 'Open', category: 'Active', color: '#666' },
+          total: 1,
+          items: [task('t1', 'Kanban card', { workflowStatus: { id: 'st-open', key: 'open', name: 'Open', category: 'Active', color: '#666' } })],
+          nextCursor: null,
+        },
+        {
+          status: { id: 'st-done', key: 'done', name: 'Done', category: 'Terminal', color: '#0a0' },
+          total: 0,
+          items: [],
+          nextCursor: null,
+        },
+      ],
+    }
+    const f = fakeFetch({
+      ...base,
+      'GET /api/v1/spaces/ENG': () => new Response(JSON.stringify(space(true)), { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"r1"' } }),
+      'GET /api/v1/spaces/ENG/tasks/board': () => json(board),
+    })
+    const w = await open('/spaces/ENG/tasks?view=board', f)
+    expect(w.find('[data-testid="task-board"]').exists()).toBe(true)
+    expect(w.find('[data-testid="card"]').text()).toContain('Kanban card')
+  })
+
+  it('workload view loads capacity grid from the workload API', async () => {
+    const workload = {
+      from: '2026-11-01',
+      to: '2026-11-14',
+      bucket: 'week',
+      users: [
+        {
+          userId: 'u1',
+          userName: 'Sara',
+          buckets: [{
+            periodStart: '2026-11-01',
+            periodEnd: '2026-11-07',
+            capacityMinutes: 2400,
+            allocatedMinutes: 120,
+            actualMinutes: 60,
+            overloaded: false,
+            contributions: [{ taskId: 't1', title: 'Plan', allocatedMinutes: 120 }],
+          }],
+          totalCapacityMinutes: 2400,
+          totalAllocatedMinutes: 120,
+          totalActualMinutes: 60,
+          overloaded: false,
+        },
+      ],
+    }
+    const f = fakeFetch({
+      ...base,
+      'GET /api/v1/spaces/ENG': () => new Response(JSON.stringify(space(true)), { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"r1"' } }),
+      'GET /api/v1/spaces/ENG/workload': () => json(workload),
+    })
+    const w = await open('/spaces/ENG/tasks?view=workload', f)
+    expect(w.find('[data-testid="task-workload"]').exists()).toBe(true)
+    expect(w.text()).toContain('Sara')
+    expect(f.calls.some((c) => c.url.includes('/workload?'))).toBe(true)
+  })
+
   it('creates a task in a space only for members who may edit, and offers the CSV export', async () => {
     const created = task('t9', 'Plan the launch', { assigneeId: null, assigneeName: null, dueDate: '2030-03-04' })
     const f = fakeFetch({
       ...base,
       'GET /api/v1/spaces/ENG': () => new Response(JSON.stringify(space(true)), { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"r1"' } }),
-      'GET /api/v1/spaces/ENG/tasks': () => json([]),
+      'GET /api/v1/spaces/ENG/tasks/inbox': () => json([]),
       'POST /api/v1/spaces/ENG/tasks': () => json(created, 201),
     })
     const w = await open('/spaces/ENG/tasks', f)
@@ -119,7 +193,7 @@ describe('tasks', () => {
     const f = fakeFetch({
       ...base,
       'GET /api/v1/spaces/ENG': () => new Response(JSON.stringify(space(true)), { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"r1"' } }),
-      'GET /api/v1/spaces/ENG/tasks': () => json([existing]),
+      'GET /api/v1/spaces/ENG/tasks/inbox': () => json(inbox([existing])),
       'PUT /api/v1/tasks/t2': () => json({ ...existing, revision: 2, assignees: [{ userId: 'u2', name: 'Ali', role: 'Responsible', isPrimary: true }] }),
       'GET /api/v1/tasks/t2/children': () => json([]),
       'GET /api/v1/tasks/t2/checklists': () => json([]),
@@ -167,7 +241,7 @@ describe('tasks', () => {
     const f = fakeFetch({
       ...base,
       'GET /api/v1/spaces/ENG': () => new Response(JSON.stringify(space(false)), { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"r1"' } }),
-      'GET /api/v1/spaces/ENG/tasks': () => json([task('t1', 'Read only', { rights: { canEdit: false, canComplete: false, canDelete: false } })]),
+      'GET /api/v1/spaces/ENG/tasks/inbox': () => json(inbox([task('t1', 'Read only', { rights: { canEdit: false, canComplete: false, canDelete: false } })])),
     })
     const w = await open('/spaces/ENG/tasks', f)
     expect(w.find('[data-testid="new-task"]').exists()).toBe(false)
@@ -175,7 +249,7 @@ describe('tasks', () => {
     expect(row.get('input[type="checkbox"]').attributes('disabled')).toBeDefined()
     expect(row.findAll('button').length).toBe(0) // no edit/delete
 
-    const f2 = fakeFetch({ ...base, 'GET /api/v1/tasks/mine': () => problem(500, 'internal') })
+    const f2 = fakeFetch({ ...base, 'GET /api/v1/tasks/mine/inbox': () => problem(500, 'internal') })
     wrapper?.unmount()
     resetRouterBootstrap()
     const w2 = await open('/tasks', f2)

@@ -124,6 +124,246 @@ export interface TaskTimeSummary {
   canManageOthers: boolean
 }
 
+export interface TaskWorkflowStatus {
+  id: string
+  key: string
+  name: string
+  category: string
+  color: string | null
+}
+
+export interface TaskWorkflowDraftStatus {
+  key: string
+  name: string
+  category: string
+  color: string | null
+  sortOrder: number
+  isInitial: boolean
+  requiresCompleteGuards: boolean
+}
+
+export interface TaskWorkflowDraftTransition {
+  fromKey: string
+  toKey: string
+  key: string | null
+  name: string
+  requiredPermission: string
+  sortOrder: number
+}
+
+export interface TaskWorkflowDraftDocument {
+  statuses: TaskWorkflowDraftStatus[]
+  transitions: TaskWorkflowDraftTransition[]
+}
+
+export interface TaskWorkflowVersionSummary {
+  version: number
+  publishedAt: string
+  publishedBy: string
+}
+
+export interface TaskWorkflowMigrateResult {
+  migratedCount: number
+  targetVersion: number
+}
+
+export interface TaskWorkflowDefinition {
+  id: string
+  spaceKey: string
+  name: string
+  isEnabled: boolean
+  latestPublishedVersion: number
+  revision: number
+  draft: TaskWorkflowDraftDocument | null
+  published: { definitionId: string; version: number; statuses: TaskWorkflowStatus[]; transitions: unknown[] } | null
+}
+
+export interface TaskBoardColumn {
+  status: TaskWorkflowStatus
+  total: number
+  items: Task[]
+  nextCursor: string | null
+}
+
+export interface TaskTimelineItem {
+  id: string
+  title: string
+  startDate: string | null
+  dueDate: string | null
+  progressPercent: number | null
+  parentTaskId: string | null
+  status: 'Open' | 'Done'
+  workflowStatus: TaskWorkflowStatus | null
+  canEdit: boolean
+  openChildCount: number
+}
+
+export interface TaskTimelineNode {
+  item: TaskTimelineItem
+  children: TaskTimelineNode[]
+}
+
+export interface TaskTimelineDependency {
+  id: string
+  predecessorTaskId: string
+  successorTaskId: string
+  type: string
+}
+
+export interface TaskTimeline {
+  from: string
+  to: string
+  roots: TaskTimelineNode[]
+  undated: TaskTimelineItem[]
+  dependencies: TaskTimelineDependency[]
+}
+
+export interface TaskEstimateAllocation {
+  userId: string
+  userName: string | null
+  roleSnapshot: string
+  allocatedMinutes: number
+  revision: number
+  updatedAt: string
+}
+
+export interface TaskWorkloadContribution {
+  taskId: string
+  title: string
+  allocatedMinutes: number
+}
+
+export interface TaskWorkloadBucket {
+  periodStart: string
+  periodEnd: string
+  capacityMinutes: number
+  allocatedMinutes: number
+  actualMinutes: number
+  overloaded: boolean
+  contributions: TaskWorkloadContribution[]
+}
+
+export interface TaskWorkloadUser {
+  userId: string
+  userName: string | null
+  buckets: TaskWorkloadBucket[]
+  totalCapacityMinutes: number
+  totalAllocatedMinutes: number
+  totalActualMinutes: number
+  overloaded: boolean
+}
+
+export interface TaskWorkload {
+  from: string
+  to: string
+  bucket: string
+  users: TaskWorkloadUser[]
+}
+
+export interface TaskAnalyticsCount {
+  key: string
+  label: string | null
+  count: number
+}
+
+export interface TaskAnalyticsSummary {
+  spaceKey: string
+  spaceName: string
+  includeArchived: boolean
+  openCount: number
+  doneCount: number
+  archivedCount: number
+  overdueCount: number
+  slaBreachedCount: number
+  dueNext7Days: number
+  completedLast30Days: number
+  unassignedOpenCount: number
+  byPriority: TaskAnalyticsCount[]
+  byWorkflowStatus: TaskAnalyticsCount[]
+  topAssignees: TaskAnalyticsCount[]
+}
+
+export interface TaskContentLink {
+  id: string
+  contentId: string
+  title: string
+  spaceKey: string
+  slug: string
+  relationshipType: string
+  isPrimary: boolean
+  createdAt: string
+  canEdit: boolean
+}
+
+export interface TaskReminderRow {
+  minutesBefore: number
+  inApp: boolean
+  email: boolean
+}
+
+export interface TaskRecurrence {
+  active: boolean
+  anchorDate: string
+  dueOffsetDays: number
+  frequency: string
+  interval: number
+  weekDays: number
+  calendar: string
+  until: string | null
+  count: number | null
+  monthWeek: number
+  lastMaterializedOccurrence: string | null
+}
+
+export interface TaskRecurrenceInstance {
+  taskId: string
+  occurrence: string
+  dueDate: string | null
+  status: string
+}
+
+export interface TaskTemplateSummary {
+  id: string
+  name: string
+  description: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface TaskDependencyRow {
+  id: string
+  predecessorTaskId: string
+  successorTaskId: string
+  type: string
+  createdAt: string
+}
+
+export interface TaskBoard {
+  workflowDefinitionId: string
+  workflowVersion: number
+  columns: TaskBoardColumn[]
+}
+
+export type TaskInboxSourceKind = 'Native' | 'Jira' | 'All'
+
+export interface TaskInboxExternal {
+  linkId: string
+  taskId: string
+  taskTitle: string | null
+  issueKey: string
+  summary: string | null
+  status: string | null
+  issueUrl: string | null
+  connectorName: string
+  isDone: boolean
+}
+
+export interface TaskInboxItem {
+  sourceKind: TaskInboxSourceKind | string
+  task: Task | null
+  external: TaskInboxExternal | null
+}
+
 export interface Task {
   id: string
   spaceKey: string
@@ -132,6 +372,7 @@ export interface Task {
   title: string
   notes: string | null
   status: 'Open' | 'Done'
+  workflowStatus: TaskWorkflowStatus | null
   priority: TaskPriority
   assigneeId: string | null
   assigneeName: string | null
@@ -150,6 +391,8 @@ export interface Task {
   openChildCount: number
   checklistProgressPercent: number | null
   isOverdue: boolean
+  slaResolveBy: string | null
+  slaBreachedAt: string | null
   completedAt: string | null
   archivedAt: string | null
   createdAt: string
@@ -173,12 +416,28 @@ export interface TaskInput {
   blockCompleteWhenOpenChildren?: boolean | null
   blockCompleteWhenMandatoryIncomplete?: boolean | null
   assignees?: { userId: string; role: string; isPrimary: boolean }[] | null
+  slaResolveBy?: string | null
+  clearSlaResolveBy?: boolean | null
+}
+
+export interface TaskBulkResult {
+  results: { taskId: string; ok: boolean; errorCode: string | null; message: string | null }[]
+  succeeded: number
+  failed: number
 }
 
 const enc = encodeURIComponent
 
 export const tasksApi = {
+  one: (id: string) => api<Task>('GET', `/tasks/${enc(id)}`),
   mine: (status?: 'Open' | 'Done') => api<Task[]>('GET', `/tasks/mine${status ? `?status=${status}` : ''}`),
+  forContent: (contentId: string, status?: 'Open' | 'Done', opts?: { archived?: boolean }) => {
+    const q = new URLSearchParams()
+    if (status) q.set('status', status)
+    if (opts?.archived) q.set('archived', 'true')
+    const qs = q.toString()
+    return api<Task[]>('GET', `/content/${enc(contentId)}/tasks${qs ? `?${qs}` : ''}`)
+  },
   assignees: (id: string, history = false) => api<TaskAssignee[]>('GET', `/tasks/${enc(id)}/assignees${history ? '?history=true' : ''}`),
   children: (id: string) => api<Task[]>('GET', `/tasks/${enc(id)}/children`),
   promote: (id: string) => api<Task>('POST', `/tasks/${enc(id)}/promote`),
@@ -239,7 +498,87 @@ export const tasksApi = {
     const qs = q.toString()
     return api<Task[]>('GET', `/spaces/${enc(spaceKey)}/tasks${qs ? `?${qs}` : ''}`)
   },
+  inbox: (
+    spaceKey: string,
+    opts?: { status?: 'Open' | 'Done'; sourceKind?: TaskInboxSourceKind; archived?: boolean },
+  ) => {
+    const q = new URLSearchParams()
+    if (opts?.status) q.set('status', opts.status)
+    if (opts?.sourceKind) q.set('sourceKind', opts.sourceKind)
+    if (opts?.archived) q.set('archived', 'true')
+    const qs = q.toString()
+    return api<TaskInboxItem[]>('GET', `/spaces/${enc(spaceKey)}/tasks/inbox${qs ? `?${qs}` : ''}`)
+  },
+  mineInbox: (opts?: { status?: 'Open' | 'Done'; sourceKind?: TaskInboxSourceKind }) => {
+    const q = new URLSearchParams()
+    if (opts?.status) q.set('status', opts.status)
+    if (opts?.sourceKind) q.set('sourceKind', opts.sourceKind)
+    const qs = q.toString()
+    return api<TaskInboxItem[]>('GET', `/tasks/mine/inbox${qs ? `?${qs}` : ''}`)
+  },
+  board: (
+    spaceKey: string,
+    opts?: { status?: 'Open' | 'Done'; assignee?: string; priority?: TaskPriority; dueBefore?: string; dueAfter?: string; q?: string; archived?: boolean },
+  ) => {
+    const q = new URLSearchParams()
+    if (opts?.status) q.set('status', opts.status)
+    if (opts?.assignee) q.set('assignee', opts.assignee)
+    if (opts?.priority) q.set('priority', opts.priority)
+    if (opts?.dueBefore) q.set('dueBefore', opts.dueBefore)
+    if (opts?.dueAfter) q.set('dueAfter', opts.dueAfter)
+    if (opts?.q) q.set('q', opts.q)
+    if (opts?.archived) q.set('archived', 'true')
+    const qs = q.toString()
+    return api<TaskBoard>('GET', `/spaces/${enc(spaceKey)}/tasks/board${qs ? `?${qs}` : ''}`)
+  },
+  transition: (id: string, body: { toStatusId?: string; transitionKey?: string }, revision: number) =>
+    apiRequest<void>('POST', `/tasks/${enc(id)}/transitions`, body, { ifMatch: `"r${revision}"` }).then(() => undefined),
+  timeline: (spaceKey: string, from: string, to: string, opts?: { status?: 'Open' | 'Done'; root?: string; archived?: boolean }) => {
+    const q = new URLSearchParams({ from, to })
+    if (opts?.status) q.set('status', opts.status)
+    if (opts?.root) q.set('root', opts.root)
+    if (opts?.archived) q.set('archived', 'true')
+    return api<TaskTimeline>('GET', `/spaces/${enc(spaceKey)}/tasks/timeline?${q}`)
+  },
+  contentLinks: (taskId: string) => api<TaskContentLink[]>('GET', `/tasks/${enc(taskId)}/content-links`),
+  addContentLink: (taskId: string, body: { contentId: string; relationshipType?: string }) =>
+    api<TaskContentLink>('POST', `/tasks/${enc(taskId)}/content-links`, body),
+  makeContentLinkPrimary: (task: Task, linkId: string) =>
+    apiRequest<Task>('POST', `/tasks/${enc(task.id)}/content-links/${enc(linkId)}/make-primary`, {}, { ifMatch: `"r${task.revision}"` }).then(
+      (r) => r.data,
+    ),
+  removeContentLink: (linkId: string) => api<void>('DELETE', `/task-content-links/${enc(linkId)}`),
+  reminders: (taskId: string) => api<TaskReminderRow[]>('GET', `/tasks/${enc(taskId)}/reminders`),
+  replaceReminders: (taskId: string, rows: TaskReminderRow[]) =>
+    api<TaskReminderRow[]>('PUT', `/tasks/${enc(taskId)}/reminders`, { reminders: rows }),
+  recurrence: (taskId: string) => api<TaskRecurrence | null>('GET', `/tasks/${enc(taskId)}/recurrence`),
+  upsertRecurrence: (taskId: string, body: Record<string, unknown>) =>
+    api<TaskRecurrence>('PUT', `/tasks/${enc(taskId)}/recurrence`, body),
+  removeRecurrence: (taskId: string) => api<void>('DELETE', `/tasks/${enc(taskId)}/recurrence`),
+  recurrenceInstances: (taskId: string) => api<TaskRecurrenceInstance[]>('GET', `/tasks/${enc(taskId)}/recurrence/instances`),
+  taskTemplates: (spaceKey: string) => api<TaskTemplateSummary[]>('GET', `/spaces/${enc(spaceKey)}/task-templates`),
+  createFromTemplate: (spaceKey: string, templateId: string, body?: { title?: string }) =>
+    api<Task>('POST', `/spaces/${enc(spaceKey)}/tasks/from-template/${enc(templateId)}`, body ?? {}),
+  saveAsTemplate: (taskId: string, body: { name?: string; description?: string }) =>
+    api<TaskTemplateSummary>('POST', `/tasks/${enc(taskId)}/save-as-template`, body),
+  dependencies: (taskId: string) => api<TaskDependencyRow[]>('GET', `/tasks/${enc(taskId)}/dependencies`),
+  addDependency: (taskId: string, predecessorTaskId: string) =>
+    api<TaskDependencyRow>('POST', `/tasks/${enc(taskId)}/dependencies`, { predecessorTaskId }),
+  removeDependency: (dependencyId: string) => api<void>('DELETE', `/task-dependencies/${enc(dependencyId)}`),
+  allocations: (taskId: string) => api<TaskEstimateAllocation[]>('GET', `/tasks/${enc(taskId)}/allocations`),
+  replaceAllocations: (task: Task, rows: { userId: string; allocatedMinutes: number }[]) =>
+    apiRequest<TaskEstimateAllocation[]>('PUT', `/tasks/${enc(task.id)}/allocations`, rows, { ifMatch: `"r${task.revision}"` }).then(
+      (r) => r.data,
+    ),
+  workload: (spaceKey: string, from: string, to: string, opts?: { bucket?: 'day' | 'week'; userIds?: string[]; archived?: boolean }) => {
+    const q = new URLSearchParams({ from, to, bucket: opts?.bucket ?? 'week' })
+    if (opts?.userIds?.length) for (const id of opts.userIds) q.append('userIds', id)
+    if (opts?.archived) q.set('archived', 'true')
+    return api<TaskWorkload>('GET', `/spaces/${enc(spaceKey)}/workload?${q}`)
+  },
   create: (spaceKey: string, body: TaskInput) => api<Task>('POST', `/spaces/${enc(spaceKey)}/tasks`, body),
+  bulk: (spaceKey: string, body: { operation: string; taskIds: string[]; priority?: string; toStatusId?: string; transitionKey?: string }) =>
+    api<TaskBulkResult>('POST', `/spaces/${enc(spaceKey)}/tasks/bulk`, body),
   update: (task: Task, body: TaskInput) => apiRequest<Task>('PUT', `/tasks/${enc(task.id)}`, body, { ifMatch: `"r${task.revision}"` }).then((r) => r.data),
   complete: (id: string) => api<Task>('POST', `/tasks/${enc(id)}/complete`),
   reopen: (id: string) => api<Task>('POST', `/tasks/${enc(id)}/reopen`),
@@ -247,4 +586,23 @@ export const tasksApi = {
   restore: (id: string) => api<Task>('POST', `/tasks/${enc(id)}/restore`),
   remove: (id: string) => api<void>('DELETE', `/tasks/${enc(id)}`),
   exportUrl: (spaceKey: string) => prefixed(`/api/v1/spaces/${enc(spaceKey)}/tasks/export`),
+  analytics: (spaceKey: string, archived?: boolean) =>
+    api<TaskAnalyticsSummary>('GET', `/spaces/${enc(spaceKey)}/tasks/analytics${archived ? '?archived=true' : ''}`),
+  analyticsExportUrl: (spaceKey: string, archived?: boolean) =>
+    prefixed(`/api/v1/spaces/${enc(spaceKey)}/tasks/analytics/export${archived ? '?archived=true' : ''}`),
+  spaceWorkflow: async (spaceKey: string) => {
+    const rows = await api<TaskWorkflowDefinition[]>('GET', `/spaces/${enc(spaceKey)}/task-workflows`)
+    if (!rows[0]) throw new Error('task.workflow.not_found')
+    return rows[0]
+  },
+  saveWorkflowDraft: (def: TaskWorkflowDefinition, draft: TaskWorkflowDraftDocument) =>
+    apiRequest<TaskWorkflowDefinition>('PUT', `/task-workflows/${enc(def.id)}`, draft, { ifMatch: `"r${def.revision}"` }).then((r) => r.data),
+  publishWorkflow: (def: TaskWorkflowDefinition) =>
+    apiRequest<TaskWorkflowDefinition>('POST', `/task-workflows/${enc(def.id)}/publish`, {}, { ifMatch: `"r${def.revision}"` }).then((r) => r.data),
+  listWorkflowVersions: (definitionId: string) => api<TaskWorkflowVersionSummary[]>('GET', `/task-workflows/${enc(definitionId)}/versions`),
+  enableWorkflow: (def: TaskWorkflowDefinition) =>
+    apiRequest<TaskWorkflowDefinition>('POST', `/task-workflows/${enc(def.id)}/enable`, {}, { ifMatch: `"r${def.revision}"` }).then((r) => r.data),
+  disableWorkflow: (def: TaskWorkflowDefinition) =>
+    apiRequest<TaskWorkflowDefinition>('POST', `/task-workflows/${enc(def.id)}/disable`, {}, { ifMatch: `"r${def.revision}"` }).then((r) => r.data),
+  migrateTasksToLatest: (spaceKey: string) => api<TaskWorkflowMigrateResult>('POST', `/spaces/${enc(spaceKey)}/task-workflows/migrate-tasks`),
 }

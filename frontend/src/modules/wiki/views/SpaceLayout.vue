@@ -10,11 +10,13 @@ import PageTree from '../components/PageTree.vue'
 import { SPACE_CONTEXT } from '../spaceContext'
 import { useCrumbsStore } from '@/stores/crumbs'
 import { spaceTrail } from '@/core/navigation/trail'
+import { useFeatureStore } from '@/stores/features'
 
 /** Space chrome: sidebar with the page tree and space actions; child routes render the overview, pages and settings. */
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
+const features = useFeatureStore()
 
 const space = ref<Space | null>(null)
 const etag = ref<string | null>(null)
@@ -74,12 +76,12 @@ function open(node: TreeNode) {
         <Tag v-if="space.status === 'Archived'" severity="secondary" :value="t('wiki.spaces.archived')" />
       </div>
       <nav class="space-menu" :aria-label="t('wiki.space.menu')">
-        <RouterLink :to="{ name: 'space-whiteboards', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-whiteboards-link"><i class="pi pi-palette" aria-hidden="true" /> {{ t('whiteboards.nav') }}</RouterLink>
-        <RouterLink :to="{ name: 'space-slides', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-slides-link"><i class="pi pi-desktop" aria-hidden="true" /> {{ t('slides.nav') }}</RouterLink>
-        <RouterLink :to="{ name: 'space-databases', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-databases-link"><i class="pi pi-table" aria-hidden="true" /> {{ t('databases.nav') }}</RouterLink>
-        <RouterLink :to="{ name: 'space-calendar', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-calendar-link"><i class="pi pi-calendar" aria-hidden="true" /> {{ t('calendar.nav') }}</RouterLink>
-        <RouterLink :to="{ name: 'space-tasks', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-tasks-link"><i class="pi pi-check-square" aria-hidden="true" /> {{ t('tasks.nav') }}</RouterLink>
-        <RouterLink v-if="space.rights.canAdminister" :to="{ name: 'space-workflows', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-workflows-link"><i class="pi pi-bolt" aria-hidden="true" /> {{ t('workflows.nav') }}</RouterLink>
+        <RouterLink v-if="features.on('Whiteboards')" :to="{ name: 'space-whiteboards', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-whiteboards-link"><i class="pi pi-palette" aria-hidden="true" /> {{ t('whiteboards.nav') }}</RouterLink>
+        <RouterLink v-if="features.on('Slides')" :to="{ name: 'space-slides', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-slides-link"><i class="pi pi-desktop" aria-hidden="true" /> {{ t('slides.nav') }}</RouterLink>
+        <RouterLink v-if="features.on('Databases')" :to="{ name: 'space-databases', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-databases-link"><i class="pi pi-table" aria-hidden="true" /> {{ t('databases.nav') }}</RouterLink>
+        <RouterLink v-if="features.on('Calendar')" :to="{ name: 'space-calendar', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-calendar-link"><i class="pi pi-calendar" aria-hidden="true" /> {{ t('calendar.nav') }}</RouterLink>
+        <RouterLink v-if="features.on('Tasks')" :to="{ name: 'space-tasks', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-tasks-link"><i class="pi pi-check-square" aria-hidden="true" /> {{ t('tasks.nav') }}</RouterLink>
+        <RouterLink v-if="features.on('Workflows') && space.rights.canAdminister" :to="{ name: 'space-workflows', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-workflows-link"><i class="pi pi-bolt" aria-hidden="true" /> {{ t('workflows.nav') }}</RouterLink>
         <RouterLink v-if="space.rights.canAdminister" :to="{ name: 'space-settings', params: { key: space.key } }" class="menu-link" active-class="active"><i class="pi pi-cog" aria-hidden="true" /> {{ t('wiki.space.settings') }}</RouterLink>
       </nav>
       <Button v-if="space.rights.canCreate" as="router-link" :to="{ name: 'page-create', params: { key: space.key } }" size="small" icon="pi pi-plus" :label="t('wiki.page.create')" class="create" data-testid="create-page" />

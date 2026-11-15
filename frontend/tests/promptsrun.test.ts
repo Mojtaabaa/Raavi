@@ -11,7 +11,7 @@ import PagePromptsDialog from '@/modules/prompts/PagePromptsDialog.vue'
 import { tagName } from '@/modules/editor/extensions/promptVariables'
 import { createRaaviI18n } from '@/core/i18n'
 import { configureHttp } from '@/core/api/http'
-import { createRaaviRouter } from '@/router'
+import { createRaaviRouter, resetRouterBootstrap } from '@/router'
 import type { PromptSummary, RenderedPrompt } from '@/core/api/prompts'
 import { fakeFetch, json, problem, type Handler } from './support/fakeApi'
 
@@ -35,13 +35,23 @@ describe('Prompt Hub: using prompts', () => {
   beforeEach(() => {
     localStorage.setItem('raavi.locale', 'en')
     setActivePinia(createPinia())
+    resetRouterBootstrap()
     writeText.mockClear()
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
   })
   afterEach(() => vi.unstubAllGlobals())
 
   function install(routes: Record<string, Handler>) {
-    const f = fakeFetch({ 'GET /api/v1/auth/antiforgery': () => json({ token: 'x' }), 'GET /api/v1/spaces': () => json([]), ...routes })
+    const ctx = { kind: 'tenant', tenant: { slug: 'acme', displayName: { fa: 'a', en: 'Acme' }, defaultLocale: 'en', timeZone: 'UTC', calendar: 'gregorian', branding: { primaryColor: null, secondaryColor: null, welcomeMessageFa: null, welcomeMessageEn: null } } }
+    const me = { id: 'u', displayName: 'Sara', email: 's@x.io', preferredLocale: 'en', hostKind: 'tenant', isTenantAdministrator: true, isSystemAdministrator: false, provider: 'local' }
+    const f = fakeFetch({
+      'GET /api/v1/auth/antiforgery': () => json({ token: 'x' }),
+      'GET /api/v1/host/context': () => json(ctx),
+      'GET /api/v1/auth/me': () => json(me),
+      'GET /api/v1/auth/me/workspaces': () => json([]),
+      'GET /api/v1/spaces': () => json([]),
+      ...routes,
+    })
     configureHttp(f.fn)
     vi.stubGlobal('fetch', f.fn)
     return f

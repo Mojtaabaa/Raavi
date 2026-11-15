@@ -208,9 +208,9 @@ public sealed class TaskTests(SqlServerFixture fx)
         var bytes = await response.Content.ReadAsByteArrayAsync();
         Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]); // BOM: spreadsheets open the file as UTF-8 (Persian)
         var csv = System.Text.Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
-        Assert.StartsWith("Title,Status,Priority,Assignee,Due date,Start date,Estimate (min),Completed at,Notes\r\n", csv, StringComparison.Ordinal);
-        Assert.Contains("\"'=HYPERLINK(\"\"http://evil\"\")\",Open,Normal,Member,2030-05-06,,,,\"line1\nline2, \"\"quoted\"\"\"", csv, StringComparison.Ordinal); // formula neutralised, quotes doubled
-        Assert.Contains("کار فارسی,Open,Normal,,,,,,", csv, StringComparison.Ordinal);
+        Assert.StartsWith("Title,Status,Workflow status,Priority,Assignee,Due date,Start date,Estimate (min),Completed at,Archived,SLA breached,Notes\r\n", csv, StringComparison.Ordinal);
+        Assert.Contains("\"'=HYPERLINK(\"\"http://evil\"\")\",Open,Open,Normal,Member,2030-05-06,,,,,,\"line1\nline2, \"\"quoted\"\"\"", csv, StringComparison.Ordinal); // formula neutralised, quotes doubled
+        Assert.Contains("کار فارسی,Open,Open,Normal,,,,,,,,", csv, StringComparison.Ordinal);
 
         var (_, otherAdmin, _) = await _kit.Identity.TenantWithAdminAsync();
         using (var peek = await otherAdmin.GetAsync($"api/v1/tasks/{Id(task)}"))
@@ -814,5 +814,351 @@ public sealed class TaskTests(SqlServerFixture fx)
         {
             Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
         }
+    }
+
+    [Fact]
+    public async Task Workflow_default_is_created_and_complete_uses_transitions()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var created = await CreateTaskAsync(admin, key, new { title = "Workflow task" });
+        Assert.Equal("Open", created.GetProperty("status").GetString());
+        Assert.True(created.TryGetProperty("workflowStatus", out var openWs));
+        Assert.Equal("open", openWs.GetProperty("key").GetString());
+
+        using var done = await admin.PostAsync($"api/v1/tasks/{Id(created)}/complete");
+        var body = await ReadAsync(done);
+        Assert.Equal("Done", body.GetProperty("status").GetString());
+        Assert.Equal("done", body.GetProperty("workflowStatus").GetProperty("key").GetString());
+
+        var transitions = await admin.GetJsonAsync($"api/v1/tasks/{Id(body)}/transitions");
+        Assert.True(transitions.GetProperty("allowed").GetArrayLength() >= 1);
+
+        var def = await admin.GetJsonAsync($"api/v1/spaces/{key}/task-workflows/default");
+        Assert.True(def.GetProperty("statuses").GetArrayLength() >= 2);
+    }
+
+    [Fact]
+    public async Task Publish_v2_keeps_existing_task_on_v1()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var created = await CreateTaskAsync(admin, key, new { title = "Pinned version" });
+        var taskId = Id(created);
+
+        var wf = (await admin.GetJsonAsync($"api/v1/spaces/{key}/task-workflows")).EnumerateArray().First();
+        var defId = wf.GetProperty("id").GetGuid();
+        var rev = wf.GetProperty("revision").GetInt32();
+        var draft = wf.GetProperty("draft");
+        var statuses = draft.GetProperty("statuses").EnumerateArray().Select(s => (object)new
+        {
+            key = s.GetProperty("key").GetString(),
+            name = s.GetProperty("name").GetString(),
+            category = s.GetProperty("category").GetString(),
+            color = s.TryGetProperty("color", out var c) && c.ValueKind != JsonValueKind.Null ? c.GetString() : null,
+            sortOrder = s.GetProperty("sortOrder").GetInt32(),
+            isInitial = s.GetProperty("isInitial").GetBoolean(),
+            requiresCompleteGuards = s.GetProperty("requiresCompleteGuards").GetBoolean(),
+        }).Append(new { key = "in_progress", name = "In progress", category = "Active", color = "#2563EB", sortOrder = 1, isInitial = false, requiresCompleteGuards = false }).ToList();
+        var transitions = new object[]
+        {
+            new { fromKey = "open", toKey = "in_progress", key = "start", name = "Start", requiredPermission = "Edit", sortOrder = 0 },
+            new { fromKey = "in_progress", toKey = "done", key = "complete", name = "Complete", requiredPermission = "Complete", sortOrder = 1 },
+            new { fromKey = "done", toKey = "open", key = "reopen", name = "Reopen", requiredPermission = "Complete", sortOrder = 2 },
+        };
+        using (var put = await admin.SendAsync(HttpMethod.Put, $"api/v1/task-workflows/{defId}", new { statuses, transitions }, withXsrf: true, ifMatch: $"\"r{rev}\""))
+        {
+            await ReadAsync(put);
+        }
+
+        wf = (await admin.GetJsonAsync($"api/v1/spaces/{key}/task-workflows")).EnumerateArray().First();
+        rev = wf.GetProperty("revision").GetInt32();
+        using var pub = await admin.SendAsync(HttpMethod.Post, $"api/v1/task-workflows/{defId}/publish", new { }, withXsrf: true, ifMatch: $"\"r{rev}\"");
+        var published = await ReadAsync(pub);
+        Assert.Equal(2, published.GetProperty("version").GetInt32());
+
+        var old = await admin.GetJsonAsync($"api/v1/tasks/{taskId}");
+        Assert.True(old.TryGetProperty("workflowStatus", out var ws));
+        var created2 = await CreateTaskAsync(admin, key, new { title = "New on v2" });
+        Assert.True(created2.TryGetProperty("workflowStatus", out _));
+
+        var latest = await admin.GetJsonAsync($"api/v1/spaces/{key}/task-workflows/default");
+        Assert.Equal(2, latest.GetProperty("version").GetInt32());
+        Assert.Equal(3, latest.GetProperty("statuses").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Workflow_draft_without_complete_transition_is_rejected()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var wf = (await admin.GetJsonAsync($"api/v1/spaces/{key}/task-workflows")).EnumerateArray().First();
+        var defId = wf.GetProperty("id").GetGuid();
+        var body = new
+        {
+            statuses = new[]
+            {
+                new { key = "open", name = "Open", category = "Active", color = "#999", sortOrder = 0, isInitial = true, requiresCompleteGuards = false },
+                new { key = "done", name = "Done", category = "Terminal", color = "#0a0", sortOrder = 1, isInitial = false, requiresCompleteGuards = true },
+            },
+            transitions = new[] { new { fromKey = "done", toKey = "open", key = "reopen", name = "Reopen", requiredPermission = "Complete", sortOrder = 0 } },
+        };
+        var rev = wf.GetProperty("revision").GetInt32();
+        using var put = await admin.SendAsync(HttpMethod.Put, $"api/v1/task-workflows/{defId}", body, withXsrf: true, ifMatch: $"\"r{rev}\"");
+        await Browser.AssertStatusAsync(put, HttpStatusCode.BadRequest, "task.workflow.missing_complete");
+    }
+
+    [Fact]
+    public async Task Migrate_tasks_rebinds_to_latest_version_by_status_key()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var created = await CreateTaskAsync(admin, key, new { title = "Migrate me" });
+        var wf = (await admin.GetJsonAsync($"api/v1/spaces/{key}/task-workflows")).EnumerateArray().First();
+        var defId = wf.GetProperty("id").GetGuid();
+        var rev = wf.GetProperty("revision").GetInt32();
+        var draft = wf.GetProperty("draft");
+        var statuses = draft.GetProperty("statuses").EnumerateArray().Select(s => (object)new
+        {
+            key = s.GetProperty("key").GetString(),
+            name = s.GetProperty("name").GetString(),
+            category = s.GetProperty("category").GetString(),
+            color = s.TryGetProperty("color", out var c) && c.ValueKind != JsonValueKind.Null ? c.GetString() : null,
+            sortOrder = s.GetProperty("sortOrder").GetInt32(),
+            isInitial = s.GetProperty("isInitial").GetBoolean(),
+            requiresCompleteGuards = s.GetProperty("requiresCompleteGuards").GetBoolean(),
+        }).Append(new { key = "in_progress", name = "In progress", category = "Active", color = "#2563EB", sortOrder = 1, isInitial = false, requiresCompleteGuards = false }).ToList();
+        var transitions = new object[]
+        {
+            new { fromKey = "open", toKey = "in_progress", key = "start", name = "Start", requiredPermission = "Edit", sortOrder = 0 },
+            new { fromKey = "in_progress", toKey = "done", key = "complete", name = "Complete", requiredPermission = "Complete", sortOrder = 1 },
+            new { fromKey = "done", toKey = "open", key = "reopen", name = "Reopen", requiredPermission = "Complete", sortOrder = 2 },
+        };
+        using (var put = await admin.SendAsync(HttpMethod.Put, $"api/v1/task-workflows/{defId}", new { statuses, transitions }, withXsrf: true, ifMatch: $"\"r{rev}\""))
+        {
+            await ReadAsync(put);
+        }
+
+        wf = (await admin.GetJsonAsync($"api/v1/spaces/{key}/task-workflows")).EnumerateArray().First();
+        rev = wf.GetProperty("revision").GetInt32();
+        using (var pub = await admin.SendAsync(HttpMethod.Post, $"api/v1/task-workflows/{defId}/publish", new { }, withXsrf: true, ifMatch: $"\"r{rev}\""))
+        {
+            await ReadAsync(pub);
+        }
+
+        using var mig = await admin.PostAsync($"api/v1/spaces/{key}/task-workflows/migrate-tasks");
+        var migBody = await ReadAsync(mig);
+        Assert.Equal(1, migBody.GetProperty("migratedCount").GetInt32());
+        Assert.Equal(2, migBody.GetProperty("targetVersion").GetInt32());
+    }
+
+    [Fact]
+    public async Task Board_columns_group_tasks_and_transition_accepts_latest_status_ids()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var openTask = await CreateTaskAsync(admin, key, new { title = "On the board" });
+        var doneTask = await CreateTaskAsync(admin, key, new { title = "Already done" });
+        using (var complete = await admin.PostAsync($"api/v1/tasks/{Id(doneTask)}/complete"))
+        {
+            await ReadAsync(complete);
+        }
+
+        var board = await admin.GetJsonAsync($"api/v1/spaces/{key}/tasks/board");
+        Assert.Equal(1, board.GetProperty("workflowVersion").GetInt32());
+        var columns = board.GetProperty("columns").EnumerateArray().ToList();
+        Assert.True(columns.Count >= 2);
+        var openCol = columns.First(c => c.GetProperty("status").GetProperty("key").GetString() == "open");
+        var doneCol = columns.First(c => c.GetProperty("status").GetProperty("key").GetString() == "done");
+        Assert.Equal(1, openCol.GetProperty("total").GetInt32());
+        Assert.Equal(1, doneCol.GetProperty("total").GetInt32());
+        Assert.Equal("On the board", openCol.GetProperty("items").EnumerateArray().Single().GetProperty("title").GetString());
+
+        var rev = openCol.GetProperty("items").EnumerateArray().Single().GetProperty("revision").GetInt32();
+        var doneStatusId = doneCol.GetProperty("status").GetProperty("id").GetGuid();
+        using var move = await admin.SendAsync(HttpMethod.Post, $"api/v1/tasks/{Id(openTask)}/transitions", new { toStatusId = doneStatusId }, withXsrf: true, ifMatch: $"\"r{rev}\"");
+        Assert.Equal(HttpStatusCode.NoContent, move.StatusCode);
+
+        board = await admin.GetJsonAsync($"api/v1/spaces/{key}/tasks/board");
+        openCol = board.GetProperty("columns").EnumerateArray().First(c => c.GetProperty("status").GetProperty("key").GetString() == "open");
+        doneCol = board.GetProperty("columns").EnumerateArray().First(c => c.GetProperty("status").GetProperty("key").GetString() == "done");
+        Assert.Equal(0, openCol.GetProperty("total").GetInt32());
+        Assert.Equal(2, doneCol.GetProperty("total").GetInt32());
+    }
+
+    [Fact]
+    public async Task Timeline_tree_and_dependencies_reject_cycles()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var parent = await CreateTaskAsync(admin, key, new { title = "Parent", startDate = "2026-09-01", dueDate = "2026-09-10" });
+        var child = await CreateTaskAsync(admin, key, new { title = "Child", startDate = "2026-09-05", dueDate = "2026-09-12", parentTaskId = Id(parent) });
+
+        var timeline = await admin.GetJsonAsync($"api/v1/spaces/{key}/tasks/timeline?from=2026-09-01&to=2026-09-30");
+        Assert.True(timeline.GetProperty("roots").GetArrayLength() >= 1);
+        Assert.Contains(timeline.GetProperty("roots").EnumerateArray(), n => n.GetProperty("item").GetProperty("title").GetString() == "Parent");
+
+        using var link = await admin.PostAsync($"api/v1/tasks/{Id(child)}/dependencies", new { predecessorTaskId = Id(parent) });
+        var dep = await ReadAsync(link);
+        var depId = dep.GetProperty("id").GetGuid();
+
+        using var cycle = await admin.PostAsync($"api/v1/tasks/{Id(parent)}/dependencies", new { predecessorTaskId = Id(child) });
+        await Browser.AssertStatusAsync(cycle, HttpStatusCode.BadRequest, "task.dependency_cycle");
+
+        using var del = await admin.DeleteAsync($"api/v1/task-dependencies/{depId}");
+        Assert.Equal(HttpStatusCode.NoContent, del.StatusCode);
+    }
+
+    [Fact]
+    public async Task Workload_allocations_enforce_sum_and_unassign_clears_rows()
+    {
+        var (tenant, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var (_, _, memberId) = await _kit.Identity.AddMemberAsync(tenant, admin);
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var taskJson = await CreateTaskAsync(admin, key, new
+        {
+            title = "Shared work",
+            startDate = "2026-10-01",
+            dueDate = "2026-10-03",
+            originalEstimateMinutes = 180,
+            assignees = new[]
+            {
+                new { userId = memberId, role = "Contributor", isPrimary = false },
+            },
+        });
+        var taskId = Id(taskJson);
+        var rev = taskJson.GetProperty("revision").GetInt32();
+
+        using var over = await admin.SendAsync(HttpMethod.Put, $"api/v1/tasks/{taskId}/allocations", new[]
+        {
+            new { userId = memberId, allocatedMinutes = 200 },
+        }, withXsrf: true, ifMatch: $"\"r{rev}\"");
+        await Browser.AssertStatusAsync(over, HttpStatusCode.BadRequest, "task.allocation_exceeds_estimate");
+
+        using var put = await admin.SendAsync(HttpMethod.Put, $"api/v1/tasks/{taskId}/allocations", new[]
+        {
+            new { userId = memberId, allocatedMinutes = 120 },
+        }, withXsrf: true, ifMatch: $"\"r{rev}\"");
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        var alloc = await ReadAsync(put);
+        Assert.Equal(120, alloc.EnumerateArray().Single().GetProperty("allocatedMinutes").GetInt32());
+
+        var workload = await admin.GetJsonAsync($"api/v1/spaces/{key}/workload?from=2026-10-01&to=2026-10-07&bucket=day");
+        var user = workload.GetProperty("users").EnumerateArray().First(u => u.GetProperty("userId").GetGuid() == memberId);
+        Assert.True(user.GetProperty("totalAllocatedMinutes").GetInt32() >= 120);
+
+        taskJson = await admin.GetJsonAsync($"api/v1/tasks/{taskId}");
+        rev = taskJson.GetProperty("revision").GetInt32();
+        using var clear = await admin.SendAsync(HttpMethod.Put, $"api/v1/tasks/{taskId}",
+            new
+            {
+                title = "Shared work",
+                startDate = "2026-10-01",
+                dueDate = "2026-10-03",
+                originalEstimateMinutes = 180,
+                assignees = Array.Empty<object>(),
+            }, withXsrf: true, ifMatch: $"\"r{rev}\"");
+        Assert.Equal(HttpStatusCode.OK, clear.StatusCode);
+
+        var left = await admin.GetJsonAsync($"api/v1/tasks/{taskId}/allocations");
+        Assert.Equal(0, left.GetArrayLength());
+    }
+
+    [Fact]
+    public async Task List_cursor_pages_and_transition_reflects_across_views()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var a = await CreateTaskAsync(admin, key, new { title = "Alpha", dueDate = "2099-01-02" });
+        var b = await CreateTaskAsync(admin, key, new { title = "Beta", dueDate = "2099-01-03" });
+
+        var page1 = await admin.GetJsonAsync($"api/v1/spaces/{key}/tasks?limit=1");
+        Assert.Equal(1, page1.GetProperty("items").GetArrayLength());
+        Assert.Equal("Alpha", page1.GetProperty("items").EnumerateArray().Single().GetProperty("title").GetString());
+        var next = page1.GetProperty("nextCursor").GetString();
+        Assert.False(string.IsNullOrEmpty(next));
+
+        var page2 = await admin.GetJsonAsync($"api/v1/spaces/{key}/tasks?limit=1&after={next}");
+        Assert.Equal("Beta", page2.GetProperty("items").EnumerateArray().Single().GetProperty("title").GetString());
+
+        var open = await CreateTaskAsync(admin, key, new { title = "On board", startDate = "2026-11-01", dueDate = "2026-11-10" });
+        var rev = open.GetProperty("revision").GetInt32();
+        var board = await admin.GetJsonAsync($"api/v1/spaces/{key}/tasks/board");
+        var doneCol = board.GetProperty("columns").EnumerateArray().First(c => c.GetProperty("status").GetProperty("key").GetString() == "done");
+        var doneStatusId = doneCol.GetProperty("status").GetProperty("id").GetGuid();
+        using var move = await admin.SendAsync(HttpMethod.Post, $"api/v1/tasks/{Id(open)}/transitions", new { toStatusId = doneStatusId }, withXsrf: true, ifMatch: $"\"r{rev}\"");
+        Assert.Equal(HttpStatusCode.NoContent, move.StatusCode);
+        await _kit.DispatchOutboxAsync();
+
+        var activity = await admin.GetJsonAsync($"api/v1/tasks/{Id(open)}/activity?limit=10");
+        Assert.Contains(activity.EnumerateArray(), x => x.GetProperty("kind").GetString() == "task.completed");
+
+        board = await admin.GetJsonAsync($"api/v1/spaces/{key}/tasks/board");
+        doneCol = board.GetProperty("columns").EnumerateArray().First(c => c.GetProperty("status").GetProperty("key").GetString() == "done");
+        Assert.Equal(1, doneCol.GetProperty("total").GetInt32());
+        Assert.Equal("On board", doneCol.GetProperty("items").EnumerateArray().Single().GetProperty("title").GetString());
+
+        var timeline = await admin.GetJsonAsync($"api/v1/spaces/{key}/tasks/timeline?from=2026-11-01&to=2026-11-30");
+        Assert.Contains(timeline.GetProperty("roots").EnumerateArray(), n => n.GetProperty("item").GetProperty("title").GetString() == "On board");
+    }
+
+    [Fact]
+    public async Task Content_tasks_list_requires_page_view_and_returns_linked_tasks_only()
+    {
+        var (tenant, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var (viewer, _, _) = await _kit.Identity.AddMemberAsync(tenant, admin);
+        var key = (await CreateSpaceAsync(admin, visibility: "Private")).GetProperty("key").GetString()!;
+        var page = Id(await CreatePageAsync(admin, key, "Linked"));
+        var other = Id(await CreatePageAsync(admin, key, "Other"));
+
+        var onPage = await CreateTaskAsync(admin, key, new { title = "On page", contentId = page });
+        await CreateTaskAsync(admin, key, new { title = "Unlinked" });
+        await CreateTaskAsync(admin, key, new { title = "Other page", contentId = other });
+
+        var rows = await admin.GetJsonAsync($"api/v1/content/{page}/tasks");
+        var item = rows.EnumerateArray().Single();
+        Assert.Equal("On page", item.GetProperty("title").GetString());
+        Assert.Equal(Id(onPage), item.GetProperty("id").GetGuid());
+
+        using (var denied = await viewer.GetAsync($"api/v1/content/{page}/tasks"))
+        {
+            await Browser.AssertStatusAsync(denied, HttpStatusCode.NotFound, "content.not_found");
+        }
+    }
+
+    [Fact]
+    public async Task Task_content_links_support_secondary_pages_and_primary_sync()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var primary = Id(await CreatePageAsync(admin, key, "Primary"));
+        var secondary = Id(await CreatePageAsync(admin, key, "Secondary"));
+        var task = await CreateTaskAsync(admin, key, new { title = "Linked", contentId = primary });
+        var taskId = Id(task);
+
+        var links = await admin.GetJsonAsync($"api/v1/tasks/{taskId}/content-links");
+        Assert.Single(links.EnumerateArray());
+        Assert.True(links.EnumerateArray().Single().GetProperty("isPrimary").GetBoolean());
+
+        using (var add = await admin.PostAsync($"api/v1/tasks/{taskId}/content-links", new { contentId = secondary, relationshipType = "References" }))
+        {
+            var link = await ReadAsync(add);
+            Assert.Equal("References", link.GetProperty("relationshipType").GetString());
+        }
+
+        var onSecondary = await admin.GetJsonAsync($"api/v1/content/{secondary}/tasks");
+        Assert.Equal("Linked", onSecondary.EnumerateArray().Single().GetProperty("title").GetString());
+
+        var linkId = (await admin.GetJsonAsync($"api/v1/tasks/{taskId}/content-links")).EnumerateArray().First(l => l.GetProperty("contentId").GetGuid() == secondary).GetProperty("id").GetGuid();
+        var rev = (await admin.GetJsonAsync($"api/v1/tasks/{taskId}")).GetProperty("revision").GetInt32();
+        using (var primaryReq = await admin.SendAsync(HttpMethod.Post, $"api/v1/tasks/{taskId}/content-links/{linkId}/make-primary", null, withXsrf: true, ifMatch: $"\"r{rev}\""))
+        {
+            var promoted = await ReadAsync(primaryReq);
+            Assert.Equal(secondary, promoted.GetProperty("contentId").GetGuid());
+        }
+
+        var linkRows = await admin.GetJsonAsync($"api/v1/tasks/{taskId}/content-links");
+        Assert.Equal(2, linkRows.GetArrayLength());
+        Assert.Equal(1, linkRows.EnumerateArray().Count(l => l.GetProperty("isPrimary").GetBoolean()));
     }
 }

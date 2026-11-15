@@ -27,6 +27,9 @@ builder.Services.AddIdentityCore(builder.Configuration);
 builder.Services.AddWikiModule(builder.Configuration, runOutboxPoller: true);
 builder.Services.AddScoped<TenantFanOut<StaleSweepJob, StaleSweepArgs>>();
 builder.Services.AddScoped<TenantFanOut<CalendarReminderJob, CalendarReminderSweepArgs>>();
+builder.Services.AddScoped<TenantFanOut<TaskReminderJob, TaskReminderSweepArgs>>();
+builder.Services.AddScoped<TenantFanOut<TaskRecurrenceMaterializeJob, TaskRecurrenceMaterializeArgs>>();
+builder.Services.AddScoped<TenantFanOut<TaskSlaSweepJob, TaskSlaSweepArgs>>();
 builder.Services.AddMigrationModule(builder.Configuration);
 builder.Services.AddIntegrationsModule(builder.Configuration, runOutboxPoller: true);
 builder.Services.AddScoped<DatabaseMaintenanceJob>();
@@ -60,6 +63,24 @@ recurring.AddOrUpdate<TenantFanOut<CalendarReminderJob, CalendarReminderSweepArg
     "maintenance",
     j => j.RunAsync(new CalendarReminderSweepArgs(1), CancellationToken.None),
     "*/5 * * * *");
+
+recurring.AddOrUpdate<TenantFanOut<TaskReminderJob, TaskReminderSweepArgs>>(
+    TaskReminderJob.RecurringJobId,
+    "maintenance",
+    j => j.RunAsync(new TaskReminderSweepArgs(1), CancellationToken.None),
+    "*/5 * * * *");
+
+recurring.AddOrUpdate<TenantFanOut<TaskRecurrenceMaterializeJob, TaskRecurrenceMaterializeArgs>>(
+    TaskRecurrenceMaterializeJob.RecurringJobId,
+    "maintenance",
+    j => j.RunAsync(new TaskRecurrenceMaterializeArgs(1), CancellationToken.None),
+    "15 * * * *");
+
+recurring.AddOrUpdate<TenantFanOut<TaskSlaSweepJob, TaskSlaSweepArgs>>(
+    TaskSlaSweepJob.RecurringJobId,
+    "maintenance",
+    j => j.RunAsync(new TaskSlaSweepArgs(1), CancellationToken.None),
+    "0 * * * *");
 
 // Smart-search index (ADR-049): every 15 minutes each active tenant indexes what changed.
 recurring.AddOrUpdate<TenantFanOut<Raavi.AI.AiIndexJob, Raavi.AI.AiIndexArgs>>(

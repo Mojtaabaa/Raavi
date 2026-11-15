@@ -42,6 +42,9 @@ Format: Context · Decision · Alternatives considered · Consequences. Status v
 | [050](ADR-050-workspace-deletion.md) | Workspace deletion with a grace period and purge | Accepted |
 | [051](ADR-051-operations-users-space-transfer-workers.md) | Accounts without a workspace, space export/import, worker status | Accepted |
 | [055](ADR-055-knowledge-relationships.md) | Knowledge relationship edge store (SQL) — EKOS B2 | Accepted |
+| [057](ADR-057-task-status-workflows.md) | Task status workflows (Stage C1 spine) | Accepted |
+| [058](ADR-058-public-documentation-portal.md) | Public documentation portal (anonymous read-only wiki) | Accepted |
+| [059](ADR-059-task-content-links.md) | Task↔content multi-links (Stage D2) | Accepted |
 | [054](ADR-054-content-governance-metadata.md) | Content governance side table (owner, review, classification, lifecycle) — EKOS B1 | Accepted |
 | [053](ADR-053-quotes-email-time-display.md) | Comment quotes, e-mail settings in the app, workspace time zone and calendar | Accepted |
 | [052](ADR-052-prompt-hub.md) | Prompt Hub: library, categories, templates, context, execution, ratings, versions, forks | Accepted |

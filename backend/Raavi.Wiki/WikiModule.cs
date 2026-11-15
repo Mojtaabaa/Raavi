@@ -8,6 +8,7 @@ using Raavi.Infrastructure.Persistence;
 using Raavi.Wiki.Application;
 using Raavi.Wiki.ContentTypes;
 using Raavi.Wiki.Persistence;
+using Raavi.Wiki.Configuration;
 using Raavi.Wiki.Security;
 
 namespace Raavi.Wiki;
@@ -21,6 +22,7 @@ public static class WikiModule
     public static IServiceCollection AddWikiModule(this IServiceCollection services, IConfiguration configuration, bool runOutboxPoller = false)
     {
         Raavi.Wiki.Editor.LinkPathRewrites.Configure(configuration);
+        services.AddOptions<PublicDocumentationOptions>().Bind(configuration.GetSection(PublicDocumentationOptions.Section));
         services.AddRaaviDbContext<WikiDbContext>(configuration, WikiDbContext.HistorySchema);
         services.AddRaaviOutbox<WikiDbContext>(runOutboxPoller);
 
@@ -32,11 +34,21 @@ public static class WikiModule
         services.AddScoped<WikiActor>();
         services.AddScoped<WikiAuthorizer>();
         services.AddScoped<IPermissionEvaluator>(sp => sp.GetRequiredService<WikiAuthorizer>());
+        services.AddScoped<Raavi.Application.Abstractions.Authorization.IPublicReadAuthorizer, PublicReadAuthorizer>();
+        services.AddScoped<PublicAttachmentTokenService>();
+        services.AddScoped<PublicPreviewTokenService>();
+        services.AddScoped<PublicDocumentationService>();
+        services.AddScoped<PublicDocumentationAdminService>();
+        services.AddScoped<PublicSearchService>();
         services.AddScoped<SpaceService>();
         services.AddScoped<PageService>();
         services.AddScoped<KnowledgeRelationshipService>();
         services.AddScoped<Raavi.Application.Abstractions.Content.IKnowledgeRelationshipProjection, KnowledgeRelationshipProjection>();
+        services.AddScoped<Raavi.Application.Abstractions.Integrations.ITaskJiraLinkScope, TaskJiraLinkScope>();
         services.AddScoped<Raavi.Application.Abstractions.Ai.IPageTextReader, PageTextReader>();
+        services.AddScoped<Raavi.Application.Abstractions.Ai.ITaskAiContextReader, TaskAiContextReader>();
+        services.AddScoped<Raavi.Application.Abstractions.Ai.ITaskAiWriter, TaskAiWriter>();
+        services.AddScoped<Raavi.Application.Abstractions.Ai.ICalendarEventNotesReader, CalendarEventNotesReader>();
         services.AddScoped<Raavi.Application.Abstractions.Ai.IPageEditGate, PageEditGate>();
         services.AddScoped<Raavi.Application.Abstractions.Ai.ISpaceInfoReader, SpaceInfoReader>();
         services.AddScoped<Raavi.Application.Abstractions.Ai.IContentIndexSource, ContentIndexSource>();
@@ -61,14 +73,35 @@ public static class WikiModule
 
         // Comments, watching and notifications (Phase 7a). Push delivery (SignalR) is added by the API host: AddWikiRealtime().
         services.AddScoped<CommentService>();
+        services.AddScoped<TaskCompletionGuards>();
+        services.AddScoped<TaskWorkflowService>();
+        services.AddScoped<TaskWorkflowAdminService>();
+        services.AddScoped<TaskTransitionService>();
         services.AddScoped<TaskService>();
+        services.AddScoped<TaskInboxService>();
         services.AddScoped<TaskChecklistService>();
         services.AddScoped<TaskCollaborationService>();
         services.AddScoped<TaskTimeService>();
+        services.AddScoped<TaskTimelineService>();
+        services.AddScoped<TaskDependencyService>();
+        services.AddScoped<TaskReminderService>();
+        services.AddScoped<TaskRecurrenceService>();
+        services.AddScoped<TaskTemplateService>();
+        services.AddScoped<TaskBulkService>();
+        services.AddScoped<TaskSlaSweepJob>();
+        services.AddScoped<TaskContentLinkService>();
+        services.AddScoped<TaskAllocationService>();
+        services.AddScoped<TaskWorkloadService>();
+        services.AddScoped<TaskAnalyticsService>();
+        services.AddOptions<TaskWorkloadOptions>().Bind(configuration.GetSection(TaskWorkloadOptions.Section));
+        services.AddScoped<Raavi.Application.Abstractions.Calendar.ICalendarOverlaySource, TaskCalendarOverlay>();
         services.AddOptions<TemplarCalendarOptions>().Bind(configuration.GetSection(TemplarCalendarOptions.Section));
         services.AddSingleton<ITemplarCalendarProvider, DisabledTemplarCalendarProvider>();
         services.AddScoped<CalendarService>();
+        services.AddScoped<MeetingActionService>();
         services.AddScoped<CalendarReminderJob>();
+        services.AddScoped<TaskReminderJob>();
+        services.AddScoped<TaskRecurrenceMaterializeJob>();
         services.AddScoped<DatabaseService>();
         services.AddScoped<SlideService>();
         services.AddScoped<WhiteboardService>();

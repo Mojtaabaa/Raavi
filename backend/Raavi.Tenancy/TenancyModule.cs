@@ -3,7 +3,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
+using Raavi.Application.Abstractions.Features;
 using Raavi.Application.Abstractions.Tenancy;
+using Raavi.Infrastructure.Features;
 using Raavi.Infrastructure.Http;
 using Raavi.Infrastructure.Persistence;
 using Raavi.Tenancy.Application;
@@ -21,6 +23,7 @@ public static class TenancyModule
         services.AddOptions<HostingOptions>().Bind(configuration.GetSection(HostingOptions.Section)).ValidateOnStart();
         services.AddSingleton<IPostConfigureOptions<HostingOptions>, HostingOptionsSetup>();
         services.AddOptions<DomainVerificationOptions>().Bind(configuration.GetSection(DomainVerificationOptions.Section));
+        services.AddOptions<RaaviFeatureOptions>().Bind(configuration.GetSection(RaaviFeatureOptions.Section));
 
         services.AddRaaviDbContext<TenancyDbContext>(configuration, TenancyDbContext.Schema);
 
@@ -33,6 +36,9 @@ public static class TenancyModule
         services.AddScoped<TenantDeletionService>();
         services.AddScoped<TenantPurgeJob>();
         services.AddScoped<TenantConfigurationService>();
+        services.AddScoped<RaaviFeatureService>();
+        services.AddScoped<IRaaviFeatureGate>(sp => sp.GetRequiredService<RaaviFeatureService>());
+        services.AddScoped<FeatureSettingsService>();
         services.AddScoped<DomainVerificationJob>();
         services.AddSingleton<IDnsTxtResolver, DnsClientTxtResolver>();
 

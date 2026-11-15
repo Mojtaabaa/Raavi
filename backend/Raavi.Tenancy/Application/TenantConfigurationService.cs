@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Raavi.Application.Abstractions.Features;
 using Raavi.Application.Abstractions.Tenancy;
 using Raavi.Application.Common;
 using Raavi.Domain.Common;
@@ -14,7 +15,7 @@ namespace Raavi.Tenancy.Application;
 /// current scope — on a tenant host that is the resolved tenant; for system administrators it is an explicit
 /// tenant scope opened for the tenant in the route (<see cref="ForTenantAsync{T}"/>).
 /// </summary>
-public sealed class TenantConfigurationService(TenancyDbContext db, TenancyAudit audit, ITenantContext tenantContext)
+public sealed class TenantConfigurationService(TenancyDbContext db, TenancyAudit audit, ITenantContext tenantContext, IRaaviFeatureGate features)
 {
     public async Task<TenantPublicContextDto> GetPublicContextAsync(CancellationToken ct)
     {
@@ -22,13 +23,15 @@ public sealed class TenantConfigurationService(TenancyDbContext db, TenancyAudit
         var tenant = await db.Tenants.AsNoTracking().FirstAsync(t => t.Id == tenantId, ct).ConfigureAwait(false);
         var settings = await db.TenantSettings.AsNoTracking().FirstOrDefaultAsync(ct).ConfigureAwait(false);
         var branding = await db.TenantBranding.AsNoTracking().FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        var effective = await features.GetEffectiveAsync(ct).ConfigureAwait(false);
         return new TenantPublicContextDto(
             tenant.Slug,
             new LocalizedText(tenant.DisplayNameFa, tenant.DisplayNameEn),
             settings?.DefaultLocale ?? "fa",
             settings?.TimeZone ?? "Asia/Tehran",
             settings?.Calendar ?? "persian",
-            ToDto(branding));
+            ToDto(branding),
+            effective);
     }
 
     public async Task<Result<TenantSettingsDto>> GetSettingsAsync(CancellationToken ct)

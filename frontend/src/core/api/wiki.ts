@@ -469,6 +469,62 @@ export const wikiApi = {
     form.append('file', file, file.name)
     return apiUpload<Attachment>(`/content/${enc(contentId)}/attachments`, form)
   },
+  publicPortalAdmin: (key: string) => api<PublicPortalAdmin>('GET', `/spaces/${enc(key)}/public-portal`),
+  updatePublicPortal: (key: string, body: UpdatePublicPortalRequest) => api<PublicPortalAdmin>('PUT', `/spaces/${enc(key)}/public-portal`, body),
+  publicPagesMatrix: (key: string) => api<PublicPageMatrixItem[]>('GET', `/spaces/${enc(key)}/public-pages`),
+  updatePagePublicSettings: (contentId: string, body: UpdatePagePublicSettingsRequest) =>
+    api<PublicPageMatrixItem>('PUT', `/content/${enc(contentId)}/public-settings`, body),
+  createPublicPreviewToken: (key: string, contentId: string) =>
+    api<{ token: string; expiresAt: string }>('POST', `/spaces/${enc(key)}/public-portal/preview-token`, { contentId }),
+}
+
+export interface PublicPortalAdmin {
+  tenantFeatureEnabled: boolean
+  enabled: boolean
+  portalTitle: string | null
+  portalDescription: string | null
+  defaultLocale: string
+  homePageContentId: string | null
+  showSearch: boolean
+  showToc: boolean
+  showBreadcrumbs: boolean
+  showLastUpdated: boolean
+  showContributors: boolean
+  footerMarkdown: string | null
+  portalRevision: number
+  updatedAt: string
+}
+
+export interface UpdatePublicPortalRequest {
+  enabled: boolean
+  portalTitle: string | null
+  portalDescription: string | null
+  defaultLocale: string
+  homePageContentId: string | null
+  showSearch: boolean
+  showToc: boolean
+  showBreadcrumbs: boolean
+  showLastUpdated: boolean
+  showContributors: boolean
+  footerMarkdown: string | null
+}
+
+export interface PublicPageMatrixItem {
+  contentId: string
+  title: string
+  slug: string
+  wikiPublished: boolean
+  isPublic: boolean
+  allowSearchIndexing: boolean
+  viewRestrictionsBlockPublic: boolean
+  metaDescription: string | null
+  settingsRevision: number
+}
+
+export interface UpdatePagePublicSettingsRequest {
+  isPublic: boolean
+  allowSearchIndexing: boolean
+  metaDescription: string | null
 }
 
 /** Router location of a content item (ids identify content; the slug only decorates the URL). */

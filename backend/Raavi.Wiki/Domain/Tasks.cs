@@ -83,6 +83,12 @@ public sealed class WorkTask : Entity, ITenantOwned
 
     public Guid? ParentTaskId { get; private set; }
 
+    /// <summary>When set, this row was materialized from a recurring series (Stage E2).</summary>
+    public Guid? RecurrenceSeriesId { get; private set; }
+
+    /// <summary>Occurrence date (yyyy-MM-dd) for this materialized instance.</summary>
+    public string? RecurrenceOccurrence { get; private set; }
+
     public int? OriginalEstimateMinutes { get; private set; }
 
     public int? RemainingEstimateMinutes { get; private set; }
@@ -110,6 +116,19 @@ public sealed class WorkTask : Entity, ITenantOwned
     public Guid? CompletedBy { get; private set; }
 
     public DateTimeOffset? ArchivedAt { get; private set; }
+
+    /// <summary>Optional SLA resolve-by clock (Stage E4 extension point).</summary>
+    public DateTimeOffset? SlaResolveBy { get; private set; }
+
+    /// <summary>Set when <see cref="SlaResolveBy"/> elapses on an open task.</summary>
+    public DateTimeOffset? SlaBreachedAt { get; private set; }
+
+    /// <summary>Pinned workflow definition (Stage C1).</summary>
+    public Guid? WorkflowDefinitionId { get; private set; }
+
+    public int? WorkflowVersion { get; private set; }
+
+    public Guid? StatusId { get; private set; }
 
     public int Revision { get; private set; } = 1;
 
@@ -233,15 +252,89 @@ public sealed class WorkTask : Entity, ITenantOwned
         Touch(now);
     }
 
+    public bool IsRecurrenceInstance => RecurrenceSeriesId is not null;
+
+    public void MarkRecurrenceInstance(Guid seriesTaskId, string occurrenceDate, DateTimeOffset now)
+    {
+        if (occurrenceDate.Length != 10)
+        {
+            throw new DomainException("task.recurrence_invalid", "Occurrence date is not valid.");
+        }
+
+        RecurrenceSeriesId = seriesTaskId;
+        RecurrenceOccurrence = occurrenceDate;
+        Touch(now);
+    }
+
     public void SetActualSpentMinutes(int? minutes, DateTimeOffset now)
     {
         ActualSpentMinutes = NormalizeEstimate(minutes);
         Touch(now);
     }
 
+    public void SetSlaResolveBy(DateTimeOffset? resolveBy, DateTimeOffset now)
+    {
+        if (resolveBy is { } r && r < now.AddYears(-1))
+        {
+            throw new DomainException("task.sla_invalid", "SLA resolve time is too far in the past.");
+        }
+
+        SlaResolveBy = resolveBy;
+        if (resolveBy is null || resolveBy > now)
+        {
+            SlaBreachedAt = null;
+        }
+
+        Touch(now);
+    }
+
+    public bool TryMarkSlaBreached(DateTimeOffset now)
+    {
+        if (Status != WorkTaskStatus.Open || ArchivedAt is not null || SlaResolveBy is not { } due || SlaBreachedAt is not null || now < due)
+        {
+            return false;
+        }
+
+        SlaBreachedAt = now;
+        Touch(now);
+        return true;
+    }
+
     public void SetPrimaryAssignee(Guid? userId, DateTimeOffset now)
     {
         AssigneeId = userId;
+        Touch(now);
+    }
+
+    public void BindWorkflow(Guid definitionId, int version, Guid statusId)
+    {
+        WorkflowDefinitionId = definitionId;
+        WorkflowVersion = version;
+        StatusId = statusId;
+    }
+
+    public void ApplyWorkflowStatus(TaskWorkflowStatus status, Guid? actorId, DateTimeOffset now)
+    {
+        StatusId = status.Id;
+        if (status.MapsToDone)
+        {
+            if (Status != WorkTaskStatus.Done)
+            {
+                Status = WorkTaskStatus.Done;
+                CompletedAt = now;
+                CompletedBy = actorId;
+            }
+        }
+        else
+        {
+            if (Status != WorkTaskStatus.Open)
+            {
+                Status = WorkTaskStatus.Open;
+                CompletedAt = null;
+                CompletedBy = null;
+            }
+        }
+
         Touch(now);
     }
 
@@ -292,6 +385,9 @@ public sealed class WorkTask : Entity, ITenantOwned
         ArchivedAt = null;
         Touch(now);
     }
+
+    /// <summary>Bumps revision when estimate shares change (C6).</summary>
+    public void MarkAllocationChanged(DateTimeOffset now) => Touch(now);
 
     private static int? NormalizeEstimate(int? minutes)
     {
@@ -384,4 +480,370 @@ public sealed class TaskAssignee : Entity, ITenantOwned
     public void SetRole(string role) => Role = TaskAssigneeRoles.Normalize(role);
 
     public void Remove(DateTimeOffset now) => RemovedAt ??= now;
+}
+
+public static class TaskDependencyTypes
+{
+    public const string FinishToStart = "FinishToStart";
+}
+
+/// <summary>Task→page edge (ADR-058). Distinct from Content↔Content KnowledgeRelationships.</summary>
+public sealed class TaskContentLink : Entity, ITenantOwned
+{
+    public const int MaxPerTask = 100;
+
+    private TaskContentLink() { }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid TaskId { get; private set; }
+
+    public Guid ContentId { get; private set; }
+
+    public string RelationshipType { get; private set; } = KnowledgeRelationshipTypes.RelatedTo;
+
+    public bool IsPrimary { get; private set; }
+
+    public Guid CreatedBy { get; private set; }
+
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public static TaskContentLink Create(
+        Guid taskId,
+        Guid contentId,
+        string relationshipType,
+        bool isPrimary,
+        Guid userId,
+        DateTimeOffset now) => new()
+    {
+        TaskId = taskId,
+        ContentId = contentId,
+        RelationshipType = KnowledgeRelationshipTypes.Normalize(relationshipType),
+        IsPrimary = isPrimary,
+        CreatedBy = userId,
+        CreatedAt = now,
+    };
+
+    public void SetPrimary(bool primary) => IsPrimary = primary;
+
+    public void SetRelationshipType(string type) => RelationshipType = KnowledgeRelationshipTypes.Normalize(type);
+}
+
+/// <summary>Due-date reminder offset for a task (Stage E1).</summary>
+public sealed class TaskReminder : Entity, ITenantOwned
+{
+    public const int MaxPerTask = 5;
+
+    private TaskReminder() { }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid TaskId { get; private set; }
+
+    /// <summary>Minutes before the due date anchor (09:00 UTC on the due date).</summary>
+    public int MinutesBefore { get; private set; }
+
+    public bool InApp { get; private set; } = true;
+
+    public bool Email { get; private set; }
+
+    /// <summary>Due date (yyyy-MM-dd) this reminder last fired for.</summary>
+    public string? LastDeliveredForDueDate { get; private set; }
+
+    public DateTimeOffset? LastDeliveredAt { get; private set; }
+
+    public static TaskReminder Create(Guid taskId, int minutesBefore, bool inApp, bool email)
+    {
+        if (minutesBefore is < 0 or > 60 * 24 * 30)
+        {
+            throw new DomainException("task.reminder_invalid", "Reminder offset must be between 0 and 30 days.");
+        }
+
+        if (!inApp && !email)
+        {
+            throw new DomainException("task.reminder_invalid", "Choose in-app and/or e-mail for the reminder.");
+        }
+
+        return new TaskReminder
+        {
+            TaskId = taskId,
+            MinutesBefore = minutesBefore,
+            InApp = inApp,
+            Email = email,
+        };
+    }
+
+    public void MarkDelivered(string dueDate, DateTimeOffset now)
+    {
+        LastDeliveredForDueDate = dueDate;
+        LastDeliveredAt = now;
+    }
+
+    public void ClearDelivery() => LastDeliveredForDueDate = null;
+}
+
+/// <summary>Repeat rule for a task series (Stage E2). Instances are materialized as separate tasks.</summary>
+public sealed class TaskRecurrence : Entity, ITenantOwned
+{
+    public const int MaxHorizonDays = 120;
+    public const int MaxMaterializePerRun = 32;
+    public const int MaxDueOffsetDays = 366;
+
+    private TaskRecurrence() { }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid TaskId { get; private set; }
+
+    public DateOnly AnchorDate { get; private set; }
+
+    /// <summary>Due date = occurrence + offset days.</summary>
+    public int DueOffsetDays { get; private set; }
+
+    public bool Active { get; private set; } = true;
+
+    public RecurrenceFrequency Frequency { get; private set; }
+
+    public int Interval { get; private set; } = 1;
+
+    public int WeekDays { get; private set; }
+
+    public RecurrenceCalendar Calendar { get; private set; }
+
+    public DateOnly? Until { get; private set; }
+
+    public int? Count { get; private set; }
+
+    public int MonthWeek { get; private set; }
+
+    public string? LastMaterializedOccurrence { get; private set; }
+
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    public RecurrenceRule Rule => new(Frequency, Interval, WeekDays, Calendar, Until, Count, MonthWeek);
+
+    public static TaskRecurrence Create(Guid taskId, DateOnly anchor, int dueOffsetDays, RecurrenceRule rule, DateTimeOffset now)
+    {
+        rule = ValidateRule(anchor, dueOffsetDays, rule);
+        return new TaskRecurrence
+        {
+            TaskId = taskId,
+            AnchorDate = anchor,
+            DueOffsetDays = dueOffsetDays,
+            Active = true,
+            Frequency = rule.Frequency,
+            Interval = rule.Interval,
+            WeekDays = rule.WeekDays,
+            Calendar = rule.Calendar,
+            Until = rule.Until,
+            Count = rule.Count,
+            MonthWeek = rule.MonthWeek,
+            UpdatedAt = now,
+        };
+    }
+
+    public void Replace(DateOnly anchor, int dueOffsetDays, RecurrenceRule rule, bool active, DateTimeOffset now)
+    {
+        rule = ValidateRule(anchor, dueOffsetDays, rule);
+        var anchorChanged = anchor != AnchorDate;
+        if (anchorChanged || Frequency != rule.Frequency || Interval != rule.Interval)
+        {
+            LastMaterializedOccurrence = null;
+        }
+
+        AnchorDate = anchor;
+        DueOffsetDays = dueOffsetDays;
+        Active = active;
+        Frequency = rule.Frequency;
+        Interval = rule.Interval;
+        WeekDays = rule.WeekDays;
+        Calendar = rule.Calendar;
+        Until = rule.Until;
+        Count = rule.Count;
+        MonthWeek = rule.MonthWeek;
+        UpdatedAt = now;
+    }
+
+    public void Deactivate(DateTimeOffset now)
+    {
+        Active = false;
+        UpdatedAt = now;
+    }
+
+    public void MarkMaterialized(string occurrence) => LastMaterializedOccurrence = occurrence;
+
+    private static RecurrenceRule ValidateRule(DateOnly anchor, int dueOffsetDays, RecurrenceRule rule)
+    {
+        rule = CalendarEvent.NormaliseRecurrence(rule, anchor);
+        if (!rule.IsRecurring)
+        {
+            throw new DomainException("task.recurrence_invalid", "Choose how often the task repeats.");
+        }
+
+        if (dueOffsetDays is < 0 or > MaxDueOffsetDays)
+        {
+            throw new DomainException("task.recurrence_invalid", "Due offset is out of range.");
+        }
+
+        return rule;
+    }
+}
+public sealed class TaskDependency : Entity, ITenantOwned
+{
+    private TaskDependency() { }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid PredecessorTaskId { get; private set; }
+
+    public Guid SuccessorTaskId { get; private set; }
+
+    public string Type { get; private set; } = TaskDependencyTypes.FinishToStart;
+
+    public Guid CreatedBy { get; private set; }
+
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public static TaskDependency Create(Guid predecessorTaskId, Guid successorTaskId, Guid userId, DateTimeOffset now) => new()
+    {
+        PredecessorTaskId = predecessorTaskId,
+        SuccessorTaskId = successorTaskId,
+        Type = TaskDependencyTypes.FinishToStart,
+        CreatedBy = userId,
+        CreatedAt = now,
+    };
+}
+
+/// <summary>Per-assignee share of a task's original estimate (Stage C6 workload).</summary>
+public sealed class TaskEstimateAllocation : Entity, ITenantOwned
+{
+    private TaskEstimateAllocation() { }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid TaskId { get; private set; }
+
+    public Guid UserId { get; private set; }
+
+    public string RoleSnapshot { get; private set; } = TaskAssigneeRoles.Contributor;
+
+    public int AllocatedMinutes { get; private set; }
+
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    public Guid UpdatedBy { get; private set; }
+
+    public int Revision { get; private set; }
+
+    public static TaskEstimateAllocation Create(Guid taskId, Guid userId, string roleSnapshot, int allocatedMinutes, Guid updatedBy, DateTimeOffset now) => new()
+    {
+        TaskId = taskId,
+        UserId = userId,
+        RoleSnapshot = TaskAssigneeRoles.Normalize(roleSnapshot),
+        AllocatedMinutes = NormalizeMinutes(allocatedMinutes),
+        UpdatedAt = now,
+        UpdatedBy = updatedBy,
+        Revision = 1,
+    };
+
+    public void SetAllocatedMinutes(int minutes, Guid updatedBy, DateTimeOffset now)
+    {
+        AllocatedMinutes = NormalizeMinutes(minutes);
+        UpdatedAt = now;
+        UpdatedBy = updatedBy;
+        Revision++;
+    }
+
+    private static int NormalizeMinutes(int minutes)
+    {
+        if (minutes is < 0 or > 10_000_000)
+        {
+            throw new DomainException("task.allocation_invalid", "Allocation must be between 0 and 10000000 minutes.");
+        }
+
+        return minutes;
+    }
+}
+
+/// <summary>Reusable task blueprint for a space (Stage E3).</summary>
+public sealed class TaskTemplate : Entity, ITenantOwned
+{
+    public const int MaxNameLength = 200;
+    public const int MaxDescriptionLength = 500;
+    public const int MaxPayloadJson = 100_000;
+    public const int MaxPerSpace = 100;
+
+    private TaskTemplate() { }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid SpaceId { get; private set; }
+
+    public string Name { get; private set; } = string.Empty;
+
+    public string? Description { get; private set; }
+
+    public string PayloadJson { get; private set; } = "{}";
+
+    public Guid CreatedBy { get; private set; }
+
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    public static TaskTemplate Create(Guid spaceId, string name, string? description, string payloadJson, Guid userId, DateTimeOffset now)
+    {
+        name = NormalizeName(name);
+        if (payloadJson.Length > MaxPayloadJson)
+        {
+            throw new DomainException("task.template_invalid", "Template payload is too large.");
+        }
+
+        return new TaskTemplate
+        {
+            SpaceId = spaceId,
+            Name = name,
+            Description = NormalizeDescription(description),
+            PayloadJson = payloadJson,
+            CreatedBy = userId,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+    }
+
+    public void Update(string name, string? description, string payloadJson, DateTimeOffset now)
+    {
+        name = NormalizeName(name);
+        if (payloadJson.Length > MaxPayloadJson)
+        {
+            throw new DomainException("task.template_invalid", "Template payload is too large.");
+        }
+
+        Name = name;
+        Description = NormalizeDescription(description);
+        PayloadJson = payloadJson;
+        UpdatedAt = now;
+    }
+
+    private static string NormalizeName(string name)
+    {
+        var t = (name ?? string.Empty).Trim();
+        if (t.Length is 0 or > MaxNameLength)
+        {
+            throw new DomainException("task.template_name_invalid", "Template name is required (max 200 characters).");
+        }
+
+        return t;
+    }
+
+    private static string? NormalizeDescription(string? description)
+    {
+        if (string.IsNullOrWhiteSpace(description))
+        {
+            return null;
+        }
+
+        var t = description.Trim();
+        return t.Length > MaxDescriptionLength ? t[..MaxDescriptionLength] : t;
+    }
 }
