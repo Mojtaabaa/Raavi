@@ -24,6 +24,8 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options,
 
     public DbSet<TenantFeatureFlags> TenantFeatureFlags => Set<TenantFeatureFlags>();
 
+    public DbSet<TenantWebPresentation> TenantWebPresentations => Set<TenantWebPresentation>();
+
     public DbSet<TenantLogo> TenantLogos => Set<TenantLogo>();
 
     public DbSet<ErrorLogEntry> ErrorLog => Set<ErrorLogEntry>();
@@ -136,6 +138,20 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options,
             b.Property(x => x.Id).ValueGeneratedNever();
             b.HasIndex(x => x.TenantId).IsUnique().IsClustered();
             b.Property(x => x.DisabledJson).HasMaxLength(4000).IsUnicode(false);
+            b.Property(x => x.RowVersion).IsRowVersion();
+            b.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<TenantWebPresentation>(b =>
+        {
+            b.ToTable("TenantWebPresentation");
+            b.HasKey(x => x.Id).IsClustered(false);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.HasIndex(x => x.TenantId).IsUnique().IsClustered();
+            b.Property(x => x.PageBodyExtraClass).HasMaxLength(TenantWebPresentation.MaxExtraClassLength).IsUnicode(false);
+            b.Property(x => x.PageBodyDirection).HasMaxLength(8).IsUnicode(false).UseCollation("Latin1_General_100_BIN2");
+            b.Property(x => x.PageBodyExtraCss).HasMaxLength(TenantWebPresentation.MaxExtraCssLength);
+            b.Property(x => x.GoogleAnalyticsMeasurementId).HasMaxLength(TenantWebPresentation.MaxAnalyticsIdLength).IsUnicode(false);
             b.Property(x => x.RowVersion).IsRowVersion();
             b.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         });

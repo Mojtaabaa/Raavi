@@ -183,6 +183,9 @@
                 },
     "errors":  {
                    "generic":  "Something went wrong. Please try again.",
+                   "public_docs":  {
+                                       "signing_key_missing":  "Public documentation tokens are not configured on the server. Ask an administrator to set the signing key."
+                                   },
                    "auth":  {
                                 "invalid_credentials":  "The e-mail or password is incorrect, or you do not have access to this workspace.",
                                 "not_provisioned":  "You have no account in this workspace. Ask a workspace administrator to invite you.",
@@ -725,8 +728,16 @@
                                   "confirmRestore":  "Restore this space?",
                                   "permissionsHelp":  "Space permissions apply to all content; page restrictions can narrow them further.",
                                   "publishing":  "Publishing",
+                                  "pageSidebar":  "Page sections",
                                   "trash":  "Trash"
                               },
+                 "pageSidebar":  {
+                                    "help":  "Choose which panels appear below page content in this space. Hiding a panel does not delete data.",
+                                    "governance":  "Knowledge governance",
+                                    "relationships":  "Knowledge relationships",
+                                    "relatedTasks":  "Related tasks",
+                                    "approvals":  "Approvals"
+                                },
                  "templates":  {
                                    "create":  "New template",
                                    "edit":  "Edit template",
@@ -861,6 +872,19 @@
                                "contributors":  "Edited by {names}",
                                "create":  "Create draft",
                                "createHelp":  "The page is created as a private draft; publish it when it is ready.",
+                 "confluenceImport":  {
+                                          "title":  "Import from Confluence",
+                                          "intro":  "Paste a Confluence page link. The current version is converted and used as the body of this new page (private draft).",
+                                          "notConfigured":  "Your workspace administrator has not saved a Confluence connection yet — enter a personal access token below, or ask an administrator to set it under Administration → Migration.",
+                                          "url":  "Confluence page address",
+                                          "urlPlaceholder":  "https://confluence.example/display/SPACE/Page or …?pageId=12345",
+                                          "token":  "Personal access token",
+                                          "tokenOptional":  "Token (only if the saved workspace token cannot read this page)",
+                                          "fetch":  "Load content",
+                                          "done":  "Confluence content loaded.",
+                                          "warnings":  "{n} conversion warning(s) — check the page after you create it.",
+                                          "ready":  "Content will be included when you create the page."
+                                      },
                                "pendingChanges":  "There are unpublished changes (last saved {time}).",
                                "continue":  "Continue editing"
                            },
@@ -1090,7 +1114,31 @@
                                  "contentByLabel":  "Pages with label",
                                  "include":  "Include page",
                                  "whiteboard":  "Whiteboard",
+                                 "embed":  {
+                                               "youtube":  "YouTube video",
+                                               "vimeo":  "Vimeo video",
+                                               "map":  "OpenStreetMap",
+                                               "googleMaps":  "Google Maps embed"
+                                           },
                                  "zwnj":  "Zero-width non-joiner (نیم‌فاصله)"
+                             },
+                   "embed":  {
+                                 "provider":  "Provider",
+                                 "titleOptional":  "Title (optional, for accessibility)",
+                                 "placeholder":  "Configure embed…",
+                                 "invalid":  "This embed is not valid.",
+                                 "providers":  {
+                                                   "youtube":  "YouTube",
+                                                   "vimeo":  "Vimeo",
+                                                   "openstreetmap":  "OpenStreetMap",
+                                                   "googlemaps":  "Google Maps"
+                                               },
+                                 "hint":  {
+                                              "youtube":  "Video id (e.g. dQw4w9WgXcQ)",
+                                              "vimeo":  "Vimeo numeric id",
+                                              "openstreetmap":  "lat,lon or lat,lon,delta",
+                                              "googlemaps":  "Full https://www.google.com/maps/embed… URL"
+                                          }
                              },
                    "status":  {
                                   "defaultText":  "TODO"
@@ -1293,6 +1341,15 @@
                       "title":  "Migrate from Confluence",
                       "new":  "New migration",
                       "intro":  "Imports spaces, pages and every page version (with original dates, comments and author names) from a Confluence Server/Data Center. Raavi only reads from the source. Imported spaces are visible to you only; grant access afterwards. Start with a dry run to see what would happen.",
+                      "connection":  {
+                                         "title":  "Confluence connection (single-page import)",
+                                         "intro":  "Saved here for the whole workspace: authors can paste a Confluence page link when creating a new page. The token is never shown again.",
+                                         "url":  "Confluence base address",
+                                         "token":  "Personal access token",
+                                         "tokenKeep":  "Leave empty to keep the current token.",
+                                         "saved":  "Confluence connection saved.",
+                                         "hasToken":  "A token is stored."
+                                     },
                       "empty":  "No migrations yet.",
                       "details":  "Migration details",
                       "source":  "Source",
@@ -1367,6 +1424,11 @@
                                      "accessLine":  "{pages} page(s) were restricted in Confluence; {applied} restriction(s) applied here.",
                                      "unmappedHelp":  "These people or groups could not be matched, so they are not on the restriction. Pages stay restricted to the matched people and you.",
                                      "spacePermissions":  "Space permissions are not imported: spaces are visible to you only. Grant access in each space’s settings.",
+                                     "spacePermissionsUnavailable":  "Space permissions could not be read from the source API (page restrictions may still apply).",
+                                     "spacePermissionsDiscovered":  "Space view permissions found for {n} subject(s); run an import to apply mapped grants.",
+                                     "spacePermissionsApplied":  "Space view grants: {applied} added from {discovered} mapped subject(s) in the source.",
+                                     "applyAuthorMap":  "Copy e-mail suggestions to user map",
+                                     "applyAuthorMapDone":  "Suggested user lines were added to the user map field. Review and save a new migration.",
                                      "authorsTable":  "Authors",
                                      "sourceUser":  "Confluence user",
                                      "email":  "E-mail",
@@ -2287,7 +2349,14 @@
                        "lookup":  "Look up",
                        "type_issue":  "Issue",
                        "type_pull_request":  "Pull request",
-                       "open":  "Open in the tracker"
+                       "open":  "Open in the tracker",
+                       "selectConnector":  "Connector",
+                       "jiraWriteHint":  "For creating and linking Jira issues from wiki pages and tasks, the token needs Browse Projects, Create Issues, and Link Issues. Read-only lookup in the editor only needs Browse.",
+                       "kinds":  {
+                                     "GitHub":  "GitHub",
+                                     "GitLab":  "GitLab",
+                                     "Jira":  "Jira"
+                                 }
                    },
     "webhooks":  {
                      "title":  "Webhooks",
@@ -2456,7 +2525,8 @@
                                       "copyUrl":  "Copy URL",
                                       "preview":  "Preview",
                                       "copied":  "URL copied",
-                                      "restrictionsHint":  "Pages with view restrictions cannot be made public until restrictions are removed."
+                                      "restrictionsHint":  "Pages with view restrictions cannot be made public until restrictions are removed.",
+                                      "portalOffWithPublicPages":  "The portal is off but some pages are marked public — visitors cannot open them until you enable the portal or mark a page public again (the portal is turned on automatically when you mark a page public)."
                                   }
                   },
     "status":  {
@@ -3052,6 +3122,24 @@
                     "preview":  "Now",
                     "saved":  "Display settings saved."
                 },
+    "presentation":  {
+                         "title":  "Pages and embeds",
+                         "intro":  "Styling for all page bodies in this workspace (including migrated Confluence content), optional Google Analytics, and safe media embeds in the editor.",
+                         "direction":  {
+                                           "label":  "Default page direction",
+                                           "auto":  "Automatic (mixed text)",
+                                           "rtl":  "Right-to-left",
+                                           "ltr":  "Left-to-right"
+                                       },
+                         "extraClass":  "Extra CSS class on page body",
+                         "extraClassPlaceholder":  "e.g. migrated-rtl",
+                         "extraCss":  "Extra CSS rules",
+                         "extraCssPlaceholder":  ".raavi-doc p { font-size: 1rem; }",
+                         "extraCssHint":  "Only plain CSS declarations — no {'@'}import, url() or scripts. Rules apply to page content.",
+                         "analytics":  "Google Analytics measurement id (GA4)",
+                         "analyticsHint":  "Optional. Only the G-… id is loaded; arbitrary scripts are not allowed.",
+                         "saved":  "Presentation settings saved."
+                     },
     "features":  {
                      "title":  "Workspace features",
                      "hint":  "Turn off modules your team does not use. Disabled modules disappear from navigation and their APIs return “not found”. The installation can cap which modules are available at all.",
@@ -3117,6 +3205,27 @@
                       "showQuote":  "Show selected text",
                       "quoteHint":  "Original selection",
                       "createdHere":  "Created from this page",
-                      "linkedHere":  "Linked to this page"
+                      "linkedHere":  "Linked to this page",
+                      "quoteNotFound":  "That text is no longer on this page (it may have changed after publish).",
+                      "retryRemoteLink":  "Retry Jira link",
+                      "sync":  {
+                                   "Synced":  "Synced",
+                                   "PendingRemoteLink":  "Remote link pending",
+                                   "RemoteLinkFailed":  "Remote link failed",
+                                   "IssueUnavailable":  "Issue unavailable"
+                               },
+                      "syncErrors":  {
+                                         "canonical_url_missing":  "Raavi has no public URL for this workspace — ask an administrator to set a verified domain or hosting URL.",
+                                         "page_or_connector_missing":  "The page or Jira connection is missing.",
+                                         "issue.upstream_denied":  "Jira rejected the token — it needs permission to link issues and edit remote links.",
+                                         "issue.unreachable":  "Raavi could not reach Jira (network, TLS, or URL).",
+                                         "issue.bad_response":  "Jira returned an unexpected response.",
+                                         "jira.validation":  "Jira rejected the remote link payload."
+                                     },
+                      "extraFieldsTitle":  "Additional Jira fields",
+                      "extraFieldsLoading":  "Loading fields from Jira…",
+                      "extraFieldsChoose":  "Choose…",
+                      "extraFieldsLabelsHint":  "Comma-separated labels",
+                      "extraFieldsAssigneeHint":  "Jira username"
                   }
 }

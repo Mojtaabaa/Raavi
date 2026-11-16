@@ -17,6 +17,7 @@ const { t } = useI18n()
 const locale = useLocaleStore()
 
 const spaceKey = computed(() => (typeof route.params.spaceKey === 'string' ? route.params.spaceKey : null))
+const previewToken = computed(() => (typeof route.query.previewToken === 'string' ? route.query.previewToken : undefined))
 const portal = ref<PublicPortalConfig | null>(null)
 const navigation = ref<PublicNavNode[]>([])
 const loadError = ref(false)
@@ -28,6 +29,24 @@ async function loadSpaceContext(key: string) {
     portal.value = await publicDocsApi.portal(key)
     navigation.value = await publicDocsApi.navigation(key)
   } catch (e) {
+    if (previewToken.value && e instanceof ApiError && e.status === 404) {
+      portal.value = {
+        spaceKey: key,
+        title: key,
+        description: null,
+        defaultLocale: locale.locale,
+        showSearch: false,
+        showToc: true,
+        showBreadcrumbs: true,
+        showLastUpdated: true,
+        portalRevision: 0,
+        homePageContentId: null,
+      }
+      navigation.value = []
+      loadError.value = false
+      return
+    }
+
     portal.value = null
     navigation.value = []
     loadError.value = e instanceof ApiError && e.status === 404
@@ -35,8 +54,8 @@ async function loadSpaceContext(key: string) {
 }
 
 watch(
-  spaceKey,
-  (key) => {
+  () => [spaceKey.value, previewToken.value] as const,
+  ([key]) => {
     if (key) void loadSpaceContext(key)
     else {
       portal.value = null

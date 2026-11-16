@@ -111,6 +111,7 @@ const adminNav = computed<NavItem[]>(() => {
     { to: { name: 'admin-providers' }, label: t('nav.providers'), icon: 'pi pi-key' },
     ...(features.on('Wiki') ? [{ to: { name: 'admin-permissions' }, label: t('nav.permissions'), icon: 'pi pi-shield' }] : []),
     { to: { name: 'admin-display' }, label: t('display.title'), icon: 'pi pi-clock' },
+    { to: { name: 'admin-presentation' }, label: t('presentation.title'), icon: 'pi pi-palette' },
     { to: { name: 'admin-features' }, label: t('features.title'), icon: 'pi pi-sliders-h' },
     { to: { name: 'admin-ai' }, label: t('nav.ai'), icon: 'pi pi-sparkles' },
     { to: { name: 'admin-connectors' }, label: t('nav.connectors'), icon: 'pi pi-github' },

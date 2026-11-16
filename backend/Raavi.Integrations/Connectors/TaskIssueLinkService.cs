@@ -182,7 +182,15 @@ public sealed class TaskIssueLinkService(
         link.ApplyIssue(detail.Value.Id, detail.Value.Key, detail.Value.Summary, detail.Value.Status, detail.Value.IssueType,
             detail.Value.Priority, detail.Value.Assignee, detail.Value.ProjectKey, detail.Value.Url, clock.UtcNow);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return Result<TaskIssueLinkDto>.Success((await ToDtosAsync([link], ct).ConfigureAwait(false))[0]);
+        if (link.SyncState is not PageIssueSyncState.Synced)
+        {
+            link.MarkPending(clock.UtcNow);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await SyncRemoteLinkAsync(link.Id, ct).ConfigureAwait(false);
+        }
+
+        var fresh = await db.TaskIssueLinks.AsNoTracking().FirstAsync(l => l.Id == linkId, ct).ConfigureAwait(false);
+        return Result<TaskIssueLinkDto>.Success((await ToDtosAsync([fresh], ct).ConfigureAwait(false))[0]);
     }
 
     public async Task SyncRemoteLinkAsync(Guid linkId, CancellationToken ct)
@@ -211,14 +219,14 @@ public sealed class TaskIssueLinkService(
         }
 
         var taskUrl = $"{baseUrl.ToString().TrimEnd('/')}/spaces/{scope.Value.SpaceKey}/tasks?task={link.TaskId:D}";
-        var remote = await jira.UpsertRemoteLinkAsync(connector, link.IssueId, link.RemoteLinkGlobalId, scope.Value.Title, taskUrl, ct).ConfigureAwait(false);
+        var remote = await jira.UpsertRemoteLinkAsync(connector, link.IssueKey, link.RemoteLinkGlobalId, scope.Value.Title, taskUrl, ct).ConfigureAwait(false);
         if (remote.IsSuccess)
         {
             link.MarkRemoteLink(remote.Value.Id, clock.UtcNow);
         }
         else
         {
-            link.MarkSyncFailure(remote.Error!.Code, clock.UtcNow);
+            link.MarkSyncFailure(string.IsNullOrWhiteSpace(remote.Error!.Message) ? remote.Error.Code : $"{remote.Error.Code}: {remote.Error.Message}", clock.UtcNow);
             PublishEvent("jira.task_relationship_sync_failed", link, scope.Value);
         }
 

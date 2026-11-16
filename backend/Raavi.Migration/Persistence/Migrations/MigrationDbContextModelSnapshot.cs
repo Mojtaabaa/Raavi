@@ -164,6 +164,41 @@ namespace Raavi.Migration.Persistence.Migrations
                     b.ToTable("Jobs", "migration");
                 });
 
+            modelBuilder.Entity("Raavi.Migration.Persistence.TenantConfluenceConnection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("BaseUrl")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ProtectedToken")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId")
+                        .IsUnique();
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId"));
+
+                    b.ToTable("ConfluenceConnections", "migration");
+                });
+
             modelBuilder.Entity("Raavi.Migration.Persistence.MigrationEvent", b =>
                 {
                     b.HasOne("Raavi.Migration.Persistence.MigrationJob", null)

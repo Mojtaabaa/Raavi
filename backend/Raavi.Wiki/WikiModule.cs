@@ -42,6 +42,7 @@ public static class WikiModule
         services.AddScoped<PublicSearchService>();
         services.AddScoped<SpaceService>();
         services.AddScoped<PageService>();
+        services.AddScoped<ConfluencePageImportService>();
         services.AddScoped<KnowledgeRelationshipService>();
         services.AddScoped<Raavi.Application.Abstractions.Content.IKnowledgeRelationshipProjection, KnowledgeRelationshipProjection>();
         services.AddScoped<Raavi.Application.Abstractions.Integrations.ITaskJiraLinkScope, TaskJiraLinkScope>();

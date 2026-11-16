@@ -23,6 +23,7 @@ public sealed class TenantConfigurationService(TenancyDbContext db, TenancyAudit
         var tenant = await db.Tenants.AsNoTracking().FirstAsync(t => t.Id == tenantId, ct).ConfigureAwait(false);
         var settings = await db.TenantSettings.AsNoTracking().FirstOrDefaultAsync(ct).ConfigureAwait(false);
         var branding = await db.TenantBranding.AsNoTracking().FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        var presentation = await db.TenantWebPresentations.AsNoTracking().FirstOrDefaultAsync(ct).ConfigureAwait(false);
         var effective = await features.GetEffectiveAsync(ct).ConfigureAwait(false);
         return new TenantPublicContextDto(
             tenant.Slug,
@@ -31,7 +32,8 @@ public sealed class TenantConfigurationService(TenancyDbContext db, TenancyAudit
             settings?.TimeZone ?? "Asia/Tehran",
             settings?.Calendar ?? "persian",
             ToDto(branding),
-            effective);
+            effective,
+            ToPublicPresentation(presentation));
     }
 
     public async Task<Result<TenantSettingsDto>> GetSettingsAsync(CancellationToken ct)
@@ -71,6 +73,36 @@ public sealed class TenantConfigurationService(TenancyDbContext db, TenancyAudit
         return current is null
             ? Result<TenantSettingsDto>.Failure(NotProvisioned)
             : await UpdateSettingsAsync(new UpdateSettingsRequest(request.DefaultLocale, request.TimeZone, request.Calendar, current.StorageQuotaBytes), ct).ConfigureAwait(false);
+    }
+
+    public async Task<Result<TenantWebPresentationDto>> GetPresentationAsync(CancellationToken ct)
+    {
+        var p = await db.TenantWebPresentations.AsNoTracking().FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        return Result<TenantWebPresentationDto>.Success(ToPresentationDto(p));
+    }
+
+    public async Task<Result<TenantWebPresentationDto>> UpdatePresentationAsync(UpdateTenantWebPresentationRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var p = await db.TenantWebPresentations.FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (p is null)
+        {
+            p = TenantWebPresentation.CreateEmpty();
+            db.TenantWebPresentations.Add(p);
+        }
+
+        try
+        {
+            p.Update(request.PageBodyExtraClass, request.PageBodyDirection, request.PageBodyExtraCss, request.GoogleAnalyticsMeasurementId);
+        }
+        catch (DomainException ex)
+        {
+            return Result<TenantWebPresentationDto>.Failure(new Error(ex.Code, ex.Message));
+        }
+
+        audit.Tenant("presentation.updated", "tenant_web_presentation", p.Id.ToString());
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Result<TenantWebPresentationDto>.Success(ToPresentationDto(p));
     }
 
     public async Task<Result<TenantBrandingDto>> UpdateBrandingAsync(UpdateBrandingRequest request, CancellationToken ct)
@@ -119,6 +151,16 @@ public sealed class TenantConfigurationService(TenancyDbContext db, TenancyAudit
     private static TenantSettingsDto ToDto(TenantSettings s) => new(s.DefaultLocale, s.TimeZone, s.Calendar, s.StorageQuotaBytes);
 
     private static TenantBrandingDto ToDto(TenantBranding? b) => new(b?.PrimaryColor, b?.SecondaryColor, b?.WelcomeMessageFa, b?.WelcomeMessageEn, b?.LogoVersion ?? 0);
+
+    private static TenantWebPresentationDto ToPresentationDto(TenantWebPresentation? p) =>
+        p is null
+            ? new(null, "auto", null, null)
+            : new(p.PageBodyExtraClass, p.PageBodyDirection, p.PageBodyExtraCss, p.GoogleAnalyticsMeasurementId);
+
+    private static TenantPublicPresentationDto ToPublicPresentation(TenantWebPresentation? p) =>
+        p is null
+            ? new(null, "auto", null, null)
+            : new(p.PageBodyExtraClass, p.PageBodyDirection, p.PageBodyExtraCss, p.GoogleAnalyticsMeasurementId);
 
     public const int MaxLogoBytes = 256 * 1024;
 

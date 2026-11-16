@@ -790,7 +790,8 @@ public sealed class PageService(
             node.CreatedBy, names.GetValueOrDefault(node.CreatedBy), node.CreatedAt, node.UpdatedBy, names.GetValueOrDefault(node.UpdatedBy),
             node.UpdatedAt, node.Revision, new ContentRightsDto(rights.CanEdit, rights.CanCreateChild, rights.CanMove, rights.CanArchive, rights.CanDelete, rights.CanRestrict, rights.CanPublish, rights.CanApprove, rights.CanComment, rights.CanModerateComments),
             node.PublishedAt, draft is not null && rights.CanEdit, rights.CanEdit ? draft?.UpdatedAt : null, rights.CanEdit ? draft?.ScheduledPublishAt : null, pending, space.RequirePublishApproval,
-            governance);
+            governance,
+            space.ShowPageGovernance, space.ShowPageRelationships, space.ShowPageRelatedTasks, space.ShowPageApprovals);
     }
 
     public async Task<Result<PageDto>> UpdateGovernanceAsync(Guid id, UpdateGovernanceRequest request, CancellationToken ct)

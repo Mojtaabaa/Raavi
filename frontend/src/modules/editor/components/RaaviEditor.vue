@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { Editor, EditorContent } from '@tiptap/vue-3'
@@ -19,6 +19,7 @@ import { startLiveSession, type CollaborationTarget, type LiveSession } from '..
 import { CommentAnchors, commentAnchorsKey, flatten, quoteRange, type AnchorHighlight, type TextQuote } from '../extensions/commentAnchors'
 import { PromptVariables, refreshVariableMarks } from '../extensions/promptVariables'
 import '../content.css'
+import { tenantDocChromeKey } from '@/core/runtime/tenantPresentation'
 
 /**
  * Raavi rich-text editor (Tiptap 3, open-source extensions only) and read view. The document is the canonical
@@ -54,6 +55,7 @@ const emit = defineEmits<{
   selectionText: [sel: EditorTextSelection | null]
 }>()
 const { t, te, locale } = useI18n()
+const tenantChrome = inject(tenantDocChromeKey, null)
 const toast = useToast()
 const router = useRouter()
 
@@ -134,7 +136,13 @@ onMounted(async () => {
     ],
     ...(live ? {} : { content: props.modelValue?.doc ?? null }),
     editable: props.editable,
-    editorProps: { attributes: { class: props.compact ? 'raavi-doc compact' : 'raavi-doc', dir: 'auto', ...(props.editable ? { 'aria-label': props.label ?? t('editor.label'), 'aria-multiline': 'true' } : {}) } },
+    editorProps: {
+      attributes: {
+        class: props.compact ? `${tenantChrome?.docClass.value ?? 'raavi-doc'} compact` : (tenantChrome?.docClass.value ?? 'raavi-doc'),
+        dir: tenantChrome?.docDir.value ?? 'auto',
+        ...(props.editable ? { 'aria-label': props.label ?? t('editor.label'), 'aria-multiline': 'true' } : {}),
+      },
+    },
     onUpdate: ({ editor: e }) => emit('update:modelValue', envelope(e.getJSON())),
     onSelectionUpdate: () => {
       tick.value++

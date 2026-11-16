@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import UserAvatar from '@/app/UserAvatar.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
@@ -44,10 +44,14 @@ const locale = useLocaleStore()
 const ctx = useSpaceContext()
 const crumbs = useCrumbsStore()
 
+const JIRA_LOCATE_ID = '__jira-quote__'
+
 const page = ref<Page | null>(null)
 const etag = ref<string | null>(null)
 const children = ref<TreeNode[]>([])
 const notFound = ref(false)
+const loading = ref(true)
+const jiraLocateQuote = ref<AnchorHighlight | null>(null)
 const moveOpen = ref(false)
 const restrictOpen = ref(false)
 const newLabel = ref('')
@@ -64,6 +68,11 @@ const pendingQuote = ref<TextQuote | null>(null)
 const watching = ref(false)
 const watchBusy = ref(false)
 const discussable = computed(() => page.value?.contentType === 'page' && page.value.status === 'Current')
+const bodyAnchors = computed(() => {
+  const base = discussable.value ? anchors.value : []
+  return jiraLocateQuote.value ? [...base, jiraLocateQuote.value] : base
+})
+const bodyActiveAnchor = computed(() => activeThread.value ?? (jiraLocateQuote.value ? JIRA_LOCATE_ID : null))
 
 function onQuote(q: TextQuote | null) {
   selection.value = q
@@ -106,10 +115,16 @@ function selectionTaskNotes() {
   return parts.length ? parts.join(' ') : null
 }
 
-function locateQuote(exact: string, prefix: string | null, suffix: string | null) {
-  toast.add({ severity: 'info', summary: t('jiraLinks.quoteHint'), detail: exact.slice(0, 160), life: 6000 })
-  void prefix
-  void suffix
+async function locateQuote(exact: string, prefix: string | null, suffix: string | null) {
+  jiraLocateQuote.value = { id: JIRA_LOCATE_ID, exact, prefix: prefix ?? '', suffix: suffix ?? '' }
+  activeThread.value = null
+  await nextTick()
+  window.setTimeout(() => {
+    if (!located.value.includes(JIRA_LOCATE_ID)) {
+      toast.add({ severity: 'warn', summary: t('jiraLinks.quoteNotFound'), life: 5000 })
+      jiraLocateQuote.value = null
+    }
+  }, 150)
 }
 /** Adds an AI answer to the page's DRAFT after an explicit confirmation; the published page and existing text are never overwritten. */
 function insertIntoPage(text: string) {
@@ -159,6 +174,10 @@ async function toggleWatch() {
 const fail = (e: unknown) => toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 6000 })
 
 async function load() {
+  loading.value = true
+  notFound.value = false
+  page.value = null
+  jiraLocateQuote.value = null
   try {
     const r = await wikiApi.content(String(route.params.id))
     page.value = r.value
@@ -173,9 +192,14 @@ async function load() {
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) notFound.value = true
     else fail(e)
+  } finally {
+    loading.value = false
   }
 }
 onMounted(load)
+watch(() => route.params.id, (id, prev) => {
+  if (id && id !== prev) void load()
+})
 
 const updated = computed(() => (page.value ? formatDate(page.value.updatedAt, locale.locale, { dateStyle: 'medium', timeStyle: 'short' }) : ''))
 
@@ -309,7 +333,8 @@ function onMoved(p: Page, newEtag: string | null) {
 </script>
 
 <template>
-  <div v-if="notFound" class="missing">
+  <p v-if="loading" class="muted page-loading" role="status" aria-busy="true">{{ t('common.loading') }}</p>
+  <div v-else-if="notFound" class="missing">
     <h1>{{ t('wiki.page.notFound') }}</h1>
     <p class="muted">{{ t('wiki.page.notFoundHelp') }}</p>
   </div>
@@ -381,10 +406,10 @@ function onMoved(p: Page, newEtag: string | null) {
     <DocumentBody
       v-if="page.contentType === 'page'"
       :doc="page.body"
-      :anchors="discussable ? anchors : null"
-      :active-anchor="activeThread"
+      :anchors="discussable ? bodyAnchors : null"
+      :active-anchor="bodyActiveAnchor"
       @quote="onQuote"
-      @activate="(id) => (activeThread = id)"
+      @activate="(id) => (activeThread = id === JIRA_LOCATE_ID ? null : id)"
       @located="(ids) => (located = ids)"
     />
     <PagePromptsDialog v-if="page.contentType === 'page'" v-model:visible="promptsOpen" :page-id="page.id" :space-key="page.spaceKey" :selected-text="selection?.exact ?? null" @insert="insertIntoPage" />
@@ -434,11 +459,11 @@ function onMoved(p: Page, newEtag: string | null) {
       </div>
     </section>
 
-    <GovernancePanel v-if="page.governance" :page="page" :can-edit="page.rights.canEdit" @updated="(p) => (page = p)" />
-    <RelationshipsPanel :content-id="page.id" :can-edit="page.rights.canEdit" />
+    <GovernancePanel v-if="page.showPageGovernance !== false && page.governance" :page="page" :can-edit="page.rights.canEdit" @updated="(p) => (page = p)" />
+    <RelationshipsPanel v-if="page.showPageRelationships !== false" :content-id="page.id" :can-edit="page.rights.canEdit" />
 
     <PageRelatedTasksPanel
-      v-if="discussable && page.contentType === 'page'"
+      v-if="page.showPageRelatedTasks !== false && discussable && page.contentType === 'page'"
       ref="tasksPanel"
       :content-id="page.id"
       :space-key="page.spaceKey"
@@ -446,7 +471,7 @@ function onMoved(p: Page, newEtag: string | null) {
       :preset-notes="selectionTaskNotes()"
     />
 
-    <PageApprovals v-if="discussable" :content-id="page.id" :can-request="page.rights.canEdit" />
+    <PageApprovals v-if="page.showPageApprovals !== false && discussable" :content-id="page.id" :can-request="page.rights.canEdit" />
 
     <LinkedJiraPanel
       v-if="discussable"

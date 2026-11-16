@@ -36,6 +36,10 @@ export interface Space extends SpaceSummary {
   revision: number
   rights: { canView: boolean; canCreate: boolean; canAdminister: boolean; canManageTemplates: boolean }
   requirePublishApproval: boolean
+  showPageGovernance: boolean
+  showPageRelationships: boolean
+  showPageRelatedTasks: boolean
+  showPageApprovals: boolean
 }
 export interface Grant {
   subjectType: SubjectType
@@ -191,6 +195,10 @@ export interface Page {
   pendingApproval: boolean
   requirePublishApproval: boolean
   governance: PageGovernance | null
+  showPageGovernance: boolean
+  showPageRelationships: boolean
+  showPageRelatedTasks: boolean
+  showPageApprovals: boolean
 }
 export type VersionType = 'Published' | 'Restore' | 'Import' | 'Draft'
 export interface VersionSummary {
@@ -352,6 +360,9 @@ export const wikiApi = {
   activity: () => api<Activity[]>('GET', '/activity?limit=20'),
   createContent: (key: string, body: { title: string; parentId: string | null; contentType: 'page' | 'folder'; body?: RaaviDoc; templateId?: string | null; publish?: boolean }) =>
     api<Page>('POST', `/spaces/${enc(key)}/content`, body),
+  confluenceImportOptions: (key: string) => api<{ baseUrl: string; hasToken: boolean } | null>('GET', `/spaces/${enc(key)}/confluence-import`),
+  importConfluencePage: (key: string, body: { pageUrl: string; token?: string | null }, parentId?: string | null) =>
+    api<{ title: string; body: RaaviDoc; warnings: string[] }>('POST', `/spaces/${enc(key)}/confluence-import${parentId ? `?parentId=${enc(parentId)}` : ''}`, body),
   content: (id: string) => versioned(apiRequest<Page>('GET', `/content/${enc(id)}`)),
   updateContent: (id: string, etag: string | null, body: { title: string; body: RaaviDoc | null; changeSummary: string | null }) =>
     versioned(apiRequest<Page>('PUT', `/content/${enc(id)}`, body, { ifMatch: etag })),
@@ -453,6 +464,24 @@ export const wikiApi = {
   decide: (requestId: string, approve: boolean, comment: string | null) =>
     api<{ outcome: PublishOutcome; page: Page }>('POST', `/publish-requests/${enc(requestId)}/${approve ? 'approve' : 'reject'}`, { comment }),
   setPublishing: (key: string, etag: string | null, requireApproval: boolean) => versioned(apiRequest<Space>('PUT', `/spaces/${enc(key)}/publishing`, { requireApproval }, { ifMatch: etag })),
+  setPageSidebar: (
+    key: string,
+    etag: string | null,
+    body: { showGovernance: boolean; showRelationships: boolean; showRelatedTasks: boolean; showApprovals: boolean },
+  ) =>
+    versioned(
+      apiRequest<Space>(
+        'PUT',
+        `/spaces/${enc(key)}/page-sidebar`,
+        {
+          showGovernance: body.showGovernance,
+          showRelationships: body.showRelationships,
+          showRelatedTasks: body.showRelatedTasks,
+          showApprovals: body.showApprovals,
+        },
+        { ifMatch: etag },
+      ),
+    ),
   trashList: (key: string) => api<TrashItem[]>('GET', `/spaces/${enc(key)}/trash`),
   restoreFromTrash: (id: string) => api<Page>('POST', `/content/${enc(id)}/restore-from-trash`),
   purge: (id: string) => api<void>('DELETE', `/content/${enc(id)}/purge`),

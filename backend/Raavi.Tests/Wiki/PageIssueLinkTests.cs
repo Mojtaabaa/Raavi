@@ -81,6 +81,7 @@ public sealed class PageIssueLinkTests(SqlServerFixture fx)
         }));
 
         Assert.Equal("WIKI-9", created.GetProperty("issueKey").GetString());
+        Assert.Equal("Synced", created.GetProperty("syncState").GetString());
         Assert.Equal("CreatedFromRaavi", created.GetProperty("source").GetString());
         var linkId = created.GetProperty("id").GetGuid();
         Assert.Contains(created.GetProperty("contexts").EnumerateArray(), x => x.GetProperty("exact").GetString() == "Selected requirement text");

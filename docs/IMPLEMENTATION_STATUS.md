@@ -1,6 +1,14 @@
 # Implementation Status
 
-**Last updated:** 2026-11-15 (workspace feature toggles)
+**Last updated:** 2026-11-15 (tenant presentation, embeds, installation secrets template)
+
+### Tenant page presentation + media embeds (2026-11-15, complete)
+
+Per-tenant `system.TenantWebPresentation` (direction, extra class/CSS, GA4 measurement id); `GET/PUT /api/v1/tenant/presentation`; public field on `GET /host/context`. Editor `raavi.embed` (YouTube, Vimeo, OSM, Google Maps embed URL), schema v6, admin **صفحات و جاسازی** (`/admin/presentation`). Installation secrets template: `sandbox-defaults/installation.env.example` (includes `RAAVI_Raavi__PublicDocumentation__AttachmentSigningKey`). Tests: `PresentationSettingsTests`, `EmbedMediaTests`, editor fixture suite.
+
+### Jira linking + Confluence migration UX (2026-11-15, complete)
+
+Jira Cloud REST v3 auto-detect (`JiraRestApi`), create-meta extra fields in page/task Jira dialogs, `SpaceLayout` router remount removed, migration report “copy author suggestions” + REST space view grants import (when API readable). Docs: `JIRA_CLOUD_REST.md`, `JIRA_INSTANCE_QA.md`.
 
 ### Workspace feature toggles (2026-11-15, complete)
 

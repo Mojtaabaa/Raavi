@@ -29,6 +29,15 @@ public sealed record TenantSettingsDto(string DefaultLocale, string TimeZone, st
 
 public sealed record TenantBrandingDto(string? PrimaryColor, string? SecondaryColor, string? WelcomeMessageFa, string? WelcomeMessageEn, int LogoVersion = 0);
 
+public sealed record TenantWebPresentationDto(
+    string? PageBodyExtraClass, string PageBodyDirection, string? PageBodyExtraCss, string? GoogleAnalyticsMeasurementId);
+
+public sealed record UpdateTenantWebPresentationRequest(
+    string? PageBodyExtraClass, string PageBodyDirection, string? PageBodyExtraCss, string? GoogleAnalyticsMeasurementId);
+
+public sealed record TenantPublicPresentationDto(
+    string? PageBodyExtraClass, string PageBodyDirection, string? PageBodyExtraCss, string? GoogleAnalyticsMeasurementId);
+
 public sealed record RequestDeletionRequest(string? Reason, string? ConfirmCode);
 
 public sealed record PurgeTenantRequest(string? ConfirmCode);
@@ -43,7 +52,8 @@ public sealed record TenantPublicContextDto(
     string TimeZone,
     string Calendar,
     TenantBrandingDto Branding,
-    IReadOnlyDictionary<string, bool> Features);
+    IReadOnlyDictionary<string, bool> Features,
+    TenantPublicPresentationDto Presentation);
 
 public sealed record LocalizedText(string Fa, string En);
 

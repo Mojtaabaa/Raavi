@@ -217,7 +217,21 @@ public sealed class PageIssueLinkService(
         link.ApplyIssue(detail.Value.Id, detail.Value.Key, detail.Value.Summary, detail.Value.Status, detail.Value.IssueType, detail.Value.Priority, detail.Value.Assignee, detail.Value.ProjectKey, detail.Value.Url, clock.UtcNow);
         PublishEvent("jira.page_issue_metadata_updated", link, null);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return Result<PageIssueLinkDto>.Success((await ToDtosAsync([link], ct).ConfigureAwait(false))[0]);
+        await TrySyncRemoteLinkAsync(link, ct).ConfigureAwait(false);
+        var fresh = await db.PageIssueLinks.AsNoTracking().FirstAsync(l => l.Id == linkId, ct).ConfigureAwait(false);
+        return Result<PageIssueLinkDto>.Success((await ToDtosAsync([fresh], ct).ConfigureAwait(false))[0]);
+    }
+
+    private async Task TrySyncRemoteLinkAsync(PageIssueLink link, CancellationToken ct)
+    {
+        if (link.SyncState is PageIssueSyncState.Synced)
+        {
+            return;
+        }
+
+        link.MarkPending(clock.UtcNow);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await SyncRemoteLinkAsync(link.Id, ct).ConfigureAwait(false);
     }
 
     public async Task<Result<IReadOnlyList<RelatedPageDto>>> PagesForIssueAsync(Guid connectorId, string issueId, CancellationToken ct)
@@ -271,14 +285,14 @@ public sealed class PageIssueLinkService(
         }
 
         var pageUrl = $"{baseUrl.ToString().TrimEnd('/')}/spaces/{page.SpaceKey}/pages/{link.ContentId:D}";
-        var remote = await jira.UpsertRemoteLinkAsync(connector, link.IssueId, link.RemoteLinkGlobalId, page.Title, pageUrl, ct).ConfigureAwait(false);
+        var remote = await jira.UpsertRemoteLinkAsync(connector, link.IssueKey, link.RemoteLinkGlobalId, page.Title, pageUrl, ct).ConfigureAwait(false);
         if (remote.IsSuccess)
         {
             link.MarkRemoteLink(remote.Value.Id, clock.UtcNow);
         }
         else
         {
-            link.MarkSyncFailure(remote.Error!.Code, clock.UtcNow);
+            link.MarkSyncFailure(SyncErrorText(remote.Error!), clock.UtcNow);
             PublishEvent("jira.relationship_sync_failed", link, page);
         }
 
@@ -491,6 +505,9 @@ public sealed class PageIssueLinkService(
 
         return JsonDocument.Parse(stream.ToArray());
     }
+
+    private static string SyncErrorText(Error error) =>
+        string.IsNullOrWhiteSpace(error.Message) ? error.Code : $"{error.Code}: {error.Message}";
 }
 
 public sealed record PageIssueRemoteLinkArgs(Guid LinkId);

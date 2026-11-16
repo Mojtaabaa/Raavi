@@ -1,6 +1,6 @@
 {
   "schema": "raavi.doc",
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "maxBytes": 5242880,
   "maxDepth": 48,
   "history": [
@@ -23,6 +23,10 @@
     {
       "version": 5,
       "description": "Page include node (raavi.include). v4 documents remain valid after attribute defaults."
+    },
+    {
+      "version": 6,
+      "description": "Media embed node (raavi.embed: YouTube, Vimeo, maps). v5 documents remain valid after attribute defaults."
     }
   ]
 }

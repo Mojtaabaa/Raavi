@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Content;
 using Raavi.Application.Abstractions.Time;
 using Raavi.Domain.Common;
@@ -292,6 +293,43 @@ public sealed class ContentImporter(WikiDbContext db, IClock clock) : IContentIm
         }
 
         return changed;
+    }
+
+    public async Task<int> ApplySpaceViewGrantsAsync(Guid spaceId, IReadOnlyList<ImportSubject> subjects, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(subjects);
+        if (subjects.Count == 0)
+        {
+            return 0;
+        }
+
+        var ct = cancellationToken;
+        var have = await db.Grants.AsNoTracking()
+            .Where(g => g.SpaceId == spaceId && g.Action == PermissionAction.View && g.Effect == PermissionEffect.Allow)
+            .Select(g => new { g.SubjectType, g.SubjectId })
+            .ToListAsync(ct).ConfigureAwait(false);
+        var set = have.Select(g => (g.SubjectType, g.SubjectId)).ToHashSet();
+        var added = 0;
+        foreach (var s in subjects)
+        {
+            var type = s.Kind == ImportSubjectKind.User ? PermissionSubjectType.User : PermissionSubjectType.Group;
+            var key = (type, (Guid?)s.Id);
+            if (set.Contains(key))
+            {
+                continue;
+            }
+
+            db.Grants.Add(PermissionGrant.ForSpace(spaceId, type, s.Id, PermissionAction.View, PermissionEffect.Allow));
+            set.Add(key);
+            added++;
+        }
+
+        if (added > 0)
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+
+        return added;
     }
 
     public async Task<CommentImportResult> ImportCommentsAsync(string sourceSystem, string pageSourceId, IReadOnlyList<ImportComment> comments, CancellationToken cancellationToken)

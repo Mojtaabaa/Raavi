@@ -102,7 +102,7 @@ function open(node: TreeNode) {
       @click="sidebarOpen = !sidebarOpen"
     />
     <div class="content">
-      <RouterView :key="String(route.params.id ?? route.name)" />
+      <RouterView />
     </div>
     </div>
   </div>

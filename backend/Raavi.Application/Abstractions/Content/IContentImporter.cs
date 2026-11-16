@@ -81,6 +81,11 @@ public interface IContentImporter
     Task<bool> ApplyRestrictionsAsync(string sourceSystem, string pageSourceId, bool restrictView, IReadOnlyList<ImportSubject> view, bool restrictEdit, IReadOnlyList<ImportSubject> edit, Guid ownerId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Adds View grants on an imported space for mapped users and groups (idempotent; never removes grants). Returns how many new grants were added.
+    /// </summary>
+    Task<int> ApplySpaceViewGrantsAsync(Guid spaceId, IReadOnlyList<ImportSubject> subjects, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Imports a page's comments (idempotent by source id; nothing is notified). Authors that are not workspace members are kept
     /// by name only. The page must have been imported.
     /// </summary>

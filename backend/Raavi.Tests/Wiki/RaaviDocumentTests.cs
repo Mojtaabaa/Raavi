@@ -47,7 +47,7 @@ public sealed class RaaviDocumentTests
     public void Registry_loads_every_manifest_and_every_manifest_has_a_fixture()
     {
         var schema = EditorSchema.Current;
-        Assert.Equal(5, schema.Info.SchemaVersion);
+        Assert.Equal(6, schema.Info.SchemaVersion);
         Assert.True(schema.Manifests.Count >= 36);
         var onDisk = Directory.GetFiles(Path.Combine(RepoRoot, "schema", "editor", "extensions"), "*.json").Select(f => Path.GetFileNameWithoutExtension(f)!).Order().ToList();
         Assert.Equal(onDisk, schema.Manifests.Select(m => m.Id).Order().ToList()); // embedded == repository

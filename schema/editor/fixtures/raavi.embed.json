@@ -1,0 +1,30 @@
+{
+  "schema": "raavi.doc",
+  "schemaVersion": 6,
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "embed",
+        "attrs": {
+          "provider": "youtube",
+          "reference": "dQw4w9WgXcQ",
+          "title": "Sample"
+        }
+      },
+      {
+        "type": "paragraph",
+        "attrs": {
+          "textAlign": null,
+          "dir": null
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "end"
+          }
+        ]
+      }
+    ]
+  }
+}

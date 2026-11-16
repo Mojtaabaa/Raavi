@@ -99,6 +99,19 @@ public static class TenancyEndpoints
             return result.ToHttp(Results.Ok);
         });
 
+        var presentation = api.MapGroup("/tenant/presentation").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.TenantAdministrator);
+        presentation.MapGet(string.Empty, async (TenantConfigurationService svc, CancellationToken ct) => (await svc.GetPresentationAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        presentation.MapPut(string.Empty, async (UpdateTenantWebPresentationRequest body, TenantConfigurationService svc, ITenantDirectory directory, ITenantContext tenant, CancellationToken ct) =>
+        {
+            var result = await svc.UpdatePresentationAsync(body, ct).ConfigureAwait(false);
+            if (result.IsSuccess)
+            {
+                await directory.InvalidateAsync(tenant.Tenant.TenantId, cancellationToken: ct).ConfigureAwait(false);
+            }
+
+            return result.ToHttp(Results.Ok);
+        });
+
         var feat = api.MapGroup("/tenant/features").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.TenantAdministrator);
         feat.MapGet(string.Empty, async (FeatureSettingsService svc, CancellationToken ct) => (await svc.GetAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
         feat.MapPut(string.Empty, async (UpdateTenantFeaturesRequest body, FeatureSettingsService svc, CancellationToken ct) =>

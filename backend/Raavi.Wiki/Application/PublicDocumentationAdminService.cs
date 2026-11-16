@@ -25,6 +25,10 @@ public sealed class PublicDocumentationAdminService(
     public static readonly Error CannotPublishUnpublishedWiki = new("public_docs.wiki_not_published", "Publish the wiki page before making it public.", ErrorKind.Validation);
     public static readonly Error HomeMustBePublic = new("public_docs.home_not_public", "The portal home page must be a published public page.", ErrorKind.Validation);
     public static readonly Error RestrictionsBlock = new("public_docs.restrictions_block", "View restrictions block anonymous readers on this page.", ErrorKind.Validation);
+    public static readonly Error SigningKeyMissing = new(
+        "public_docs.signing_key_missing",
+        "Public documentation signing is not configured on this server.",
+        ErrorKind.Unavailable);
 
     public async Task<Result<PublicPortalAdminDto>> GetPortalAsync(string spaceKey, CancellationToken ct)
     {
@@ -157,6 +161,8 @@ public sealed class PublicDocumentationAdminService(
             {
                 return Result<PublicPageMatrixItemDto>.Failure(RestrictionsBlock);
             }
+
+            await EnsurePortalEnabledForPublicPageAsync(space.Value.Space, userId, now, ct).ConfigureAwait(false);
         }
 
         var row = await db.PagePublicSettings.FirstOrDefaultAsync(p => p.Id == contentId, ct).ConfigureAwait(false);
@@ -216,6 +222,16 @@ public sealed class PublicDocumentationAdminService(
 
     public async Task<Result<PublicPreviewTokenDto>> CreatePreviewTokenAsync(string spaceKey, CreatePublicPreviewTokenRequest body, CancellationToken ct)
     {
+        if (!options.Value.Enabled)
+        {
+            return Result<PublicPreviewTokenDto>.Failure(new Error("public_docs.disabled", "Public documentation is disabled for this installation.", ErrorKind.Validation));
+        }
+
+        if (string.IsNullOrWhiteSpace(options.Value.AttachmentSigningKey))
+        {
+            return Result<PublicPreviewTokenDto>.Failure(SigningKeyMissing);
+        }
+
         var space = await LoadAdministeredAsync(spaceKey, ct).ConfigureAwait(false);
         if (!space.IsSuccess)
         {
@@ -230,7 +246,49 @@ public sealed class PublicDocumentationAdminService(
 
         var now = clock.UtcNow;
         var payload = previewTokens.MintFor(body.ContentId, current.UserId, now);
-        return Result<PublicPreviewTokenDto>.Success(new PublicPreviewTokenDto(previewTokens.Mint(payload), payload.ExpiresAt));
+        try
+        {
+            return Result<PublicPreviewTokenDto>.Success(new PublicPreviewTokenDto(previewTokens.Mint(payload), payload.ExpiresAt));
+        }
+        catch (InvalidOperationException)
+        {
+            return Result<PublicPreviewTokenDto>.Failure(SigningKeyMissing);
+        }
+    }
+
+    private async Task EnsurePortalEnabledForPublicPageAsync(Space space, Guid userId, DateTimeOffset now, CancellationToken ct)
+    {
+        if (!options.Value.Enabled)
+        {
+            return;
+        }
+
+        var portal = await db.SpacePublicPortals.FirstOrDefaultAsync(p => p.Id == space.Id, ct).ConfigureAwait(false);
+        if (portal is null)
+        {
+            portal = SpacePublicPortal.Create(space.TenantId, space.Id, userId, now);
+            portal.Apply(true, null, null, "fa", null, true, true, true, true, false, null, userId, now);
+            db.SpacePublicPortals.Add(portal);
+            return;
+        }
+
+        if (!portal.Enabled)
+        {
+            portal.Apply(
+                true,
+                portal.PortalTitle,
+                portal.PortalDescription,
+                portal.DefaultLocale,
+                portal.HomePageContentId,
+                portal.ShowSearch,
+                portal.ShowToc,
+                portal.ShowBreadcrumbs,
+                portal.ShowLastUpdated,
+                portal.ShowContributors,
+                portal.FooterMarkdown,
+                userId,
+                now);
+        }
     }
 
     private async Task<Result<SpaceRights>> LoadAdministeredAsync(string spaceKey, CancellationToken ct, bool track = false)

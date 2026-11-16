@@ -251,7 +251,9 @@ watch(
   () => route.query.view,
   (v) => {
     const next: TaskLayout =
-      spaceKey.value && (v === 'board' || v === 'timeline' || v === 'workload') ? (v as TaskLayout) : 'list'
+      spaceKey.value && (v === 'board' || v === 'timeline' || v === 'workload' || v === 'analytics')
+        ? (v as TaskLayout)
+        : 'list'
     if (layout.value !== next) layout.value = next
   },
 )
@@ -626,8 +628,9 @@ async function removeItem(itemId: string) {
       :show-archived="showArchived"
       @fail="fail"
     />
+    <p v-else-if="loading && layout === 'list'" class="muted" role="status" aria-busy="true">{{ t('common.loading') }}</p>
     <p v-else-if="!loading && inboxItems.length === 0" class="muted" data-testid="no-tasks">{{ spaceKey ? t('tasks.noneSpace') : t('tasks.noneMine') }}</p>
-    <ul v-else class="list">
+    <ul v-else-if="layout === 'list'" class="list">
       <template v-if="sourceKind !== 'Native'">
         <li
           v-for="item in inboxItems"

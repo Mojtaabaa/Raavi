@@ -57,6 +57,14 @@ public sealed partial class Space : Entity, ITenantOwned
     /// <summary>Publishing needs a space administrator's approval (ADR-019 approval foundation).</summary>
     public bool RequirePublishApproval { get; private set; }
 
+    public bool ShowPageGovernance { get; private set; } = true;
+
+    public bool ShowPageRelationships { get; private set; } = true;
+
+    public bool ShowPageRelatedTasks { get; private set; } = true;
+
+    public bool ShowPageApprovals { get; private set; } = true;
+
     /// <summary>Import provenance (e.g. <c>confluence:ab12cd34ef56</c>) and the space's identifier in the source; null for native spaces.</summary>
     public string? SourceSystem { get; private set; }
 
@@ -74,6 +82,16 @@ public sealed partial class Space : Entity, ITenantOwned
     {
         EnsureActive();
         RequirePublishApproval = required;
+        Touch(userId, now);
+    }
+
+    public void SetPageSidebarPanels(bool showGovernance, bool showRelationships, bool showRelatedTasks, bool showApprovals, Guid userId, DateTimeOffset now)
+    {
+        EnsureActive();
+        ShowPageGovernance = showGovernance;
+        ShowPageRelationships = showRelationships;
+        ShowPageRelatedTasks = showRelatedTasks;
+        ShowPageApprovals = showApprovals;
         Touch(userId, now);
     }
 

@@ -269,6 +269,29 @@ public sealed class PublicDocumentationTests(SqlServerFixture fx)
     }
 
     [Fact]
+    public async Task Marking_page_public_auto_enables_disabled_portal()
+    {
+        var (tenant, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var pageId = (await CreatePageAsync(admin, key, "Public auto", body: DocV1("body"))).GetProperty("id").GetGuid();
+
+        using var pubSettings = await admin.SendAsync(HttpMethod.Put, $"api/v1/content/{pageId}/public-settings", new
+        {
+            isPublic = true,
+            allowSearchIndexing = true,
+            metaDescription = (string?)null,
+        }, withXsrf: true);
+        await ReadAsync(pubSettings);
+
+        var portal = await admin.GetJsonAsync($"api/v1/spaces/{key}/public-portal");
+        Assert.True(portal.GetProperty("enabled").GetBoolean());
+
+        using var guest = new Browser(fx.Api, tenant.Host);
+        var page = await guest.GetJsonAsync($"api/v1/public/docs/spaces/{key}/pages/public-auto");
+        Assert.Equal("Public auto", page.GetProperty("title").GetString());
+    }
+
+    [Fact]
     public async Task Public_search_returns_only_explicitly_public_pages_in_space()
     {
         var (tenant, admin, _) = await _kit.Identity.TenantWithAdminAsync();

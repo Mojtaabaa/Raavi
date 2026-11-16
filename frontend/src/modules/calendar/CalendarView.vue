@@ -315,7 +315,15 @@ onMounted(() => {
     nowMinutes.value = d.getHours() * 60 + d.getMinutes()
   }, 60_000)
 })
-watch([anchor, spaceKey, viewMode], () => void load())
+watch(spaceKey, () => void load())
+watch(viewMode, () => {
+  occurrences.value = []
+  void loadOccurrences().catch(fail)
+})
+watch(anchor, () => {
+  occurrences.value = []
+  void loadOccurrences().catch(fail)
+})
 watch(calendar, () => void loadOccurrences().catch(fail))
 watch([searchQ, filterType, filterSource], () => {
   if (searchTimer) window.clearTimeout(searchTimer)

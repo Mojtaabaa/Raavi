@@ -251,6 +251,17 @@ public sealed class DocumentHtmlRenderer
                 }
 
                 break;
+            case "embed":
+                var provider = Attr(n, "provider") ?? string.Empty;
+                var reference = Attr(n, "reference") ?? string.Empty;
+                var title = Attr(n, "title");
+                var src = EmbedMedia.BuildEmbedSrc(provider, reference);
+                if (src is not null)
+                {
+                    sb.Append("<div class=\"raavi-embed\"><iframe src=\"").Append(E(src)).Append("\" title=\"").Append(E(title ?? provider)).Append("\" loading=\"lazy\" referrerpolicy=\"no-referrer\" sandbox=\"allow-scripts allow-same-origin allow-presentation\" allowfullscreen></iframe></div>");
+                }
+
+                break;
             case "unsupported":
                 sb.Append("<div class=\"raavi-unsupported\"><pre dir=\"ltr\">").Append(E(Attr(n, "source"))).Append("</pre></div>");
                 break;

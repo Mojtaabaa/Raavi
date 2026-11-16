@@ -24,7 +24,11 @@ public sealed record SpaceRightsDto(bool CanView, bool CanCreate, bool CanAdmini
 
 public sealed record SpaceDto(
     Guid Id, string Key, string Name, string? Description, SpaceType Type, SpaceStatus Status, Guid? HomePageId,
-    Guid CreatedBy, string? CreatedByName, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, int Revision, SpaceRightsDto Rights, bool RequirePublishApproval = false);
+    Guid CreatedBy, string? CreatedByName, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, int Revision, SpaceRightsDto Rights, bool RequirePublishApproval = false,
+    bool ShowPageGovernance = true, bool ShowPageRelationships = true, bool ShowPageRelatedTasks = true, bool ShowPageApprovals = true);
+
+public sealed record SpacePageSidebarRequest(
+    bool ShowGovernance, bool ShowRelationships, bool ShowRelatedTasks, bool ShowApprovals);
 
 public sealed record GrantDto(PermissionSubjectType SubjectType, Guid? SubjectId, string? SubjectName, PermissionAction Action, PermissionEffect Effect);
 
@@ -55,10 +59,15 @@ public sealed record PageDto(
     bool IsRestricted, Guid CreatedBy, string? CreatedByName, DateTimeOffset CreatedAt, Guid UpdatedBy, string? UpdatedByName,
     DateTimeOffset UpdatedAt, int Revision, ContentRightsDto Rights,
     DateTimeOffset? PublishedAt = null, bool HasDraft = false, DateTimeOffset? DraftUpdatedAt = null, DateTimeOffset? ScheduledPublishAt = null, bool PendingApproval = false, bool RequirePublishApproval = false,
-    ContentGovernanceDto? Governance = null);
+    ContentGovernanceDto? Governance = null,
+    bool ShowPageGovernance = true, bool ShowPageRelationships = true, bool ShowPageRelatedTasks = true, bool ShowPageApprovals = true);
 
 /// <param name="Publish">false = create an unpublished draft page (visible to its creator only) — the editor's flow. Defaults to true.</param>
 public sealed record CreatePageRequest(string Title, Guid? ParentId, string? ContentType, JsonElement? Body, Guid? TemplateId, bool? Publish = null);
+
+public sealed record ConfluenceImportPageRequest(string PageUrl, string? Token);
+
+public sealed record ConfluencePageImportDto(string Title, JsonElement Body, IReadOnlyList<string> Warnings);
 
 public sealed record UpdatePageRequest(string Title, JsonElement? Body, string? ChangeSummary);
 

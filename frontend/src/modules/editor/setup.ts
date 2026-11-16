@@ -21,6 +21,7 @@ import ExpandView from './views/ExpandView.vue'
 import StatusView from './views/StatusView.vue'
 import IssueView from './views/IssueView.vue'
 import WhiteboardEmbedView from './views/WhiteboardEmbedView.vue'
+import EmbedView from './views/EmbedView.vue'
 import TocView from './views/TocView.vue'
 import SourceRenderView from './views/SourceRenderView.vue'
 import ImageView from './views/ImageView.vue'
@@ -175,6 +176,16 @@ export function createEditorRegistry(env?: EditorEnvironment): EditorRegistry {
   r.register(custom('raavi.status', StatusView, [{ labelKey: 'editor.slash.status', icon: 'pi pi-tag', keywords: ['status', 'lozenge', 'وضعیت'], run: insert('status', { text: env?.t('editor.status.defaultText') ?? 'TODO', color: 'neutral' }) }], 'span'))
   r.register(custom('raavi.issue', IssueView, [{ labelKey: 'editor.slash.issue', icon: 'pi pi-github', keywords: ['issue', 'jira', 'github', 'gitlab', 'ticket', 'مسئله', 'تیکت'], run: insert('issue', { connector: null, reference: '' }) }], 'span'))
   r.register(custom('raavi.whiteboard', WhiteboardEmbedView, [{ labelKey: 'editor.slash.whiteboard', icon: 'pi pi-objects-column', keywords: ['whiteboard', 'board', 'وایت‌برد', 'بورد'], run: insert('whiteboard', { whiteboardId: null }) }]))
+  const embed = (provider: string, keywords: string[], icon: string, labelKey: string) =>
+    ({ labelKey, icon, keywords, run: insert('embed', { provider, reference: '', title: '' }) })
+  r.register(
+    custom('raavi.embed', EmbedView, [
+      embed('youtube', ['youtube', 'video', 'ویدیو', 'یوتیوب'], 'pi pi-youtube', 'editor.slash.embed.youtube'),
+      embed('vimeo', ['vimeo', 'video', 'ویدیو'], 'pi pi-video', 'editor.slash.embed.vimeo'),
+      embed('openstreetmap', ['map', 'osm', 'openstreetmap', 'نقشه'], 'pi pi-map', 'editor.slash.embed.map'),
+      embed('googlemaps', ['google maps', 'map', 'نقشه'], 'pi pi-map-marker', 'editor.slash.embed.googleMaps'),
+    ]),
+  )
   r.register(custom('raavi.toc', TocView, [{ labelKey: 'editor.slash.toc', icon: 'pi pi-list', keywords: ['toc', 'contents', 'فهرست مطالب'], run: insert('toc', { maxLevel: 3 }) }]))
   r.register(custom('raavi.children', ChildrenView, [{ labelKey: 'editor.slash.children', icon: 'pi pi-sitemap', keywords: ['children', 'child', 'pages', 'زیرصفحه', 'فرزند'], run: insert('children', { depth: 1 }) }]))
   r.register(custom('raavi.contentByLabel', ContentByLabelView, [{ labelKey: 'editor.slash.contentByLabel', icon: 'pi pi-tags', keywords: ['label', 'labels', 'pages by label', 'برچسب'], run: insert('contentByLabel', { labels: '', maxItems: 20, currentSpaceOnly: false }) }]))

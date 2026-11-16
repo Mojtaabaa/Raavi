@@ -160,6 +160,12 @@ public sealed class TaskIssueLink : Entity, ITenantOwned
         UpdatedAt = now;
     }
 
+    public void MarkPending(DateTimeOffset now)
+    {
+        SyncState = PageIssueSyncState.PendingRemoteLink;
+        UpdatedAt = now;
+    }
+
     public void MarkUnavailable(string? error, DateTimeOffset now)
     {
         SyncState = PageIssueSyncState.IssueUnavailable;

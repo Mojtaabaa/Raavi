@@ -27,6 +27,9 @@ public sealed record SourceSpace(string Key, string Name, string? Description, D
 /// <summary>A source page as found in the current tree (before its versions are read).</summary>
 public sealed record SourcePage(string SourceContentId, string SpaceKey, string Title, string? ParentSourceContentId, int Position, int CurrentVersionNumber, IReadOnlyList<string> Labels);
 
+/// <summary>Current body of one page (single-page import).</summary>
+public sealed record SourcePageContent(string SourceContentId, string SpaceKey, string Title, string StorageFormatBody);
+
 /// <summary>One historical version of a page. <see cref="AuthorKey"/> is the source user key/username; never an invented user.</summary>
 public sealed record SourceVersion(
     string SourceContentId,
@@ -56,6 +59,14 @@ public enum SourceSubjectKind
 /// <summary>A user or group named by a source restriction. <see cref="Key"/> is the user key (or user name) / the group name.</summary>
 public sealed record SourceSubject(SourceSubjectKind Kind, string Key, string? DisplayName);
 
+/// <summary>Who may view a space at the source (when the REST permissions endpoint is readable).</summary>
+public sealed record SourceSpacePermissions(bool Readable, IReadOnlyList<SourceSubject> ViewSubjects)
+{
+    public static readonly SourceSpacePermissions Unavailable = new(false, []);
+
+    public static readonly SourceSpacePermissions None = new(true, []);
+}
+
 /// <summary>View/edit restrictions of a page; a list is empty when that operation is unrestricted.</summary>
 public sealed record SourceRestrictions(IReadOnlyList<SourceSubject> View, IReadOnlyList<SourceSubject> Edit)
 {
@@ -82,6 +93,10 @@ public interface IConfluenceSourceProvider : IDisposable
     /// <summary>Current pages of a space (tree information only; bodies are read per version).</summary>
     IAsyncEnumerable<SourcePage> StreamPagesAsync(string spaceKey, CancellationToken cancellationToken);
 
+    Task<SourcePageContent> GetCurrentPageByIdAsync(string sourceContentId, CancellationToken cancellationToken);
+
+    Task<SourcePageContent> GetCurrentPageByTitleAsync(string spaceKey, string title, CancellationToken cancellationToken);
+
     /// <summary>Every available version of a page, oldest first. Versions in <paramref name="skip"/> (already imported) are not downloaded.</summary>
     /// <summary>The files attached to a page (latest versions).</summary>
     Task<IReadOnlyList<SourceAttachment>> ListAttachmentsAsync(string sourceContentId, CancellationToken cancellationToken);
@@ -92,6 +107,9 @@ public interface IConfluenceSourceProvider : IDisposable
     Task<IReadOnlyList<SourceComment>> ListCommentsAsync(string sourceContentId, CancellationToken cancellationToken);
 
     Task<SourceRestrictions> GetRestrictionsAsync(string sourceContentId, CancellationToken cancellationToken);
+
+    /// <summary>Space-level view permission subjects. Returns <see cref="SourceSpacePermissions.Unavailable"/> when the endpoint cannot be read.</summary>
+    Task<SourceSpacePermissions> GetSpacePermissionsAsync(string spaceKey, CancellationToken cancellationToken);
 
     /// <summary>The user with this key (or user name); null when unknown to the source or not readable.</summary>
     Task<SourceUser?> GetUserAsync(string keyOrUserName, CancellationToken cancellationToken);

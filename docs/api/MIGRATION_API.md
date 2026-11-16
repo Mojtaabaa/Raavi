@@ -4,6 +4,8 @@ Tenant host only; every endpoint requires a **tenant administrator** (403 otherw
 
 | Method | Path | Notes |
 |---|---|---|
+| GET | `/connection` | `{baseUrl, hasToken}` — stored workspace Confluence base URL for single-page import (token never returned) |
+| PUT | `/connection` | `{url, token?}` — save or update; omit `token` to keep the stored token; host must be allow-listed |
 | GET | `/` | the workspace's jobs, newest first (max 50) |
 | POST | `/` | `{url, token, dryRun?, spaces?, keyMap?}` → 201 job. `dryRun` defaults to **true**. The address must be allow-listed (`Raavi:Migration:AllowedSourceHosts`) and the token is proven by reading the source version; nothing is read or written yet. `keyMap` maps Confluence space keys to Raavi keys. Errors: `source.host_not_allowed`, `source.host_forbidden`, `source.url_invalid`, `source.unauthorized`, `source.not_confluence`, `source.version_unsupported`, `migration.token_required` |
 | GET | `/{id}` | job: status (`Created, Queued, Running, Paused, Cancelled, Completed, CompletedWithErrors, Failed`), `control` (`Pause`/`Cancel` requested), counters (`spacesTotal/Done`, `pagesTotal/Done/Failed`, `versionsDone`, `warnings`), `currentOperation`, `hasReport`, `canResume` |

@@ -66,6 +66,12 @@ public static class WikiEndpoints
                 return Results.Created($"/api/v1/content/{p.Id}", p);
             }));
 
+        g.MapGet("/spaces/{key}/confluence-import", async (string key, ConfluencePageImportService svc, CancellationToken ct) =>
+            (await svc.OptionsAsync(key, ct).ConfigureAwait(false)).ToHttp(o => Results.Ok(o)));
+
+        g.MapPost("/spaces/{key}/confluence-import", async (string key, ConfluenceImportPageRequest body, Guid? parentId, ConfluencePageImportService svc, CancellationToken ct) =>
+            (await svc.ImportAsync(key, parentId, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
         g.MapGet("/spaces/{key}/templates", async (string key, TemplateService svc, CancellationToken ct) =>
             (await svc.ListForSpaceAsync(key, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
@@ -280,6 +286,9 @@ public static class WikiEndpoints
 
         g.MapPut("/spaces/{key}/publishing", async (string key, SpacePublishingRequest body, PublishingService svc, HttpContext http, CancellationToken ct) =>
             await Conditional(http, rev => svc.SetApprovalRequiredAsync(key, rev, body.RequireApproval, ct), s => s.Revision).ConfigureAwait(false));
+
+        g.MapPut("/spaces/{key}/page-sidebar", async (string key, SpacePageSidebarRequest body, SpaceService svc, HttpContext http, CancellationToken ct) =>
+            await Conditional(http, rev => svc.SetPageSidebarAsync(key, rev, body, ct), s => s.Revision).ConfigureAwait(false));
 
         g.MapGet("/spaces/{key}/trash", async (string key, PublishingService svc, CancellationToken ct) =>
             (await svc.TrashAsync(key, ct).ConfigureAwait(false)).ToHttp(Results.Ok));

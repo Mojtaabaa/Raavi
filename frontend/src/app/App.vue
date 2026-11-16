@@ -6,6 +6,7 @@ import Toast from 'primevue/toast'
 import ConfirmDialog from 'primevue/confirmdialog'
 import AppShell from '@/layouts/AppShell.vue'
 import ConnectionBanner from '@/app/ConnectionBanner.vue'
+import TenantPresentationChrome from '@/app/TenantPresentationChrome.vue'
 import { useLocaleStore } from '@/stores/locale'
 
 const route = useRoute()
@@ -20,6 +21,7 @@ watch(() => localeStore.locale, (value) => (locale.value = value), { immediate: 
   <Toast position="bottom-center" />
   <ConfirmDialog />
   <ConnectionBanner />
+  <TenantPresentationChrome />
   <RouterView v-if="route.meta.bare" />
   <AppShell v-else>
     <RouterView />

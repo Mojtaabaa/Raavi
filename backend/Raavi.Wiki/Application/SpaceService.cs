@@ -116,6 +116,32 @@ public sealed class SpaceService(WikiDbContext db, WikiAuthorizer authz, IPrinci
         return await db.Spaces.AnyAsync(s => s.Key == key).ConfigureAwait(false);
     }
 
+    public async Task<Result<SpaceDto>> SetPageSidebarAsync(string key, int expectedRevision, SpacePageSidebarRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var loaded = await LoadAdministeredAsync(key, ct).ConfigureAwait(false);
+        if (!loaded.IsSuccess)
+        {
+            return Result<SpaceDto>.Failure(loaded.Error!);
+        }
+
+        var space = loaded.Value.Space;
+        if (space.Revision != expectedRevision)
+        {
+            return Result<SpaceDto>.Failure(ETags.PreconditionFailed);
+        }
+
+        if (space.Status != SpaceStatus.Active)
+        {
+            return Result<SpaceDto>.Failure(WikiErrors.SpaceArchived);
+        }
+
+        space.SetPageSidebarPanels(request.ShowGovernance, request.ShowRelationships, request.ShowRelatedTasks, request.ShowApprovals, current.UserId, clock.UtcNow);
+        db.Publish(WikiEventTypes.SpaceUpdated, new WikiEvent(space.Id, null, current.UserId, space.Name, null), clock.UtcNow);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return await GetAsync(space.Key, ct).ConfigureAwait(false);
+    }
+
     public async Task<Result<SpaceDto>> UpdateAsync(string key, int expectedRevision, UpdateSpaceRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -304,7 +330,8 @@ public sealed class SpaceService(WikiDbContext db, WikiAuthorizer authz, IPrinci
         var names = await directory.GetUserNamesAsync([s.CreatedBy], ct).ConfigureAwait(false);
         return new SpaceDto(
             s.Id, s.Key, s.Name, s.Description, s.Type, s.Status, s.HomePageId, s.CreatedBy, names.GetValueOrDefault(s.CreatedBy), s.CreatedAt, s.UpdatedAt, s.Revision,
-            new SpaceRightsDto(r.CanView, r.CanWrite(PermissionAction.Create), r.CanAdminister, r.CanWrite(PermissionAction.ManageTemplates)), s.RequirePublishApproval);
+            new SpaceRightsDto(r.CanView, r.CanWrite(PermissionAction.Create), r.CanAdminister, r.CanWrite(PermissionAction.ManageTemplates)), s.RequirePublishApproval,
+            s.ShowPageGovernance, s.ShowPageRelationships, s.ShowPageRelatedTasks, s.ShowPageApprovals);
     }
 
     /// <summary>Users must be members of this tenant and groups must exist in it (foreign ids are rejected).</summary>

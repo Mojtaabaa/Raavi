@@ -147,6 +147,39 @@ export interface JiraIssueType {
   subtask: boolean
 }
 
+export interface JiraFieldOption {
+  id: string
+  name: string
+}
+
+export interface JiraFieldMeta {
+  fieldId: string
+  name: string
+  required: boolean
+  schemaType: string
+  allowedValues?: JiraFieldOption[]
+}
+
+export interface JiraCreateMeta {
+  projectKey: string
+  issueTypeId: string
+  fields: JiraFieldMeta[]
+}
+
+export function jiraExtraFieldsPayload(values: Record<string, unknown>): Record<string, unknown> | undefined {
+  const out: Record<string, unknown> = {}
+  for (const [key, raw] of Object.entries(values)) {
+    if (raw === undefined || raw === null || raw === '') continue
+    if (key === 'labels' && typeof raw === 'string') {
+      const list = raw.split(',').map((s) => s.trim()).filter(Boolean)
+      if (list.length) out[key] = list
+    } else {
+      out[key] = raw
+    }
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
 export interface TextQuoteInput {
   exact: string
   prefix?: string | null
@@ -170,13 +203,29 @@ export const jiraLinksApi = {
   projects: (connectorId: string) => api<JiraProject[]>('GET', `/integrations/jira/connectors/${enc(connectorId)}/projects`),
   issueTypes: (connectorId: string, project: string) =>
     api<JiraIssueType[]>('GET', `/integrations/jira/connectors/${enc(connectorId)}/issuetypes?project=${enc(project)}`),
+  createMeta: (connectorId: string, project: string, issueTypeId: string) =>
+    api<JiraCreateMeta>(
+      'GET',
+      `/integrations/jira/connectors/${enc(connectorId)}/createmeta?project=${enc(project)}&issuetype=${enc(issueTypeId)}`,
+    ),
   search: (connectorId: string, q: string) =>
     api<{ id: string; key: string; summary: string; status: string; issueType: string; priority: string | null; assignee: string | null; projectKey: string; url: string }[]>(
       'GET',
       `/integrations/jira/connectors/${enc(connectorId)}/search?q=${enc(q)}`,
     ),
   list: (contentId: string) => api<PageJiraLink[]>('GET', `/pages/${enc(contentId)}/jira-links`),
-  create: (contentId: string, body: { connectorId: string; projectKey: string; issueTypeId: string; summary: string; description?: string; quote?: TextQuoteInput }) =>
+  create: (
+    contentId: string,
+    body: {
+      connectorId: string
+      projectKey: string
+      issueTypeId: string
+      summary: string
+      description?: string
+      extraFields?: Record<string, unknown>
+      quote?: TextQuoteInput
+    },
+  ) =>
     api<PageJiraLink>('POST', `/pages/${enc(contentId)}/jira-links/create`, body),
   link: (contentId: string, body: { connectorId: string; issueKeyOrId: string; quote?: TextQuoteInput }) =>
     api<PageJiraLink>('POST', `/pages/${enc(contentId)}/jira-links`, body),
@@ -186,7 +235,17 @@ export const jiraLinksApi = {
 
 export const taskJiraLinksApi = {
   list: (taskId: string) => api<TaskJiraLink[]>('GET', `/tasks/${enc(taskId)}/jira-links`),
-  create: (taskId: string, body: { connectorId: string; projectKey: string; issueTypeId: string; summary: string; description?: string }) =>
+  create: (
+    taskId: string,
+    body: {
+      connectorId: string
+      projectKey: string
+      issueTypeId: string
+      summary: string
+      description?: string
+      extraFields?: Record<string, unknown>
+    },
+  ) =>
     api<TaskJiraLink>('POST', `/tasks/${enc(taskId)}/jira-links/create`, body),
   link: (taskId: string, body: { connectorId: string; issueKeyOrId: string }) =>
     api<TaskJiraLink>('POST', `/tasks/${enc(taskId)}/jira-links`, body),

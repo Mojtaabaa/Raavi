@@ -40,6 +40,11 @@
 
 /* Comments (ADR-024): compact composer and inline anchors in the read view. */
 .raavi-doc.compact { min-block-size: 3.2em; }
+
+.raavi-doc .media-embed .frame-wrap,
+.raavi-doc .raavi-embed { margin-block: 0.75rem; }
+.raavi-doc .raavi-embed iframe,
+.raavi-doc .media-embed iframe { inline-size: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: var(--raavi-radius-sm); background: var(--raavi-surface); }
 .raavi-comment-anchor { background: color-mix(in srgb, #f5c400 28%, transparent); border-block-end: 2px solid #d9a800; cursor: pointer; border-radius: 2px; }
 .raavi-comment-anchor.active { background: color-mix(in srgb, #f5c400 55%, transparent); outline: 2px solid #b38600; outline-offset: 1px; }
 

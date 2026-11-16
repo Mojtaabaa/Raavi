@@ -8,6 +8,7 @@ import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
+import Password from 'primevue/password'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Message from 'primevue/message'
@@ -127,6 +128,13 @@ const body = ref<RaaviDoc | null>(null)
 const contentType = ref<'page' | 'folder'>('page')
 const templates = ref<Template[]>([])
 const templateId = ref<string | null>(null)
+const confluenceUrl = ref('')
+const confluenceToken = ref('')
+const confluenceConfigured = ref(false)
+const confluenceBase = ref('')
+const confluenceImporting = ref(false)
+const confluenceImported = ref(false)
+const importedBody = ref<RaaviDoc | null>(null)
 
 type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'conflict' | 'error'
 const saveState = ref<SaveState>('idle')
@@ -181,6 +189,9 @@ onMounted(async () => {
   try {
     if (isCreate.value) {
       templates.value = await wikiApi.spaceTemplates(key.value).catch(() => [])
+      const confluence = await wikiApi.confluenceImportOptions(key.value).catch(() => null)
+      confluenceConfigured.value = !!confluence?.baseUrl && !!confluence?.hasToken
+      confluenceBase.value = confluence?.baseUrl ?? ''
     } else {
       const p = await wikiApi.content(id.value)
       page.value = p.value
@@ -281,6 +292,31 @@ async function reloadDraft() {
 }
 
 // ── Create ──────────────────────────────────────────────────────────────────────────────────
+async function importConfluence() {
+  const url = confluenceUrl.value.trim()
+  if (!url) return
+  confluenceImporting.value = true
+  try {
+    const parentId = typeof route.query.parentId === 'string' ? route.query.parentId : null
+    const token = confluenceToken.value.trim() || null
+    const r = await wikiApi.importConfluencePage(key.value, { pageUrl: url, token }, parentId)
+    if (!title.value.trim()) title.value = r.title
+    importedBody.value = r.body
+    templateId.value = null
+    confluenceImported.value = true
+    toast.add({
+      severity: r.warnings.length ? 'warn' : 'success',
+      summary: t('wiki.draft.confluenceImport.done'),
+      detail: r.warnings.length ? t('wiki.draft.confluenceImport.warnings', { n: r.warnings.length }) : undefined,
+      life: 5000,
+    })
+  } catch (e) {
+    fail(e)
+  } finally {
+    confluenceImporting.value = false
+  }
+}
+
 async function create() {
   busy.value = true
   try {
@@ -290,7 +326,9 @@ async function create() {
       title: title.value,
       parentId,
       contentType: contentType.value,
-      ...(contentType.value === 'page' ? { publish: false, ...(tpl ? { body: tpl.body } : {}) } : {}),
+      ...(contentType.value === 'page'
+        ? { publish: false, ...(importedBody.value ? { body: importedBody.value } : tpl ? { body: tpl.body } : {}) }
+        : {}),
     })
     leaving = true
     ctx.reloadTree()
@@ -399,8 +437,20 @@ function close() {
     </div>
     <template v-if="contentType === 'page' && templates.length">
       <label for="tpl">{{ t('wiki.templates.use') }}</label>
-      <Select v-model="templateId" input-id="tpl" :options="templateOptions" option-label="name" option-value="id" />
+      <Select v-model="templateId" input-id="tpl" :options="templateOptions" option-label="name" option-value="id" :disabled="!!importedBody" />
     </template>
+    <details v-if="contentType === 'page'" class="confluence" data-testid="confluence-import">
+      <summary>{{ t('wiki.draft.confluenceImport.title') }}</summary>
+      <p class="muted">{{ t('wiki.draft.confluenceImport.intro') }}</p>
+      <p v-if="confluenceBase" class="muted small" dir="ltr">{{ confluenceBase }}</p>
+      <Message v-if="!confluenceConfigured" severity="info" :closable="false">{{ t('wiki.draft.confluenceImport.notConfigured') }}</Message>
+      <label for="cf-url">{{ t('wiki.draft.confluenceImport.url') }}</label>
+      <InputText id="cf-url" v-model="confluenceUrl" dir="ltr" class="wide" :placeholder="t('wiki.draft.confluenceImport.urlPlaceholder')" data-testid="confluence-url" />
+      <label for="cf-token">{{ confluenceConfigured ? t('wiki.draft.confluenceImport.tokenOptional') : t('wiki.draft.confluenceImport.token') }}</label>
+      <Password id="cf-token" v-model="confluenceToken" input-id="cf-token" class="wide" :feedback="false" toggle-mask autocomplete="off" data-testid="confluence-token" />
+      <Button type="button" :label="t('wiki.draft.confluenceImport.fetch')" icon="pi pi-cloud-download" :loading="confluenceImporting" data-testid="confluence-fetch" @click="importConfluence" />
+      <p v-if="confluenceImported" class="ok">{{ t('wiki.draft.confluenceImport.ready') }}</p>
+    </details>
     <label for="page-title">{{ t('wiki.page.titleLabel') }}</label>
     <InputText id="page-title" v-model="title" required maxlength="255" dir="auto" class="title" autofocus />
     <small v-if="contentType === 'page'" class="muted">{{ t('wiki.draft.createHelp') }}</small>

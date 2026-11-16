@@ -1945,6 +1945,18 @@ namespace Raavi.Wiki.Persistence.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("int");
 
+                    b.Property<bool>("ShowPageApprovals")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowPageGovernance")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowPageRelatedTasks")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowPageRelationships")
+                        .HasColumnType("bit");
+
                     b.Property<string>("SourceId")
                         .HasMaxLength(128)
                         .HasColumnType("nvarchar(128)")

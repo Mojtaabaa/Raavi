@@ -79,6 +79,7 @@ async function togglePage(row: PublicPageMatrixItem, isPublic: boolean) {
     const idx = pages.value.findIndex((p) => p.contentId === row.contentId)
     if (idx >= 0) pages.value[idx] = updated
     ok()
+    if (isPublic) portal.value = await wikiApi.publicPortalAdmin(spaceKey.value)
   } catch (e) {
     fail(e)
     await load()
@@ -107,6 +108,7 @@ async function preview(row: PublicPageMatrixItem) {
 <template>
   <div v-if="portal" class="public-docs-admin">
     <Message v-if="!portal.tenantFeatureEnabled" severity="warn" :closable="false">{{ t('publicDocs.admin.tenantOff') }}</Message>
+    <Message v-else-if="!portal.enabled && pages.some((p) => p.isPublic)" severity="warn" :closable="false">{{ t('publicDocs.admin.portalOffWithPublicPages') }}</Message>
     <p class="muted">{{ t('publicDocs.admin.intro') }}</p>
     <form class="form" @submit.prevent="savePortal">
       <div class="row-toggle">

@@ -21,6 +21,12 @@ const tenant: TenantPublicContext = {
   calendar: 'gregorian',
   branding: { primaryColor: '#0f766e', secondaryColor: null, welcomeMessageFa: null, welcomeMessageEn: '<img src=x onerror=alert(1)>Welcome' },
   features: { Wiki: true, Whiteboards: true, Slides: true, Databases: true, Calendar: true, Tasks: true, Workflows: true },
+  presentation: {
+    pageBodyExtraClass: null,
+    pageBodyDirection: 'auto',
+    pageBodyExtraCss: null,
+    googleAnalyticsMeasurementId: null,
+  },
 }
 
 function json(body: unknown, status = 200): Response {

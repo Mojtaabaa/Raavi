@@ -7,7 +7,8 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Textarea from 'primevue/textarea'
 import Tag from 'primevue/tag'
-import { jiraLinksApi, taskJiraLinksApi, type TaskJiraLink } from '@/core/api/integrations'
+import JiraCreateExtraFields from '@/modules/integrations/JiraCreateExtraFields.vue'
+import { jiraExtraFieldsPayload, jiraLinksApi, taskJiraLinksApi, type TaskJiraLink } from '@/core/api/integrations'
 import { errorMessage } from '@/core/api/errors'
 import { useToast } from 'primevue/usetoast'
 
@@ -30,6 +31,19 @@ const description = ref('')
 const searchQ = ref('')
 const searchHits = ref<{ id: string; key: string; summary: string; status: string; url: string }[]>([])
 const busy = ref(false)
+const extraFields = ref<Record<string, unknown>>({})
+
+function syncLabel(state: string) {
+  const key = `jiraLinks.sync.${state}`
+  return te(key) ? t(key) : state
+}
+
+function syncSeverity(state: string): 'success' | 'warn' | 'danger' | 'secondary' {
+  if (state === 'Synced') return 'success'
+  if (state === 'PendingRemoteLink') return 'warn'
+  if (state === 'RemoteLinkFailed' || state === 'IssueUnavailable') return 'danger'
+  return 'secondary'
+}
 
 async function load() {
   loading.value = true
@@ -66,6 +80,7 @@ async function loadTypes() {
   if (!connectorId.value || !projectKey.value) return
   types.value = await jiraLinksApi.issueTypes(connectorId.value, projectKey.value)
   issueTypeId.value = types.value.find((x) => !x.subtask)?.id ?? types.value[0]?.id ?? null
+  extraFields.value = {}
 }
 
 async function submitCreate() {
@@ -78,6 +93,7 @@ async function submitCreate() {
       issueTypeId: issueTypeId.value,
       summary: summary.value.trim(),
       description: description.value || undefined,
+      extraFields: jiraExtraFieldsPayload(extraFields.value),
     })
     createOpen.value = false
     await load()
@@ -138,7 +154,7 @@ async function unlink(link: TaskJiraLink) {
         <span v-else dir="ltr">{{ link.issueKey }}</span>
         <span dir="auto" class="grow">{{ link.summary }}</span>
         <Tag v-if="link.status" :value="link.status" severity="secondary" />
-        <Tag v-if="link.syncState !== 'Synced'" severity="warn" :value="link.syncState" />
+        <Tag v-if="link.syncState !== 'Synced'" :severity="syncSeverity(link.syncState)" :value="syncLabel(link.syncState)" />
         <Button text size="small" icon="pi pi-refresh" :aria-label="t('jiraLinks.refresh')" @click="refresh(link)" />
         <Button v-if="canEdit" text size="small" severity="danger" icon="pi pi-times" :aria-label="t('jiraLinks.unlink')" @click="unlink(link)" />
       </li>
@@ -157,6 +173,12 @@ async function unlink(link: TaskJiraLink) {
       <Select v-model="issueTypeId" :options="types" option-label="name" option-value="id" :placeholder="t('jiraLinks.issueType')" />
       <InputText v-model="summary" :placeholder="t('jiraLinks.summary')" maxlength="255" required />
       <Textarea v-model="description" rows="3" :placeholder="t('jiraLinks.description')" auto-resize />
+      <JiraCreateExtraFields
+        v-model:values="extraFields"
+        :connector-id="connectorId"
+        :project-key="projectKey"
+        :issue-type-id="issueTypeId"
+      />
       <Button type="submit" :loading="busy" :disabled="!summary.trim()" :label="t('jiraLinks.create')" />
     </form>
   </Dialog>

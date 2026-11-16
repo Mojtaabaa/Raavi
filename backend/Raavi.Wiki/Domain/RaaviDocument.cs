@@ -38,6 +38,8 @@ public sealed class RaaviDocument
         [3] = doc => doc,
         // v4 → v5: page include node; existing trees stay valid.
         [4] = doc => doc,
+        // v5 → v6: media embed node; existing trees stay valid.
+        [5] = doc => doc,
     };
 
     private RaaviDocument(JsonObject doc)

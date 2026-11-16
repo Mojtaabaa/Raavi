@@ -2,17 +2,39 @@
 import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
+import Tag from 'primevue/tag'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Textarea from 'primevue/textarea'
 import Message from 'primevue/message'
-import { jiraLinksApi, type PageJiraLink, type TextQuoteInput } from '@/core/api/integrations'
+import JiraCreateExtraFields from '@/modules/integrations/JiraCreateExtraFields.vue'
+import { jiraExtraFieldsPayload, jiraLinksApi, type PageJiraLink, type TextQuoteInput } from '@/core/api/integrations'
 
 const props = defineProps<{ contentId: string; canEdit: boolean; pendingQuote: TextQuoteInput | null }>()
 const emit = defineEmits<{ locate: [exact: string, prefix: string | null, suffix: string | null]; clearQuote: [] }>()
 
-const { t } = useI18n()
+const { t, te } = useI18n()
+
+function syncLabel(state: string) {
+  const key = `jiraLinks.sync.${state}`
+  return te(key) ? t(key) : state
+}
+
+function syncSeverity(state: string): 'success' | 'warn' | 'danger' | 'secondary' {
+  if (state === 'Synced') return 'success'
+  if (state === 'PendingRemoteLink') return 'warn'
+  if (state === 'RemoteLinkFailed' || state === 'IssueUnavailable') return 'danger'
+  return 'secondary'
+}
+
+function syncErrorDetail(link: PageJiraLink) {
+  const raw = link.lastSyncError?.trim()
+  if (!raw) return null
+  const code = raw.includes(':') ? raw.split(':')[0]!.trim() : raw
+  const key = `jiraLinks.syncErrors.${code}`
+  return te(key) ? t(key) : raw
+}
 const links = ref<PageJiraLink[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -29,6 +51,7 @@ const description = ref('')
 const searchQ = ref('')
 const searchHits = ref<{ id: string; key: string; summary: string; status: string; url: string }[]>([])
 const busy = ref(false)
+const extraFields = ref<Record<string, unknown>>({})
 
 async function load() {
   loading.value = true
@@ -62,6 +85,7 @@ async function loadTypes() {
   if (!connectorId.value || !projectKey.value) return
   types.value = await jiraLinksApi.issueTypes(connectorId.value, projectKey.value)
   issueTypeId.value = types.value.find((x) => !x.subtask)?.id ?? types.value[0]?.id ?? null
+  extraFields.value = {}
 }
 
 async function submitCreate() {
@@ -74,6 +98,7 @@ async function submitCreate() {
       issueTypeId: issueTypeId.value,
       summary: summary.value.trim(),
       description: description.value || undefined,
+      extraFields: jiraExtraFieldsPayload(extraFields.value),
       quote: props.pendingQuote ?? undefined,
     })
     createOpen.value = false
@@ -146,7 +171,16 @@ defineExpose({ openCreate, openLink, reload: load })
           <span class="muted">{{ l.summary }}</span>
           <span class="chip">{{ l.status }}</span>
           <span class="chip">{{ l.source === 'CreatedFromRaavi' ? t('jiraLinks.createdHere') : t('jiraLinks.linkedHere') }}</span>
-          <span class="chip muted">{{ l.syncState }}</span>
+          <Tag :severity="syncSeverity(l.syncState)" :value="syncLabel(l.syncState)" />
+          <small v-if="l.syncState === 'RemoteLinkFailed' && syncErrorDetail(l)" class="sync-err muted" :title="l.lastSyncError ?? ''">{{ syncErrorDetail(l) }}</small>
+          <Button
+            v-if="l.syncState === 'PendingRemoteLink' || l.syncState === 'RemoteLinkFailed'"
+            size="small"
+            text
+            icon="pi pi-refresh"
+            :label="t('jiraLinks.retryRemoteLink')"
+            @click="jiraLinksApi.refresh(contentId, l.id).then(load)"
+          />
         </div>
         <div class="row-actions">
           <Button v-if="l.contexts[0]" size="small" text :label="t('jiraLinks.showQuote')" @click="emit('locate', l.contexts[0].exact, l.contexts[0].prefix, l.contexts[0].suffix)" />
@@ -173,6 +207,12 @@ defineExpose({ openCreate, openLink, reload: load })
         <label>{{ t('jiraLinks.description') }}
           <Textarea v-model="description" rows="5" class="w-full" auto-resize />
         </label>
+        <JiraCreateExtraFields
+          v-model:values="extraFields"
+          :connector-id="connectorId"
+          :project-key="projectKey"
+          :issue-type-id="issueTypeId"
+        />
       </div>
       <template #footer>
         <Button text :label="t('common.cancel')" @click="createOpen = false" />

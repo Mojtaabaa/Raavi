@@ -24,6 +24,8 @@ public sealed class FakeConfluence : IConfluenceSourceFactory
 
     public Dictionary<string, SourceRestrictions> Restrictions { get; } = [];
 
+    public Dictionary<string, SourceSpacePermissions> SpacePermissions { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public Dictionary<string, List<SourceComment>> Comments { get; } = [];
 
     /// <summary>Source users by key (name, e-mail…). Authors without an entry are unknown to the source.</summary>
@@ -58,6 +60,7 @@ public sealed class FakeConfluence : IConfluenceSourceFactory
         Attachments.Clear();
         BrokenAttachments.Clear();
         Restrictions.Clear();
+        SpacePermissions.Clear();
         Comments.Clear();
         Users.Clear();
         AttachmentDownloads.Clear();
@@ -89,6 +92,23 @@ public sealed class FakeConfluence : IConfluenceSourceFactory
             {
                 yield return p.Page;
             }
+        }
+
+        public Task<SourcePageContent> GetCurrentPageByIdAsync(string sourceContentId, CancellationToken cancellationToken)
+        {
+            Check();
+            var page = data.Pages.Values.SelectMany(x => x).FirstOrDefault(p => p.Page.SourceContentId == sourceContentId)
+                ?? throw new ConfluenceSourceException("source.not_found", "The source has no such resource.");
+            var latest = page.Versions.OrderByDescending(v => v.SourceVersionNumber).First();
+            return Task.FromResult(new SourcePageContent(sourceContentId, page.Page.SpaceKey, latest.Title, latest.StorageFormatBody));
+        }
+
+        public Task<SourcePageContent> GetCurrentPageByTitleAsync(string spaceKey, string title, CancellationToken cancellationToken)
+        {
+            Check();
+            var page = data.Pages.GetValueOrDefault(spaceKey, []).FirstOrDefault(p => string.Equals(p.Page.Title, title, StringComparison.Ordinal))
+                ?? throw new ConfluenceSourceException("confluence.page_not_found", "No page with this title was found in that space.");
+            return GetCurrentPageByIdAsync(page.Page.SourceContentId, cancellationToken);
         }
 
         public async IAsyncEnumerable<SourceVersion> StreamVersionsAsync(string sourceContentId, [EnumeratorCancellation] CancellationToken cancellationToken, IReadOnlySet<int>? skip = null)
@@ -123,6 +143,12 @@ public sealed class FakeConfluence : IConfluenceSourceFactory
         {
             Check();
             return Task.FromResult(data.Restrictions.GetValueOrDefault(sourceContentId, SourceRestrictions.None));
+        }
+
+        public Task<SourceSpacePermissions> GetSpacePermissionsAsync(string spaceKey, CancellationToken cancellationToken)
+        {
+            Check();
+            return Task.FromResult(data.SpacePermissions.GetValueOrDefault(spaceKey, SourceSpacePermissions.None));
         }
 
         public Task<SourceUser?> GetUserAsync(string keyOrUserName, CancellationToken cancellationToken)

@@ -19,7 +19,16 @@ import { fakeFetch, json, problem, type Handler } from './support/fakeApi'
 
 const tenantCtx = {
   kind: 'tenant',
-  tenant: { slug: 'acme', displayName: { fa: 'اکمی', en: 'Acme' }, defaultLocale: 'en', timeZone: 'UTC', calendar: 'gregorian', branding: { primaryColor: null, secondaryColor: null, welcomeMessageFa: null, welcomeMessageEn: null } },
+  tenant: {
+    slug: 'acme',
+    displayName: { fa: 'اکمی', en: 'Acme' },
+    defaultLocale: 'en',
+    timeZone: 'UTC',
+    calendar: 'gregorian',
+    branding: { primaryColor: null, secondaryColor: null, welcomeMessageFa: null, welcomeMessageEn: null },
+    features: {},
+    presentation: { pageBodyExtraClass: null, pageBodyDirection: 'auto', pageBodyExtraCss: null, googleAnalyticsMeasurementId: null },
+  },
 }
 const me = { id: 'u1', displayName: 'Sara', email: 's@x.io', preferredLocale: 'en', hostKind: 'tenant', isTenantAdministrator: false, isSystemAdministrator: false, provider: 'local' }
 const space = {
@@ -34,6 +43,10 @@ const page: Page = {
   isRestricted: true, createdBy: 'u1', createdByName: 'Sara', createdAt: '2026-11-07T08:00:00Z', updatedBy: 'u1', updatedByName: 'Sara', updatedAt: '2026-11-07T08:00:00Z',
   revision: 3, rights, publishedAt: '2026-11-07T08:00:00Z', hasDraft: false, draftUpdatedAt: null, scheduledPublishAt: null, pendingApproval: false, requirePublishApproval: false,
   governance: null,
+  showPageGovernance: true,
+  showPageRelationships: true,
+  showPageRelatedTasks: true,
+  showPageApprovals: true,
 }
 
 function withETag(body: unknown, etag: string): Response {

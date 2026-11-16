@@ -60,6 +60,8 @@ public sealed class TenancyApiTests(SqlServerFixture fx)
         Assert.Equal("سازمان آزمون", ctx.GetProperty("tenant").GetProperty("displayName").GetProperty("fa").GetString());
         Assert.Equal("gregorian", ctx.GetProperty("tenant").GetProperty("calendar").GetString());
         Assert.False(ctx.GetProperty("tenant").TryGetProperty("id", out _), "public context must not expose internal ids");
+        var presentation = ctx.GetProperty("tenant").GetProperty("presentation");
+        Assert.Equal("auto", presentation.GetProperty("pageBodyDirection").GetString());
 
         foreach (var host in new[] { $"nope-{slug}.{SqlServerFixture.BaseDomain}", $"x.{slug}.{SqlServerFixture.BaseDomain}", SqlServerFixture.BaseDomain, "evil.example.com" })
         {
