@@ -1940,14 +1940,10 @@ namespace Raavi.Wiki.Persistence.Migrations
 
                     b.Property<string>("PageBodyDirection")
                         .IsRequired()
-                        .HasDefaultValue("auto")
-                        .HasMaxLength(8)
-                        .IsUnicode(false)
-                        .HasColumnType("nvarchar(8)");
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("PageBodyExtraClass")
-                        .HasMaxLength(128)
-                        .HasColumnType("nvarchar(128)");
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<bool>("RequirePublishApproval")
                         .HasColumnType("bit");
