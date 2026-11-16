@@ -70,6 +70,14 @@ public static class SandboxConfiguration
             configuration.AddJsonFile(System.IO.Path.Combine(path, $"{module}.{environment.EnvironmentName}.json"), optional: true, reloadOnChange: false);
         }
 
+        // Load secrets/installation.env (KEY=VALUE lines, same RAAVI_ prefix, before OS env so OS wins).
+        var secretsDir = System.IO.Path.Combine(RootOf(path), "secrets");
+        var installationEnv = System.IO.Path.Combine(secretsDir, "installation.env");
+        if (File.Exists(installationEnv))
+        {
+            configuration.Add(new DotEnvConfigurationSource(installationEnv, EnvironmentPrefix));
+        }
+
         configuration.AddEnvironmentVariables(EnvironmentPrefix);
         if (commandLineArgs is { Length: > 0 })
         {
