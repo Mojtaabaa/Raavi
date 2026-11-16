@@ -1938,6 +1938,17 @@ namespace Raavi.Wiki.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<string>("PageBodyDirection")
+                        .IsRequired()
+                        .HasDefaultValue("auto")
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("nvarchar(8)");
+
+                    b.Property<string>("PageBodyExtraClass")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
                     b.Property<bool>("RequirePublishApproval")
                         .HasColumnType("bit");
 

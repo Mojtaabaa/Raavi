@@ -141,7 +141,44 @@ public sealed class JiraIssueClient(
 
     public async Task<Result<IReadOnlyList<JiraIssueTypeDto>>> IssueTypesAsync(IssueConnector connector, string projectKey, CancellationToken ct)
     {
-        var root = await ApiRootAsync(connector, ct).ConfigureAwait(false);
+        var level = await LevelAsync(connector, ct).ConfigureAwait(false);
+        var root = JiraRestApi.Prefix(level);
+
+        // Jira Cloud API v3 deprecated the old createmeta endpoint; prefer the dedicated issuetypes endpoint.
+        if (level == JiraRestApi.Level.Three)
+        {
+            var newRaw = await SendAsync(connector, HttpMethod.Get, $"{root}/issue/createmeta/{Uri.EscapeDataString(projectKey)}/issuetypes", null, ct).ConfigureAwait(false);
+            if (newRaw.IsSuccess)
+            {
+                try
+                {
+                    using var d = JsonDocument.Parse(newRaw.Value);
+                    var types = d.RootElement.TryGetProperty("issueTypes", out var it) ? it
+                                : d.RootElement.TryGetProperty("issuetypes", out var it2) ? it2
+                                : default;
+                    if (types.ValueKind == JsonValueKind.Array)
+                    {
+                        var list = new List<JiraIssueTypeDto>();
+                        foreach (var t in types.EnumerateArray())
+                        {
+                            var id = Str(t, "id");
+                            var name = Str(t, "name");
+                            if (id is not null && name is not null)
+                            {
+                                list.Add(new JiraIssueTypeDto(id, name, t.TryGetProperty("subtask", out var st) && st.ValueKind == JsonValueKind.True));
+                            }
+                        }
+                        if (list.Count > 0)
+                        {
+                            return Result<IReadOnlyList<JiraIssueTypeDto>>.Success(list);
+                        }
+                    }
+                }
+                catch (JsonException) { }
+            }
+        }
+
+        // Fallback: legacy createmeta with expand (works on Jira Server/DC and older Cloud).
         var path = $"{root}/issue/createmeta?projectKeys={Uri.EscapeDataString(projectKey)}&expand=projects.issuetypes";
         var raw = await SendAsync(connector, HttpMethod.Get, path, null, ct).ConfigureAwait(false);
         if (!raw.IsSuccess)
@@ -152,22 +189,22 @@ public sealed class JiraIssueClient(
         try
         {
             using var doc = JsonDocument.Parse(raw.Value);
-            var list = new List<JiraIssueTypeDto>();
+            var list2 = new List<JiraIssueTypeDto>();
             if (doc.RootElement.TryGetProperty("projects", out var projects) && projects.GetArrayLength() > 0
-                && projects[0].TryGetProperty("issuetypes", out var types))
+                && projects[0].TryGetProperty("issuetypes", out var types2))
             {
-                foreach (var t in types.EnumerateArray())
+                foreach (var t in types2.EnumerateArray())
                 {
                     var id = Str(t, "id");
                     var name = Str(t, "name");
                     if (id is not null && name is not null)
                     {
-                        list.Add(new JiraIssueTypeDto(id, name, t.TryGetProperty("subtask", out var st) && st.ValueKind == JsonValueKind.True));
+                        list2.Add(new JiraIssueTypeDto(id, name, t.TryGetProperty("subtask", out var st) && st.ValueKind == JsonValueKind.True));
                     }
                 }
             }
 
-            return Result<IReadOnlyList<JiraIssueTypeDto>>.Success(list);
+            return Result<IReadOnlyList<JiraIssueTypeDto>>.Success(list2);
         }
         catch (JsonException)
         {

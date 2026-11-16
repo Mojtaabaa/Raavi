@@ -88,6 +88,21 @@ async function togglePage(row: PublicPageMatrixItem, isPublic: boolean) {
   }
 }
 
+const bulkBusy = ref(false)
+
+async function bulkPublish() {
+  bulkBusy.value = true
+  try {
+    const result = await wikiApi.bulkPublishSpacePages(spaceKey.value)
+    toast.add({ severity: 'success', summary: t('publicDocs.admin.bulkPublished', { count: result.published, skipped: result.skipped }), life: 4000 })
+    await load()
+  } catch (e) {
+    fail(e)
+  } finally {
+    bulkBusy.value = false
+  }
+}
+
 async function copyUrl(slug: string) {
   const url = `${window.location.origin}${docsBase.value}/${encodeURIComponent(slug)}`
   await navigator.clipboard.writeText(url)
@@ -130,7 +145,10 @@ async function preview(row: PublicPageMatrixItem) {
       <Button type="submit" :label="t('common.save')" :loading="busy" />
     </form>
 
-    <h2>{{ t('publicDocs.admin.pagesTitle') }}</h2>
+    <div class="pages-header">
+      <h2>{{ t('publicDocs.admin.pagesTitle') }}</h2>
+      <Button size="small" outlined icon="pi pi-eye" :label="t('publicDocs.admin.bulkPublish')" :loading="bulkBusy" @click="bulkPublish" />
+    </div>
     <DataTable :value="pages" size="small" striped-rows data-testid="public-pages-matrix">
       <Column field="title" :header="t('wiki.page.title')" />
       <Column :header="t('publicDocs.admin.public')">
@@ -169,5 +187,7 @@ async function preview(row: PublicPageMatrixItem) {
 .form { display: grid; gap: var(--raavi-space-2); max-inline-size: 36rem; }
 .row-toggle { display: flex; align-items: center; justify-content: space-between; gap: var(--raavi-space-2); }
 .muted { color: var(--raavi-text-muted); }
+.pages-header { display: flex; align-items: center; gap: var(--raavi-space-3); flex-wrap: wrap; margin-block-start: var(--raavi-space-4); }
+.pages-header h2 { margin: 0; font-size: 1.1rem; flex: 1; }
 h2 { margin: var(--raavi-space-4) 0 0; font-size: 1.1rem; }
 </style>

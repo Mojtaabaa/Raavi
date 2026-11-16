@@ -2531,7 +2531,9 @@
                                       "preview":  "Preview",
                                       "copied":  "URL copied",
                                       "restrictionsHint":  "Pages with view restrictions cannot be made public until restrictions are removed.",
-                                      "portalOffWithPublicPages":  "The portal is off but some pages are marked public — visitors cannot open them until you enable the portal or mark a page public again (the portal is turned on automatically when you mark a page public)."
+                                      "portalOffWithPublicPages":  "The portal is off but some pages are marked public — visitors cannot open them until you enable the portal or mark a page public again (the portal is turned on automatically when you mark a page public).",
+                                      "bulkPublish":  "Publish all pages",
+                                      "bulkPublished":  "{count} page(s) published, {skipped} skipped"
                                   }
                   },
     "status":  {

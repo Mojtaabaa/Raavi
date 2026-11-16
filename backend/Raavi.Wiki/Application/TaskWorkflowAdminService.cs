@@ -54,7 +54,13 @@ public sealed class TaskWorkflowAdminService(WikiDbContext db, SpaceService spac
         }
 
         await workflows.EnsureSpaceDefaultAsync(space.Space.Id, ct).ConfigureAwait(false);
-        var def = await db.TaskWorkflowDefinitions.AsNoTracking().FirstAsync(d => d.SpaceId == space.Space.Id && d.IsEnabled, ct).ConfigureAwait(false);
+        // Load any workflow for this space (enabled or disabled); the admin panel shows it regardless.
+        var def = await db.TaskWorkflowDefinitions.AsNoTracking().FirstOrDefaultAsync(d => d.SpaceId == space.Space.Id, ct).ConfigureAwait(false);
+        if (def is null)
+        {
+            return Result<TaskWorkflowDefinitionDto>.Failure(NotFound);
+        }
+
         return Result<TaskWorkflowDefinitionDto>.Success(await ToDtoAsync(def, space.Space.Key, ct).ConfigureAwait(false));
     }
 

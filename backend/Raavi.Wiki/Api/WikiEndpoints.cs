@@ -335,6 +335,9 @@ public static class WikiEndpoints
         g.MapPost("/spaces/{key}/public-portal/preview-token", async (string key, CreatePublicPreviewTokenRequest body, PublicDocumentationAdminService svc, CancellationToken ct) =>
             (await svc.CreatePreviewTokenAsync(key, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
+        g.MapPost("/spaces/{key}/public-pages/bulk-publish", async (string key, PublicDocumentationAdminService svc, CancellationToken ct) =>
+            (await svc.BulkPublishSpaceAsync(key, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
         // ── Tenant-scope permissions (who may create spaces) ───────────────────────────────────
         var admin = api.MapGroup("/tenant").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.TenantAdministrator);
         admin.MapGet("/permissions", async (SpaceService svc, CancellationToken ct) => Results.Ok(await svc.GetTenantPermissionsAsync(ct).ConfigureAwait(false)));

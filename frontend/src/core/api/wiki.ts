@@ -509,6 +509,8 @@ export const wikiApi = {
     api<PublicPageMatrixItem>('PUT', `/content/${enc(contentId)}/public-settings`, body),
   createPublicPreviewToken: (key: string, contentId: string) =>
     api<{ token: string; expiresAt: string }>('POST', `/spaces/${enc(key)}/public-portal/preview-token`, { contentId }),
+  bulkPublishSpacePages: (key: string) =>
+    api<{ published: number; skipped: number }>('POST', `/spaces/${enc(key)}/public-pages/bulk-publish`),
 }
 
 export interface PublicPortalAdmin {

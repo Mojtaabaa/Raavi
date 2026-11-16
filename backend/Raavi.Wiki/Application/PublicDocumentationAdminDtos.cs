@@ -48,3 +48,5 @@ public sealed record UpdatePagePublicSettingsRequest(
 public sealed record PublicPreviewTokenDto(string Token, DateTimeOffset ExpiresAt);
 
 public sealed record CreatePublicPreviewTokenRequest(Guid ContentId);
+
+public sealed record BulkPublishPagesResult(int Published, int Skipped);

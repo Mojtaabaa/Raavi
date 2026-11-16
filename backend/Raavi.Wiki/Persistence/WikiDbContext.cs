@@ -166,6 +166,8 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.Property(x => x.SourceSystem).HasMaxLength(64).IsUnicode(false);
             b.Property(x => x.SourceId).HasMaxLength(128).UseCollation(Bin2);
             b.HasIndex(x => new { x.TenantId, x.SourceSystem, x.SourceId }).IsUnique().HasFilter("[SourceSystem] IS NOT NULL");
+            b.Property(x => x.PageBodyDirection).HasMaxLength(8).IsUnicode(false).HasDefaultValue("auto");
+            b.Property(x => x.PageBodyExtraClass).HasMaxLength(128);
         });
 
         modelBuilder.Entity<ContentNode>(b =>

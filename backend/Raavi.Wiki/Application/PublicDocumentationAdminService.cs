@@ -256,6 +256,64 @@ public sealed class PublicDocumentationAdminService(
         }
     }
 
+    public async Task<Result<BulkPublishPagesResult>> BulkPublishSpaceAsync(string spaceKey, CancellationToken ct)
+    {
+        var space = await LoadAdministeredAsync(spaceKey, ct, track: true).ConfigureAwait(false);
+        if (!space.IsSuccess)
+        {
+            return Result<BulkPublishPagesResult>.Failure(space.Error!);
+        }
+
+        var nodes = await db.Nodes.AsNoTracking()
+            .Where(n => n.SpaceId == space.Value.Space.Id && n.Status == ContentStatus.Current
+                        && n.ContentType == PageContentProvider.Type && n.CurrentVersionId != null)
+            .Select(n => new { n.Id, n.Title, n.Slug, n.CurrentVersionNumber })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        if (nodes.Count == 0)
+        {
+            return Result<BulkPublishPagesResult>.Success(new BulkPublishPagesResult(0, 0));
+        }
+
+        var existingSettings = await db.PagePublicSettings
+            .Where(p => p.SpaceId == space.Value.Space.Id)
+            .ToDictionaryAsync(p => p.Id, ct).ConfigureAwait(false);
+
+        var now = clock.UtcNow;
+        var userId = current.UserId;
+        var published = 0;
+        var skipped = 0;
+
+        await EnsurePortalEnabledForPublicPageAsync(space.Value.Space, userId, now, ct).ConfigureAwait(false);
+
+        foreach (var node in nodes)
+        {
+            if (await publicAuth.ViewRestrictionsBlockPublicAsync(node.Id, ct).ConfigureAwait(false))
+            {
+                skipped++;
+                continue;
+            }
+
+            if (!existingSettings.TryGetValue(node.Id, out var row))
+            {
+                row = PagePublicSettings.Create(space.Value.Space.TenantId, node.Id, space.Value.Space.Id);
+                db.PagePublicSettings.Add(row);
+                existingSettings[node.Id] = row;
+            }
+
+            if (!row.IsPublic)
+            {
+                row.Publish(userId, now, row.AllowSearchIndexing, row.MetaDescription);
+                db.Publish(WikiEventTypes.PublicPagePublished,
+                    new WikiEvent(space.Value.Space.Id, node.Id, userId, node.Title, node.CurrentVersionNumber), now);
+                published++;
+            }
+        }
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Result<BulkPublishPagesResult>.Success(new BulkPublishPagesResult(published, skipped));
+    }
+
     private async Task EnsurePortalEnabledForPublicPageAsync(Space space, Guid userId, DateTimeOffset now, CancellationToken ct)
     {
         if (!options.Value.Enabled)
