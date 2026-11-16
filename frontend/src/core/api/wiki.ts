@@ -40,6 +40,8 @@ export interface Space extends SpaceSummary {
   showPageRelationships: boolean
   showPageRelatedTasks: boolean
   showPageApprovals: boolean
+  pageBodyDirection: 'auto' | 'rtl' | 'ltr'
+  pageBodyExtraClass: string | null
 }
 export interface Grant {
   subjectType: SubjectType
@@ -482,6 +484,8 @@ export const wikiApi = {
         { ifMatch: etag },
       ),
     ),
+  setSpacePresentation: (key: string, etag: string | null, body: { pageBodyDirection: string; pageBodyExtraClass: string | null }) =>
+    versioned(apiRequest<Space>('PUT', `/spaces/${enc(key)}/presentation`, body, { ifMatch: etag })),
   trashList: (key: string) => api<TrashItem[]>('GET', `/spaces/${enc(key)}/trash`),
   restoreFromTrash: (id: string) => api<Page>('POST', `/content/${enc(id)}/restore-from-trash`),
   purge: (id: string) => api<void>('DELETE', `/content/${enc(id)}/purge`),

@@ -729,8 +729,13 @@
                                   "permissionsHelp":  "Space permissions apply to all content; page restrictions can narrow them further.",
                                   "publishing":  "Publishing",
                                   "pageSidebar":  "Page sections",
+                                  "presentation":  "Page display",
                                   "trash":  "Trash"
                               },
+                 "spacePresentation":  {
+                                          "help":  "Set the default text direction for pages in this space. Choosing Right-to-left makes all lists and page text (including migrated content) RTL in this space.",
+                                          "classHint":  "This class is added to the page body of every page in this space. Use workspace-level CSS rules to style it."
+                                      },
                  "pageSidebar":  {
                                     "help":  "Choose which panels appear below page content in this space. Hiding a panel does not delete data.",
                                     "governance":  "Knowledge governance",

@@ -65,6 +65,12 @@ public sealed partial class Space : Entity, ITenantOwned
 
     public bool ShowPageApprovals { get; private set; } = true;
 
+    /// <summary>Default direction applied to the page-body element. 'auto' | 'ltr' | 'rtl'. Defaults to 'auto'.</summary>
+    public string PageBodyDirection { get; private set; } = "auto";
+
+    /// <summary>Extra CSS class(es) added to the page-body element (space-admins only, max 128 chars).</summary>
+    public string? PageBodyExtraClass { get; private set; }
+
     /// <summary>Import provenance (e.g. <c>confluence:ab12cd34ef56</c>) and the space's identifier in the source; null for native spaces.</summary>
     public string? SourceSystem { get; private set; }
 
@@ -82,6 +88,16 @@ public sealed partial class Space : Entity, ITenantOwned
     {
         EnsureActive();
         RequirePublishApproval = required;
+        Touch(userId, now);
+    }
+
+    public void SetPresentation(string direction, string? extraClass, Guid userId, DateTimeOffset now)
+    {
+        EnsureActive();
+        var d = direction?.Trim() ?? "auto";
+        PageBodyDirection = d is "ltr" or "rtl" ? d : "auto";
+        var c = extraClass?.Trim();
+        PageBodyExtraClass = string.IsNullOrWhiteSpace(c) ? null : c[..Math.Min(c.Length, 128)];
         Touch(userId, now);
     }
 

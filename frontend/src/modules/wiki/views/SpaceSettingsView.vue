@@ -23,6 +23,7 @@ import SpaceTrashPanel from '../components/SpaceTrashPanel.vue'
 import SpacePublicDocsPanel from '../components/SpacePublicDocsPanel.vue'
 import SpaceTaskWorkflowPanel from '../components/SpaceTaskWorkflowPanel.vue'
 import SpacePageSidebarPanel from '../components/SpacePageSidebarPanel.vue'
+import SpacePresentationPanel from '../components/SpacePresentationPanel.vue'
 import RaaviEditor from '@/modules/editor/components/RaaviEditor.vue'
 import { useSpaceContext } from '../spaceContext'
 
@@ -162,6 +163,7 @@ async function deleteTemplate(tpl: Template) {
         <Tab value="permissions">{{ t('wiki.settings.permissions') }}</Tab>
         <Tab v-if="space.rights.canManageTemplates" value="templates">{{ t('wiki.settings.templates') }}</Tab>
         <Tab v-if="space.rights.canAdminister" value="pageSidebar">{{ t('wiki.settings.pageSidebar') }}</Tab>
+        <Tab v-if="space.rights.canAdminister" value="presentation">{{ t('wiki.settings.presentation') }}</Tab>
         <Tab v-if="space.rights.canView" value="publishing">{{ t('wiki.settings.publishing') }}</Tab>
         <Tab v-if="space.rights.canView" value="trash">{{ t('wiki.settings.trash') }}</Tab>
         <Tab v-if="space.rights.canAdminister" value="publicDocs">{{ t('publicDocs.admin.tab') }}</Tab>
@@ -206,6 +208,7 @@ async function deleteTemplate(tpl: Template) {
           </ul>
         </TabPanel>
         <TabPanel v-if="space.rights.canAdminister" value="pageSidebar"><SpacePageSidebarPanel v-if="tab === 'pageSidebar'" /></TabPanel>
+        <TabPanel v-if="space.rights.canAdminister" value="presentation"><SpacePresentationPanel v-if="tab === 'presentation'" /></TabPanel>
         <TabPanel v-if="space.rights.canView" value="publishing"><SpacePublishingPanel v-if="tab === 'publishing'" /></TabPanel>
         <TabPanel v-if="space.rights.canView" value="trash"><SpaceTrashPanel v-if="tab === 'trash'" /></TabPanel>
         <TabPanel v-if="space.rights.canAdminister" value="publicDocs"><SpacePublicDocsPanel v-if="tab === 'publicDocs'" /></TabPanel>

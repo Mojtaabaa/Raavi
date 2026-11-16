@@ -290,6 +290,9 @@ public static class WikiEndpoints
         g.MapPut("/spaces/{key}/page-sidebar", async (string key, SpacePageSidebarRequest body, SpaceService svc, HttpContext http, CancellationToken ct) =>
             await Conditional(http, rev => svc.SetPageSidebarAsync(key, rev, body, ct), s => s.Revision).ConfigureAwait(false));
 
+        g.MapPut("/spaces/{key}/presentation", async (string key, SpacePresentationRequest body, SpaceService svc, HttpContext http, CancellationToken ct) =>
+            await Conditional(http, rev => svc.SetPresentationAsync(key, rev, body, ct), s => s.Revision).ConfigureAwait(false));
+
         g.MapGet("/spaces/{key}/trash", async (string key, PublishingService svc, CancellationToken ct) =>
             (await svc.TrashAsync(key, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 

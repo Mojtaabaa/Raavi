@@ -25,7 +25,10 @@ public sealed record SpaceRightsDto(bool CanView, bool CanCreate, bool CanAdmini
 public sealed record SpaceDto(
     Guid Id, string Key, string Name, string? Description, SpaceType Type, SpaceStatus Status, Guid? HomePageId,
     Guid CreatedBy, string? CreatedByName, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, int Revision, SpaceRightsDto Rights, bool RequirePublishApproval = false,
-    bool ShowPageGovernance = true, bool ShowPageRelationships = true, bool ShowPageRelatedTasks = true, bool ShowPageApprovals = true);
+    bool ShowPageGovernance = true, bool ShowPageRelationships = true, bool ShowPageRelatedTasks = true, bool ShowPageApprovals = true,
+    string PageBodyDirection = "auto", string? PageBodyExtraClass = null);
+
+public sealed record SpacePresentationRequest(string PageBodyDirection, string? PageBodyExtraClass);
 
 public sealed record SpacePageSidebarRequest(
     bool ShowGovernance, bool ShowRelationships, bool ShowRelatedTasks, bool ShowApprovals);

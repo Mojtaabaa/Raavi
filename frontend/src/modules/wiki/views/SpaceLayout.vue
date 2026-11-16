@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, provide, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, provide, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
@@ -11,6 +11,7 @@ import { SPACE_CONTEXT } from '../spaceContext'
 import { useCrumbsStore } from '@/stores/crumbs'
 import { spaceTrail } from '@/core/navigation/trail'
 import { useFeatureStore } from '@/stores/features'
+import { docClassFromPresentation, docDirFromPresentation, tenantDocChromeKey } from '@/core/runtime/tenantPresentation'
 
 /** Space chrome: sidebar with the page tree and space actions; child routes render the overview, pages and settings. */
 const { t } = useI18n()
@@ -40,6 +41,35 @@ async function reloadSpace() {
 }
 
 provide(SPACE_CONTEXT, { space, etag, treeVersion, activePath, reloadSpace, reloadTree: () => treeVersion.value++ })
+
+// Space-level direction + extra class override tenant-level presentation for all pages in this space.
+const tenantChrome = inject(tenantDocChromeKey, null)
+const spaceDocDir = computed(() => {
+  const s = space.value
+  if (!s) return tenantChrome?.docDir.value ?? 'auto'
+  const d = s.pageBodyDirection
+  return (d === 'rtl' || d === 'ltr') ? d : (tenantChrome?.docDir.value ?? 'auto')
+})
+const spaceDocClass = computed(() => {
+  const s = space.value
+  if (!s) return tenantChrome?.docClass.value ?? 'raavi-doc'
+  return docClassFromPresentation({ pageBodyExtraClass: s.pageBodyExtraClass ?? null, pageBodyDirection: s.pageBodyDirection ?? 'auto', pageBodyExtraCss: null, googleAnalyticsMeasurementId: null })
+})
+provide(tenantDocChromeKey, { docClass: spaceDocClass, docDir: spaceDocDir })
+
+// Inject space-scoped CSS rules (extra class + future CSS) into <head>.
+const SPACE_CSS_ID = computed(() => space.value ? `raavi-space-css-${space.value.key}` : null)
+function applySpaceCss(s: Space | null) {
+  const oldId = document.querySelector('[id^="raavi-space-css-"]')?.id
+  if (oldId) document.getElementById(oldId)?.remove()
+  if (!s || !s.pageBodyExtraClass) return
+  // No arbitrary CSS injection at space level — extra CSS is tenant-only for security.
+  // The extra class name is enough for admins to target via tenant-level CSS rules.
+}
+watch(space, applySpaceCss, { immediate: true })
+onBeforeUnmount(() => {
+  if (SPACE_CSS_ID.value) document.getElementById(SPACE_CSS_ID.value)?.remove()
+})
 
 watch(() => route.params.key, reloadSpace, { immediate: true })
 
