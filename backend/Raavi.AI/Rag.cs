@@ -197,6 +197,7 @@ public sealed class RagService(
     IViewableContentFilter viewable,
     IDiscoveryContentFilter discovery,
     IContentIndexSource source,
+    IPageTextReader reader,
     IAiEmbedder embedder,
     IAiChat chat,
     IDataProtectionProvider protection,

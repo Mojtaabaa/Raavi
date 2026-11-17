@@ -5,11 +5,11 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Raavi.Application.Abstractions.Authorization;
+using Raavi.Application.Abstractions.Identity;
 using Raavi.Application.Abstractions.Tenancy;
 using Raavi.Application.Abstractions.Time;
 using Raavi.Application.Common;
 using Raavi.Domain.Common;
-using Raavi.Infrastructure.Persistence;
 using Raavi.Integrations.Persistence;
 using Raavi.Integrations.Webhooks;
 
@@ -59,7 +59,10 @@ public sealed class MessagingConnector : Entity, ITenantOwned
     {
         SetName(name);
         Kind = !Enum.IsDefined(kind) ? throw new DomainException("messaging.kind_invalid", "Unsupported connector type.") : kind;
-        if (newProtectedUrl is { Length: > 0 }) ProtectedWebhookUrl = newProtectedUrl;
+        if (newProtectedUrl is { Length: > 0 })
+        {
+            ProtectedWebhookUrl = newProtectedUrl;
+        }
         Enabled = enabled;
         UpdatedAt = now;
         Revision++;
@@ -85,20 +88,6 @@ public sealed record MessagingConnectorRequest(string? Name, string? Kind, strin
 
 public sealed record SendMessageRequest(string Text, string? Title);
 
-// ── EF configuration helper ────────────────────────────────────────────────────────────────────
-
-internal static class MessagingConnectorEfConfig
-{
-    public static void Configure(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<MessagingConnector> b, string schema)
-    {
-        b.ToTable("MessagingConnectors", schema);
-        RaaviDbContextBase.Keys(b);
-        b.Property(x => x.Name).HasMaxLength(MessagingConnector.MaxNameLength);
-        b.Property(x => x.ProtectedWebhookUrl).HasMaxLength(MessagingConnector.MaxUrlLength * 4).IsUnicode(false); // base64 overhead
-        b.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
-    }
-}
-
 // ── Service ────────────────────────────────────────────────────────────────────────────────────
 
 /// <summary>
@@ -108,7 +97,6 @@ internal static class MessagingConnectorEfConfig
 /// </summary>
 public sealed class MessagingConnectorService(
     IntegrationsDbContext db,
-    ConnectorHostPolicy policy,
     IDataProtectionProvider protection,
     ITenantContext tenant,
     ICurrentUser current,
@@ -141,14 +129,21 @@ public sealed class MessagingConnectorService(
     {
         ArgumentNullException.ThrowIfNull(request);
         var check = Validate(request, out var kind, out var webhookUrl);
-        if (check is not null) return Result<MessagingConnectorDto>.Failure(check);
+        if (check is not null)
+        {
+            return Result<MessagingConnectorDto>.Failure(check);
+        }
 
         if (await db.MessagingConnectors.CountAsync(ct).ConfigureAwait(false) >= MaxConnectorsPerTenant)
+        {
             return Result<MessagingConnectorDto>.Failure(TooMany);
+        }
 
         var name = (request.Name ?? string.Empty).Trim();
         if (await db.MessagingConnectors.AnyAsync(c => c.Name == name, ct).ConfigureAwait(false))
+        {
             return Result<MessagingConnectorDto>.Failure(NameTaken);
+        }
 
         var protectedUrl = Protector.Protect(webhookUrl);
         var c = MessagingConnector.Create(request.Name, kind, protectedUrl, current.UserId, clock.UtcNow);
@@ -161,15 +156,27 @@ public sealed class MessagingConnectorService(
     {
         ArgumentNullException.ThrowIfNull(request);
         var c = await db.MessagingConnectors.FirstOrDefaultAsync(x => x.Id == id, ct).ConfigureAwait(false);
-        if (c is null) return Result<MessagingConnectorDto>.Failure(NotFound);
-        if (c.Revision != expectedRevision) return Result<MessagingConnectorDto>.Failure(new Error("precondition.failed", "The connector was changed by someone else. Reload and try again.", ErrorKind.PreconditionFailed));
+        if (c is null)
+        {
+            return Result<MessagingConnectorDto>.Failure(NotFound);
+        }
+
+        if (c.Revision != expectedRevision)
+        {
+            return Result<MessagingConnectorDto>.Failure(new Error("precondition.failed", "The connector was changed by someone else. Reload and try again.", ErrorKind.PreconditionFailed));
+        }
 
         var check = Validate(request, out var kind, out var webhookUrl);
-        if (check is not null) return Result<MessagingConnectorDto>.Failure(check);
+        if (check is not null)
+        {
+            return Result<MessagingConnectorDto>.Failure(check);
+        }
 
         var name = (request.Name ?? string.Empty).Trim();
         if (await db.MessagingConnectors.AnyAsync(x => x.Name == name && x.Id != id, ct).ConfigureAwait(false))
+        {
             return Result<MessagingConnectorDto>.Failure(NameTaken);
+        }
 
         string? protectedUrl = string.IsNullOrWhiteSpace(request.WebhookUrl) ? null : Protector.Protect(webhookUrl);
         c.Update(request.Name, kind, protectedUrl, request.Enabled ?? c.Enabled, clock.UtcNow);
@@ -180,7 +187,11 @@ public sealed class MessagingConnectorService(
     public async Task<Result> DeleteAsync(Guid id, CancellationToken ct)
     {
         var c = await db.MessagingConnectors.FirstOrDefaultAsync(x => x.Id == id, ct).ConfigureAwait(false);
-        if (c is null) return Result.Failure(NotFound);
+        if (c is null)
+        {
+            return Result.Failure(NotFound);
+        }
+
         db.MessagingConnectors.Remove(c);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Result.Success();
@@ -190,12 +201,25 @@ public sealed class MessagingConnectorService(
     {
         ArgumentNullException.ThrowIfNull(request);
         var c = await db.MessagingConnectors.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct).ConfigureAwait(false);
-        if (c is null) return Result.Failure(NotFound);
-        if (!c.Enabled) return Result.Failure(Disabled);
+        if (c is null)
+        {
+            return Result.Failure(NotFound);
+        }
+
+        if (!c.Enabled)
+        {
+            return Result.Failure(Disabled);
+        }
 
         string webhookUrl;
-        try { webhookUrl = Protector.Unprotect(c.ProtectedWebhookUrl); }
-        catch (CryptographicException) { return Result.Failure(new Error("messaging.key_error", "The connector's webhook URL could not be decrypted.", ErrorKind.Unavailable)); }
+        try
+        {
+            webhookUrl = Protector.Unprotect(c.ProtectedWebhookUrl);
+        }
+        catch (CryptographicException)
+        {
+            return Result.Failure(new Error("messaging.key_error", "The connector's webhook URL could not be decrypted.", ErrorKind.Unavailable));
+        }
 
         if (!Uri.TryCreate(webhookUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
         {
@@ -203,7 +227,10 @@ public sealed class MessagingConnectorService(
         }
 
         var text = (request.Text ?? string.Empty).Trim();
-        if (text.Length is 0 or > 4000) return Result.Failure(new Error("messaging.text_invalid", "Message text must be 1–4000 characters.", ErrorKind.Validation));
+        if (text.Length is 0 or > 4000)
+        {
+            return Result.Failure(new Error("messaging.text_invalid", "Message text must be 1–4000 characters.", ErrorKind.Validation));
+        }
 
         var payload = c.Kind == MessagingConnectorKind.Teams
             ? BuildTeamsPayload(request.Title, text)
@@ -226,12 +253,27 @@ public sealed class MessagingConnectorService(
         {
             using var response = await clients.CreateClient(ConnectorHttp.ClientName).SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
             var status = (int)response.StatusCode;
-            if (status is >= 200 and < 300) return Result.Success();
-            if (status is 401 or 403) return Result.Failure(IssueLookupService.Denied);
+            if (status is >= 200 and < 300)
+            {
+                return Result.Success();
+            }
+
+            if (status is 401 or 403)
+            {
+                return Result.Failure(IssueLookupService.Denied);
+            }
+
             return Result.Failure(BadResponse);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return Result.Failure(Unreachable); }
-        catch (Exception ex) when (ex is HttpRequestException or IOException) { return Result.Failure(Unreachable); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return Result.Failure(Unreachable);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        {
+            _ = ex;
+            return Result.Failure(Unreachable);
+        }
     }
 
     // Teams Incoming Webhook uses an Adaptive Card (plain text fallback for older connectors)
@@ -260,7 +302,7 @@ public sealed class MessagingConnectorService(
     private static string BuildGoogleChatPayload(string text) =>
         JsonSerializer.Serialize(new { text });
 
-    private Error? Validate(MessagingConnectorRequest request, out MessagingConnectorKind kind, out string webhookUrl)
+    private static Error? Validate(MessagingConnectorRequest request, out MessagingConnectorKind kind, out string webhookUrl)
     {
         webhookUrl = string.Empty;
         if (!Enum.TryParse(request.Kind, ignoreCase: true, out kind) || !Enum.IsDefined(kind) || int.TryParse(request.Kind, out _))

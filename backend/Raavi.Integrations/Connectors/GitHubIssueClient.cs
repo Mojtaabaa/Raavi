@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Raavi.Application.Abstractions.Tenancy;
 using Raavi.Application.Common;
 using Raavi.Integrations.Persistence;
+using Raavi.Integrations.Webhooks;
 
 namespace Raavi.Integrations.Connectors;
 
@@ -45,8 +46,15 @@ public sealed class GitHubIssueClient(
         }
 
         var payload = new Dictionary<string, object?> { ["title"] = request.Title.Trim() };
-        if (!string.IsNullOrWhiteSpace(request.Body)) payload["body"] = request.Body;
-        if (request.Labels is { Count: > 0 }) payload["labels"] = request.Labels;
+        if (!string.IsNullOrWhiteSpace(request.Body))
+        {
+            payload["body"] = request.Body;
+        }
+
+        if (request.Labels is { Count: > 0 })
+        {
+            payload["labels"] = request.Labels;
+        }
 
         var path = $"repos/{owner}/{repo}/issues";
         var raw = await SendAsync(connector, HttpMethod.Post, path, JsonSerializer.Serialize(payload), ct).ConfigureAwait(false);
@@ -125,8 +133,14 @@ public sealed class GitHubIssueClient(
         string? token = null;
         if (connector.ProtectedToken is not null)
         {
-            try { token = protection.CreateProtector(IssueConnectorService.ProtectorPurpose(tenant.Tenant.TenantId)).Unprotect(connector.ProtectedToken); }
-            catch (CryptographicException) { return Result<string>.Failure(IssueLookupService.Denied); }
+            try
+            {
+                token = protection.CreateProtector(IssueConnectorService.ProtectorPurpose(tenant.Tenant.TenantId)).Unprotect(connector.ProtectedToken);
+            }
+            catch (CryptographicException)
+            {
+                return Result<string>.Failure(IssueLookupService.Denied);
+            }
         }
 
         if (token is null)
@@ -147,21 +161,46 @@ public sealed class GitHubIssueClient(
         {
             using var response = await clients.CreateClient(ConnectorHttp.ClientName).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
             var status = (int)response.StatusCode;
-            if (status == 404) return Result<string>.Failure(IssueLookupService.IssueNotFound);
-            if (status is 401 or 403) return Result<string>.Failure(IssueLookupService.Denied);
-            if (status == 429) return Result<string>.Failure(IssueLookupService.Limited);
-            if (status is < 200 or >= 300) return Result<string>.Failure(IssueLookupService.Unreachable);
+            if (status == 404)
+            {
+                return Result<string>.Failure(IssueLookupService.IssueNotFound);
+            }
+
+            if (status is 401 or 403)
+            {
+                return Result<string>.Failure(IssueLookupService.Denied);
+            }
+
+            if (status == 429)
+            {
+                return Result<string>.Failure(IssueLookupService.Limited);
+            }
+
+            if (status is < 200 or >= 300)
+            {
+                return Result<string>.Failure(IssueLookupService.Unreachable);
+            }
 
             var body = await ReadLimitedAsync(response, cts.Token).ConfigureAwait(false);
             return body is null ? Result<string>.Failure(IssueLookupService.BadResponse) : Result<string>.Success(Encoding.UTF8.GetString(body));
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return Result<string>.Failure(IssueLookupService.Unreachable); }
-        catch (Exception ex) when (ex is HttpRequestException or IOException) { return Result<string>.Failure(IssueLookupService.Unreachable); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return Result<string>.Failure(IssueLookupService.Unreachable);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        {
+            _ = ex;
+            return Result<string>.Failure(IssueLookupService.Unreachable);
+        }
     }
 
     private static async Task<byte[]?> ReadLimitedAsync(HttpResponseMessage response, CancellationToken ct)
     {
-        if (response.Content.Headers.ContentLength > IssueLookupService.MaxResponseBytes) return null;
+        if (response.Content.Headers.ContentLength > IssueLookupService.MaxResponseBytes)
+        {
+            return null;
+        }
         var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         await using (stream.ConfigureAwait(false))
         {
@@ -170,7 +209,10 @@ public sealed class GitHubIssueClient(
             int read;
             while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
             {
-                if (ms.Length + read > IssueLookupService.MaxResponseBytes) return null;
+                if (ms.Length + read > IssueLookupService.MaxResponseBytes)
+                {
+                    return null;
+                }
                 ms.Write(buffer, 0, read);
             }
             return ms.ToArray();
@@ -179,7 +221,10 @@ public sealed class GitHubIssueClient(
 
     private static bool IsValidSegment(string s)
     {
-        if (string.IsNullOrWhiteSpace(s) || s.Length > 100) return false;
+        if (string.IsNullOrWhiteSpace(s) || s.Length > 100)
+        {
+            return false;
+        }
         return !s.Contains('/') && !s.Contains('\0') && s is not "." and not "..";
     }
 

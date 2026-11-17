@@ -114,17 +114,26 @@ public sealed class WebPushSender : IWebPushSender, IDisposable
     {
         // 1 — Ephemeral server key pair
         using var serverKey = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
-        var serverPublicBytes = serverKey.ExportECPublicKey(); // 65 bytes, uncompressed 04||X||Y
+        // ECDiffieHellman does not inherit ECAlgorithm, so ExportECPublicKey is unavailable; build uncompressed point manually.
+        var sp = serverKey.ExportParameters(false);
+        var serverPublicBytes = new byte[65];
+        serverPublicBytes[0] = 0x04;
+        sp.Q.X!.CopyTo(serverPublicBytes, 1);
+        sp.Q.Y!.CopyTo(serverPublicBytes, 33);
 
         // 2 — Import browser's public key
         using var browserKey = ECDiffieHellman.Create();
-        browserKey.ImportECPublicKey(browserP256dh, out _);
+        browserKey.ImportParameters(new ECParameters
+        {
+            Curve = ECCurve.NamedCurves.nistP256,
+            Q = { X = browserP256dh[1..33].ToArray(), Y = browserP256dh[33..65].ToArray() },
+        });
 
         // 3 — Raw ECDH shared secret (x-coordinate)
         var sharedSecret = serverKey.DeriveRawSecretAgreement(browserKey.PublicKey);
 
         // 4 — Context = "WebPush: info\0" + receiver_public + sender_public (RFC 8291 §3.4)
-        var info = Concat("WebPush: info\0"u8, browserP256dh, serverPublicBytes);
+        var info = Concat("WebPush: info\0"u8.ToArray(), browserP256dh, serverPublicBytes);
 
         // 5 — Key material: HKDF_SHA256(salt=auth, ikm=sharedSecret, info, 32)
         var ikm = HKDF.Expand(HashAlgorithmName.SHA256,
@@ -186,7 +195,7 @@ public sealed class WebPushSender : IWebPushSender, IDisposable
     private static byte[] Base64UrlDecode(string s)
     {
         var padded = s.Replace('-', '+').Replace('_', '/')
-            + s.Length % 4 switch { 2 => "==", 3 => "=", _ => "" };
+            + (s.Length % 4) switch { 2 => "==", 3 => "=", _ => "" };
         return Convert.FromBase64String(padded);
     }
 

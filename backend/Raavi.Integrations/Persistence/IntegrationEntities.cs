@@ -317,7 +317,16 @@ public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext
             b.HasOne<IssueConnector>().WithMany().HasForeignKey(x => new { x.TenantId, x.ConnectorId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Restrict);
         });
 
-        modelBuilder.Entity<MessagingConnector>(b => MessagingConnectorEfConfig.Configure(b, HistorySchema));
+        modelBuilder.Entity<MessagingConnector>(b =>
+        {
+            b.ToTable("MessagingConnectors", HistorySchema);
+            Keys(b);
+            b.Property(x => x.Name).HasMaxLength(MessagingConnector.MaxNameLength);
+            b.Property(x => x.Kind).HasConversion<int>();
+            b.Property(x => x.ProtectedWebhookUrl).HasMaxLength(MessagingConnector.MaxUrlLength * 4).IsUnicode(false);
+            b.Property(x => x.Revision).IsConcurrencyToken();
+            b.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
+        });
 
         modelBuilder.ConfigureOutbox(HistorySchema);
         base.OnModelCreating(modelBuilder);
