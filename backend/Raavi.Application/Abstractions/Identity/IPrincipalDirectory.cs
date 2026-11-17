@@ -54,4 +54,10 @@ public interface IPrincipalDirectory
 
     /// <summary>Active members and groups whose name (or member e-mail) contains <paramref name="query"/>.</summary>
     Task<IReadOnlyList<DirectoryEntry>> SearchAsync(string query, int take, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Avatar versions for the given users. Only users who have uploaded a picture are present in the result.
+    /// The version is used by callers to build an immutable <c>/api/v1/members/{id}/avatar?v={ver}</c> URL.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, int>> GetUserAvatarVersionsAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default);
 }

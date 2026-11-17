@@ -265,4 +265,71 @@ public sealed class StorageFormatConverterTests
         Assert.Equal(RaaviDocument.Empty.Json, v.Json);
         Assert.Empty(r.Warnings);
     }
+
+    [Fact]
+    public void Excerpt_macro_becomes_excerpt_node_with_named_param()
+    {
+        var (a, _) = Convert("<ac:structured-macro ac:name=\"excerpt\"><ac:parameter ac:name=\"name\">my-excerpt</ac:parameter><ac:rich-text-body><p>Excerpt body</p></ac:rich-text-body></ac:structured-macro>");
+        Assert.Equal("excerpt", (string)a.Doc["content"]![0]!["type"]!);
+        Assert.Equal("my-excerpt", (string)a.Doc["content"]![0]!["attrs"]!["named"]!);
+        Assert.Contains("Excerpt body", Walk(a.Doc).Where(n => (string)n["type"]! == "text").Select(n => (string)n["text"]!));
+        Assert.Empty(a.UnsupportedMacros);
+
+        // No name parameter → empty named attr
+        var (b, _) = Convert("<ac:structured-macro ac:name=\"excerpt\"><ac:rich-text-body><p>content</p></ac:rich-text-body></ac:structured-macro>");
+        Assert.Equal("excerpt", (string)b.Doc["content"]![0]!["type"]!);
+        Assert.Equal(string.Empty, (string)b.Doc["content"]![0]!["attrs"]!["named"]!);
+    }
+
+    [Fact]
+    public void Excerpt_include_macro_becomes_excerptInclude_node()
+    {
+        var xml = "<ac:structured-macro ac:name=\"excerpt-include\"><ri:page ri:content-title=\"Source page\" ri:space-key=\"ENG\"/></ac:structured-macro>";
+        var (r, _) = Convert(xml);
+        Assert.Equal("excerptInclude", (string)r.Doc["content"]![0]!["type"]!);
+        Assert.Null((string?)r.Doc["content"]![0]!["attrs"]!["pageId"]);
+        Assert.Equal("Source page", (string)r.Doc["content"]![0]!["attrs"]!["pageTitle"]!);
+        Assert.False(r.Doc["content"]![0]!["attrs"]!["noPanelStyle"]!.GetValue<bool>());
+        Assert.Equal(ReferenceKind.Page, Assert.Single(r.References).Kind);
+        Assert.Empty(r.UnsupportedMacros);
+
+        // nopanel=true
+        var (b, _) = Convert(Macro("excerpt-include", ("0", "My page"), ("nopanel", "true")));
+        Assert.Equal("excerptInclude", (string)b.Doc["content"]![0]!["type"]!);
+        Assert.True(b.Doc["content"]![0]!["attrs"]!["noPanelStyle"]!.GetValue<bool>());
+
+        // No title → still a valid excerptInclude (empty pageTitle)
+        var (c, _) = Convert(Macro("excerpt-include"));
+        Assert.Equal("excerptInclude", (string)c.Doc["content"]![0]!["type"]!);
+        Assert.Equal(string.Empty, (string)c.Doc["content"]![0]!["attrs"]!["pageTitle"]!);
+    }
+
+    [Fact]
+    public void Roadmap_macro_becomes_roadmap_node()
+    {
+        var (a, _) = Convert(Macro("roadmap", ("title", "Q4 Roadmap")));
+        Assert.Equal("roadmap", (string)a.Doc["content"]![0]!["type"]!);
+        Assert.Equal("Q4 Roadmap", (string)a.Doc["content"]![0]!["attrs"]!["title"]!);
+        Assert.Equal("[]", (string)a.Doc["content"]![0]!["attrs"]!["items"]!);
+        Assert.Empty(a.UnsupportedMacros);
+
+        var (b, _) = Convert(Macro("roadmap"));
+        Assert.Equal("roadmap", (string)b.Doc["content"]![0]!["type"]!);
+        Assert.Equal(string.Empty, (string)b.Doc["content"]![0]!["attrs"]!["title"]!);
+    }
+
+    [Fact]
+    public void Recently_updated_macro_becomes_recentlyUpdated_node()
+    {
+        var (a, _) = Convert(Macro("recently-updated", ("max", "5"), ("spaces", "@self")), new ConversionContext(Guid.NewGuid(), "confluence:x", "1", "ENG"));
+        Assert.Equal("recentlyUpdated", (string)a.Doc["content"]![0]!["type"]!);
+        Assert.Equal(5, a.Doc["content"]![0]!["attrs"]!["limit"]!.GetValue<int>());
+        Assert.Equal("ENG", (string)a.Doc["content"]![0]!["attrs"]!["spaceKey"]!);
+        Assert.Empty(a.UnsupportedMacros);
+
+        var (b, _) = Convert(Macro("recently-updated-dashboard", ("max", "20"), ("spaces", "@all")));
+        Assert.Equal("recentlyUpdated", (string)b.Doc["content"]![0]!["type"]!);
+        Assert.Equal(20, b.Doc["content"]![0]!["attrs"]!["limit"]!.GetValue<int>());
+        Assert.Equal(string.Empty, (string)b.Doc["content"]![0]!["attrs"]!["spaceKey"]!);
+    }
 }

@@ -115,7 +115,7 @@ public sealed record ActivityActorDto(Guid ActorId, string? Name, int Count);
 
 public sealed record ActivityStatsDto(int Total, IReadOnlyList<ActivityDayDto> Days, IReadOnlyDictionary<string, int> ByKind, IReadOnlyList<ActivityActorDto> TopActors, IReadOnlyList<int> ByHour);
 
-public sealed record ActivityDto(Guid Id, string Kind, Guid SpaceId, string SpaceKey, Guid? ContentId, string Title, int? Version, Guid ActorId, string? ActorName, DateTimeOffset OccurredAt);
+public sealed record ActivityDto(Guid Id, string Kind, Guid SpaceId, string SpaceKey, Guid? ContentId, string Title, int? Version, Guid ActorId, string? ActorName, int? ActorAvatarVersion, DateTimeOffset OccurredAt);
 
 public sealed record TenantPermissionsDto(IReadOnlyList<GrantDto> Grants);
 

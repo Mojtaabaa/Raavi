@@ -28,6 +28,9 @@ public sealed class SiteXmlBackupSource : IConfluenceSourceProvider, IDisposable
     private readonly Dictionary<string, XBody> _bodies = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<XAttachment>> _attachments = new(StringComparer.Ordinal);
 
+    // spaceId → list of VIEWSPACE subjects (empty list = permissions exist but are open to everyone; null entry = no permission rows seen)
+    private readonly Dictionary<string, List<SourceSubject>> _spaceViewPerms = new(StringComparer.Ordinal);
+
     private readonly string _archivePath;
     private bool _loaded;
     private string? _version;
@@ -171,7 +174,16 @@ public sealed class SiteXmlBackupSource : IConfluenceSourceProvider, IDisposable
         => Task.FromResult(SourceRestrictions.None);
 
     public Task<SourceSpacePermissions> GetSpacePermissionsAsync(string spaceKey, CancellationToken cancellationToken)
-        => Task.FromResult(SourceSpacePermissions.Unavailable);
+    {
+        EnsureLoaded();
+        var space = _spaces.Values.FirstOrDefault(s => string.Equals(s.Key, spaceKey, StringComparison.OrdinalIgnoreCase));
+        if (space is null || !_spaceViewPerms.TryGetValue(space.Id, out var subjects))
+        {
+            return Task.FromResult(SourceSpacePermissions.Unavailable);
+        }
+
+        return Task.FromResult(new SourceSpacePermissions(true, subjects));
+    }
 
     public Task<SourceUser?> GetUserAsync(string keyOrUserName, CancellationToken cancellationToken)
         => Task.FromResult<SourceUser?>(null);
@@ -358,6 +370,43 @@ public sealed class SiteXmlBackupSource : IConfluenceSourceProvider, IDisposable
             }
 
             _bodies[id] = new XBody(id, body, contentId);
+        }
+
+        // ── Space permissions (VIEWSPACE) ────────────────────────────────────────────────────
+        // A space that has no SpacePermission rows at all is treated as unknown (Unavailable).
+        // A space that has VIEWSPACE rows with explicit subjects is treated as restricted to those subjects.
+        // A space that has VIEWSPACE rows with no userSubject/groupSubject (i.e., anonymous read) is treated as open.
+        foreach (var obj in root.Elements("object").Where(o => ClassIs(o, "SpacePermission")))
+        {
+            var permType = Prop(obj, "type");
+            if (!string.Equals(permType, "VIEWSPACE", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var spaceId = PropRef(obj, "space");
+            if (string.IsNullOrEmpty(spaceId))
+            {
+                continue;
+            }
+
+            if (!_spaceViewPerms.TryGetValue(spaceId, out var list))
+            {
+                list = [];
+                _spaceViewPerms[spaceId] = list;
+            }
+
+            var userKey = obj.Elements("property").FirstOrDefault(p => (p.Attribute("name")?.Value ?? string.Empty) == "userSubject")?.Element("id")?.Value?.Trim();
+            var groupName = obj.Elements("property").FirstOrDefault(p => (p.Attribute("name")?.Value ?? string.Empty) == "groupSubject")?.Element("id")?.Value?.Trim();
+            if (!string.IsNullOrEmpty(userKey))
+            {
+                list.Add(new SourceSubject(SourceSubjectKind.User, userKey, null));
+            }
+            else if (!string.IsNullOrEmpty(groupName))
+            {
+                list.Add(new SourceSubject(SourceSubjectKind.Group, groupName, null));
+            }
+            // A VIEWSPACE row with no subject means anonymous read; don't add a subject but mark the space as "open/readable".
         }
 
         // ── Attachments ───────────────────────────────────────────────────────────────────────

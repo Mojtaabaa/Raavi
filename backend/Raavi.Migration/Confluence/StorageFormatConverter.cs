@@ -535,7 +535,16 @@ public static partial class StorageFormatConverter
                 return []; // inline anchors are stripped; block anchors are dropped silently
 
             case "excerpt":
-                return body is null ? [] : Blocks(body.Nodes(), state);
+                {
+                    var named = Param("name")?.Trim() ?? string.Empty;
+                    var content = body is null ? [] : Blocks(body.Nodes(), state);
+                    return [new JsonObject
+                    {
+                        ["type"] = "excerpt",
+                        ["attrs"] = new JsonObject { ["named"] = Cut(named, 200) },
+                        ["content"] = new JsonArray([.. NonEmpty(content)]),
+                    }];
+                }
 
             case "page-tree" or "pagetree":
                 {
@@ -559,24 +568,23 @@ public static partial class StorageFormatConverter
 
             case "excerpt-include":
                 {
-                    // Best-effort: if the page title is known, convert to a page include.
                     var pageTitle = e.Descendants(Ri + "page").FirstOrDefault()?.Attribute(Ri + "content-title")?.Value?.Trim()
-                        ?? Param("0") ?? Param("page");
-                    if (string.IsNullOrEmpty(pageTitle))
+                        ?? Param("0") ?? Param("page") ?? string.Empty;
+                    var spaceKey = e.Descendants(Ri + "page").FirstOrDefault()?.Attribute(Ri + "space-key")?.Value?.Trim() ?? state.Context?.SpaceKey ?? string.Empty;
+                    var noPanelStyle = string.Equals(Param("nopanel"), "true", StringComparison.OrdinalIgnoreCase);
+                    if (!string.IsNullOrEmpty(pageTitle))
                     {
-                        return [UnsupportedMacro(e, name, state)];
+                        state.References.Add(new SourceReference(ReferenceKind.Page, string.IsNullOrEmpty(spaceKey) ? null : spaceKey, pageTitle, null, null));
                     }
 
-                    var spaceKey = e.Descendants(Ri + "page").FirstOrDefault()?.Attribute(Ri + "space-key")?.Value?.Trim() ?? state.Context?.SpaceKey ?? string.Empty;
-                    state.References.Add(new SourceReference(ReferenceKind.Page, string.IsNullOrEmpty(spaceKey) ? null : spaceKey, pageTitle, null, null));
                     return [new JsonObject
                     {
-                        ["type"] = "include",
+                        ["type"] = "excerptInclude",
                         ["attrs"] = new JsonObject
                         {
                             ["pageId"] = null,
-                            ["spaceKey"] = Cut(spaceKey, 50),
-                            ["title"] = Cut(pageTitle, 500),
+                            ["pageTitle"] = Cut(pageTitle, 500),
+                            ["noPanelStyle"] = noPanelStyle,
                         },
                     }];
                 }
@@ -587,10 +595,25 @@ public static partial class StorageFormatConverter
             case "details" or "details-summary" or "purpose-based-layout":
                 return body is null ? [] : Blocks(body.Nodes(), state);
 
-            case "recently-updated" or "recently-updated-dashboard" or "contributors" or "contributors-summary"
+            case "recently-updated" or "recently-updated-dashboard":
+                {
+                    var limit = int.TryParse(Param("max") ?? Param("maxResults"), out var rum) && rum is >= 1 and <= 100 ? rum : 10;
+                    var ruSpaceKey = Param("spaces")?.Trim() ?? state.Context?.SpaceKey ?? string.Empty;
+                    if (ruSpaceKey is "@self") { ruSpaceKey = state.Context?.SpaceKey ?? string.Empty; }
+                    if (ruSpaceKey is "@all") { ruSpaceKey = string.Empty; }
+                    return [new JsonObject { ["type"] = "recentlyUpdated", ["attrs"] = new JsonObject { ["limit"] = limit, ["spaceKey"] = Cut(ruSpaceKey, 50) } }];
+                }
+
+            case "roadmap":
+                {
+                    var rmTitle = Cut(Param("title")?.Trim() ?? string.Empty, 200);
+                    return [new JsonObject { ["type"] = "roadmap", ["attrs"] = new JsonObject { ["title"] = rmTitle, ["items"] = "[]" } }];
+                }
+
+            case "contributors" or "contributors-summary"
                 or "change-history" or "pagetree-search" or "livesearch" or "nav-links" or "page-index"
                 or "search" or "create-from-template" or "tasklist" or "metadata-list" or "metadata"
-                or "roadmap" or "drawio" or "lucidchart" or "gliffy" or "iframe" or "html" or "widget":
+                or "drawio" or "lucidchart" or "gliffy" or "iframe" or "html" or "widget":
                 return [UnsupportedMacro(e, name, state)];
 
             default:

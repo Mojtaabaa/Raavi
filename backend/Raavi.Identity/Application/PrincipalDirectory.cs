@@ -117,6 +117,20 @@ public sealed class PrincipalDirectory(IdentityDbContext db, MembershipService m
         return result;
     }
 
+    public async Task<IReadOnlyDictionary<Guid, int>> GetUserAvatarVersionsAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(userIds);
+        if (userIds.Count == 0)
+        {
+            return new Dictionary<Guid, int>();
+        }
+
+        var ids = userIds.Distinct().ToList();
+        return await db.Avatars.AsNoTracking()
+            .Where(a => ids.Contains(a.UserId))
+            .ToDictionaryAsync(a => a.UserId, a => a.Version, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyDictionary<Guid, string>> GetGroupNamesAsync(IReadOnlyCollection<Guid> groupIds, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(groupIds);
