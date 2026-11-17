@@ -511,6 +511,45 @@ export const wikiApi = {
     api<{ token: string; expiresAt: string }>('POST', `/spaces/${enc(key)}/public-portal/preview-token`, { contentId }),
   bulkPublishSpacePages: (key: string) =>
     api<{ published: number; skipped: number }>('POST', `/spaces/${enc(key)}/public-pages/bulk-publish`),
+  shortcuts: (key: string) => api<Shortcut[]>('GET', `/spaces/${enc(key)}/shortcuts`),
+  saveShortcuts: (key: string, items: { label: string; href: string; icon?: string | null }[]) =>
+    api<Shortcut[]>('PUT', `/spaces/${enc(key)}/shortcuts`, items),
+  blogPosts: (key: string, page = 1, pageSize = 20) =>
+    api<BlogPostSummary[]>('GET', `/spaces/${enc(key)}/blog?page=${page}&pageSize=${pageSize}`),
+  createBlogPost: (key: string, body: { title: string; body?: unknown; featured?: boolean }) =>
+    api<BlogPost>('POST', `/spaces/${enc(key)}/blog`, body),
+  blogPost: (id: string) => api<BlogPost>('GET', `/blog/${enc(id)}`),
+  unfurl: (url: string) => api<{ url: string; title: string | null; description: string | null; image: string | null; provider: string | null }>('GET', `/content/unfurl?url=${enc(url)}`),
+}
+
+export interface Shortcut {
+  id: string
+  label: string
+  href: string
+  icon: string | null
+  order: number
+}
+
+export interface BlogPostSummary {
+  id: string
+  spaceKey: string
+  title: string
+  slug: string
+  status: ContentStatus
+  createdBy: string
+  createdByName: string | null
+  createdAt: string
+  updatedAt: string
+  featured: boolean
+  version: number
+}
+
+export interface BlogPost extends BlogPostSummary {
+  spaceId: string
+  spaceName: string
+  body: unknown | null
+  revision: number
+  rights: ContentRights
 }
 
 export interface PublicPortalAdmin {

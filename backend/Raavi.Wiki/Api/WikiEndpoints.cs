@@ -78,6 +78,27 @@ public static class WikiEndpoints
         g.MapPost("/spaces/{key}/templates", async (string key, TemplateRequest body, TemplateService svc, CancellationToken ct) =>
             (await svc.CreateAsync(key, body, ct).ConfigureAwait(false)).ToHttp(t => Results.Created($"/api/v1/templates/{t.Id}", t)));
 
+        // ── Space Shortcuts ────────────────────────────────────────────────────────────────────
+        g.MapGet("/spaces/{key}/shortcuts", async (string key, SpaceShortcutService svc, CancellationToken ct) =>
+            (await svc.GetAsync(key, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPut("/spaces/{key}/shortcuts", async (string key, IReadOnlyList<UpsertShortcutItem> body, SpaceShortcutService svc, CancellationToken ct) =>
+            (await svc.ReplaceAsync(key, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        // ── Blog Posts ─────────────────────────────────────────────────────────────────────────
+        g.MapGet("/spaces/{key}/blog", async (string key, int? page, int? pageSize, BlogService svc, CancellationToken ct) =>
+            (await svc.ListAsync(key, page ?? 1, pageSize ?? 20, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPost("/spaces/{key}/blog", async (string key, CreateBlogPostRequest body, BlogService svc, CancellationToken ct) =>
+            (await svc.CreateAsync(key, body, ct).ConfigureAwait(false)).ToHttp(p => Results.Created($"/api/v1/blog/{p.Id}", p)));
+
+        g.MapGet("/blog/{id:guid}", async (Guid id, BlogService svc, CancellationToken ct) =>
+            (await svc.GetAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        // ── Smart Link Unfurl ──────────────────────────────────────────────────────────────────
+        g.MapGet("/content/unfurl", async (string url, UnfurlService svc, CancellationToken ct) =>
+            Results.Ok(await svc.UnfurlAsync(url, ct).ConfigureAwait(false)));
+
         // ── Content ────────────────────────────────────────────────────────────────────────────
         g.MapGet("/content/{id:guid}", async (Guid id, PageService svc, HttpContext http, CancellationToken ct) =>
             (await svc.GetAsync(id, ct).ConfigureAwait(false)).ToHttp(p => ETags.OkWithETag(http, p, p.Revision)));

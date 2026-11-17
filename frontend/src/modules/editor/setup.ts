@@ -30,6 +30,9 @@ import UnsupportedView from './views/UnsupportedView.vue'
 import ChildrenView from './views/ChildrenView.vue'
 import ContentByLabelView from './views/ContentByLabelView.vue'
 import IncludeView from './views/IncludeView.vue'
+import ChartView from './views/ChartView.vue'
+import ExcerptView from './views/ExcerptView.vue'
+import SmartLinkView from './views/SmartLinkView.vue'
 import { isConfiguredPathHref } from './pathRewrites'
 
 /** Same allow-list as the server (`EditorSchema.IsSafeHref`), including configured path-prefix rewrites. */
@@ -189,7 +192,13 @@ export function createEditorRegistry(env?: EditorEnvironment): EditorRegistry {
   r.register(custom('raavi.toc', TocView, [{ labelKey: 'editor.slash.toc', icon: 'pi pi-list', keywords: ['toc', 'contents', 'فهرست مطالب'], run: insert('toc', { maxLevel: 3 }) }]))
   r.register(custom('raavi.children', ChildrenView, [{ labelKey: 'editor.slash.children', icon: 'pi pi-sitemap', keywords: ['children', 'child', 'pages', 'زیرصفحه', 'فرزند'], run: insert('children', { depth: 1 }) }]))
   r.register(custom('raavi.contentByLabel', ContentByLabelView, [{ labelKey: 'editor.slash.contentByLabel', icon: 'pi pi-tags', keywords: ['label', 'labels', 'pages by label', 'برچسب'], run: insert('contentByLabel', { labels: '', maxItems: 20, currentSpaceOnly: false }) }]))
-  r.register(custom('raavi.include', IncludeView, [{ labelKey: 'editor.slash.include', icon: 'pi pi-clone', keywords: ['include', 'transclude', 'embed page', 'درج', 'شامل'], run: insert('include', { pageId: null, spaceKey: '', title: '' }) }]))
+  r.register(custom('raavi.include', IncludeView, [
+    { labelKey: 'editor.slash.include', icon: 'pi pi-clone', keywords: ['include', 'transclude', 'embed page', 'درج', 'شامل'], run: insert('include', { pageId: null, spaceKey: '', title: '', useExcerpt: false }) },
+    { labelKey: 'editor.slash.includeExcerpt', icon: 'pi pi-bookmark', keywords: ['excerpt', 'include excerpt', 'خلاصه', 'عصاره'], run: insert('include', { pageId: null, spaceKey: '', title: '', useExcerpt: true }) },
+  ]))
+  r.register(custom('raavi.excerpt', ExcerptView, [{ labelKey: 'editor.slash.excerpt', icon: 'pi pi-bookmark', keywords: ['excerpt', 'section', 'عصاره', 'بخش'], run: insert('excerpt', { named: '' }, true) }]))
+  r.register(custom('raavi.chart', ChartView, [{ labelKey: 'editor.slash.chart', icon: 'pi pi-chart-bar', keywords: ['chart', 'graph', 'bar', 'pie', 'line', 'نمودار', 'چارت'], run: insert('chart', { chartType: 'bar', title: '', labels: '', values: '' }) }]))
+  r.register(custom('raavi.smartLink', SmartLinkView, [{ labelKey: 'editor.slash.smartLink', icon: 'pi pi-link', keywords: ['link', 'url', 'smart link', 'preview', 'card', 'لینک', 'پیش‌نمایش'], run: insert('smartLink', { url: '', title: '', description: '', image: '', provider: '', layout: 'card' }) }]))
   r.register(custom('raavi.mermaid', SourceRenderView, [{ labelKey: 'editor.slash.mermaid', icon: 'pi pi-sitemap', keywords: ['mermaid', 'diagram', 'نمودار'], run: insert('mermaid', { source: '' }) }]))
   r.register(custom('raavi.mathInline', SourceRenderView, [{ labelKey: 'editor.slash.mathInline', icon: 'pi pi-percentage', keywords: ['math', 'latex', 'formula', 'فرمول'], run: insert('mathInline', { latex: '' }) }], 'span'))
   r.register(custom('raavi.mathBlock', SourceRenderView, [{ labelKey: 'editor.slash.mathBlock', icon: 'pi pi-percentage', keywords: ['math', 'latex', 'equation', 'معادله'], run: insert('mathBlock', { latex: '' }) }]))

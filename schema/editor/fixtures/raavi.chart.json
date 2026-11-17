@@ -1,0 +1,14 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "chart",
+      "attrs": {
+        "chartType": "bar",
+        "title": "Sample",
+        "labels": "Q1,Q2,Q3,Q4",
+        "values": "10,20,15,25"
+      }
+    }
+  ]
+}

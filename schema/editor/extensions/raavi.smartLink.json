@@ -1,0 +1,44 @@
+{
+  "id": "raavi.smartLink",
+  "name": "smartLink",
+  "version": 1,
+  "kind": "node",
+  "group": "block",
+  "atom": true,
+  "attributes": {
+    "url": {
+      "type": "string",
+      "maxLength": 2000,
+      "default": "",
+      "format": "href"
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 500,
+      "default": ""
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1000,
+      "default": ""
+    },
+    "image": {
+      "type": "string",
+      "maxLength": 2000,
+      "default": ""
+    },
+    "provider": {
+      "type": "string",
+      "maxLength": 100,
+      "default": ""
+    },
+    "layout": {
+      "type": "string",
+      "default": "card",
+      "enum": ["card", "inline"]
+    }
+  },
+  "search": "attr:title",
+  "insertable": true,
+  "migrations": []
+}

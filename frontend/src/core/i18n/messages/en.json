@@ -637,6 +637,22 @@
                                "adminOnly":  "You administer this space but cannot read its content. Grant yourself View to read it.",
                                "menu":  "Space menu"
                            },
+                 "shortcuts":  {
+                                   "title":  "Shortcuts",
+                                   "edit":  "Edit shortcuts",
+                                   "add":  "Add shortcut",
+                                   "label":  "Label",
+                                   "href":  "URL",
+                                   "icon":  "Icon (optional)"
+                               },
+                 "blog":  {
+                              "nav":  "Blog",
+                              "title":  "Blog",
+                              "newPost":  "New post",
+                              "empty":  "No posts yet.",
+                              "featured":  "Featured",
+                              "noContent":  "This post has no content."
+                          },
                  "tree":  {
                               "title":  "Pages",
                               "label":  "Page tree",
@@ -1270,8 +1286,38 @@
                                   "pageId":  "Page id",
                                   "loading":  "Loading included page…",
                                   "unavailable":  "This page is not available.",
-                                  "blocked":  "Include nesting stopped (cycle or depth limit)."
+                                  "blocked":  "Include nesting stopped (cycle or depth limit).",
+                                  "includeFull":  "Include full page",
+                                  "includeExcerpt":  "Include excerpt"
                               },
+                   "excerpt":  {
+                                   "badge":  "Excerpt",
+                                   "named":  "Excerpt name",
+                                   "placeholder":  "Optional excerpt name"
+                               },
+                   "chart":  {
+                                 "title":  "Chart",
+                                 "chartType":  "Chart type",
+                                 "chartTitle":  "Chart title",
+                                 "labels":  "Labels (comma-separated)",
+                                 "values":  "Values (comma-separated)",
+                                 "bar":  "Bar",
+                                 "line":  "Line",
+                                 "pie":  "Pie"
+                             },
+                   "smartLink":  {
+                                     "title":  "Smart link",
+                                     "url":  "URL",
+                                     "linkTitle":  "Title",
+                                     "description":  "Description",
+                                     "image":  "Image URL",
+                                     "provider":  "Provider",
+                                     "layout":  "Layout",
+                                     "card":  "Card",
+                                     "inline":  "Inline",
+                                     "fetch":  "Fetch info",
+                                     "fetchFail":  "Could not fetch info"
+                                 },
                    "whiteboard":  {
                                       "id":  "Whiteboard id",
                                       "loading":  "Loading whiteboard…",

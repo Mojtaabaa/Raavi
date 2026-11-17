@@ -3708,6 +3708,65 @@ namespace Raavi.Wiki.Persistence.Migrations
                     b.ToTable("WorkflowRuns", "content");
                 });
 
+            modelBuilder.Entity("Raavi.Wiki.Domain.SpaceShortcut", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SpaceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Href")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Icon")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "SpaceId", "Order");
+
+                    b.ToTable("SpaceShortcuts", "spaces");
+                });
+
+            modelBuilder.Entity("Raavi.Wiki.Domain.BlogMeta", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ContentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Featured")
+                        .ValueGeneratedNever()
+                        .HasDefaultValue(false)
+                        .HasColumnType("bit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContentId")
+                        .IsUnique();
+
+                    b.ToTable("BlogMeta", "content");
+                });
+
             modelBuilder.Entity("Raavi.Wiki.Domain.ApprovalAssignment", b =>
                 {
                     b.HasOne("Raavi.Wiki.Domain.ApprovalRequest", null)
@@ -3715,6 +3774,24 @@ namespace Raavi.Wiki.Persistence.Migrations
                         .HasForeignKey("TenantId", "RequestId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Raavi.Wiki.Domain.SpaceShortcut", b =>
+                {
+                    b.HasOne("Raavi.Wiki.Domain.Space", null)
+                        .WithMany()
+                        .HasForeignKey("SpaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Raavi.Wiki.Domain.BlogMeta", b =>
+                {
+                    b.HasOne("Raavi.Wiki.Domain.ContentNode", null)
+                        .WithMany()
+                        .HasForeignKey("ContentId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

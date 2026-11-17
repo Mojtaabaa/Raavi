@@ -27,6 +27,8 @@ public static class WikiModule
         services.AddRaaviOutbox<WikiDbContext>(runOutboxPoller);
 
         services.AddScoped<IContentProvider, PageContentProvider>();
+        services.AddScoped<IContentProvider, BlogPostContentProvider>();
+        services.AddScoped<IContentProvider, LiveDocContentProvider>();
         services.AddScoped<IContentProvider, FolderContentProvider>();
         services.AddScoped<ContentProviderRegistry>();
         services.AddScoped<IContentProviderRegistry>(sp => sp.GetRequiredService<ContentProviderRegistry>());
@@ -41,6 +43,14 @@ public static class WikiModule
         services.AddScoped<PublicDocumentationAdminService>();
         services.AddScoped<PublicSearchService>();
         services.AddScoped<SpaceService>();
+        services.AddScoped<SpaceShortcutService>();
+        services.AddScoped<BlogService>();
+        services.AddScoped<UnfurlService>();
+        services.AddHttpClient("unfurl").ConfigureHttpClient(c =>
+        {
+            c.Timeout = TimeSpan.FromSeconds(6);
+            c.DefaultRequestHeaders.Add("User-Agent", "Raavi/1.0 (+unfurl)");
+        });
         services.AddScoped<PageService>();
         services.AddScoped<ConfluencePageImportService>();
         services.AddScoped<KnowledgeRelationshipService>();

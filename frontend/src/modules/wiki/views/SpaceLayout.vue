@@ -7,6 +7,7 @@ import Tag from 'primevue/tag'
 import { ApiError } from '@/core/api/http'
 import { wikiApi, type Space, type TreeNode } from '@/core/api/wiki'
 import PageTree from '../components/PageTree.vue'
+import SpaceShortcuts from '../components/SpaceShortcuts.vue'
 import { SPACE_CONTEXT } from '../spaceContext'
 import { useCrumbsStore } from '@/stores/crumbs'
 import { spaceTrail } from '@/core/navigation/trail'
@@ -75,7 +76,7 @@ watch(() => route.params.key, reloadSpace, { immediate: true })
 
 // Trail for the views of the space that do not set their own (overview and the section pages).
 const crumbs = useCrumbsStore()
-const SECTIONS: Record<string, string> = { 'space-workflows': 'workflows.nav', 'space-whiteboards': 'whiteboards.nav', 'space-slides': 'slides.nav', 'space-databases': 'databases.nav', 'space-calendar': 'calendar.nav', 'space-tasks': 'tasks.nav', 'space-settings': 'wiki.space.settings' }
+const SECTIONS: Record<string, string> = { 'space-blog': 'wiki.blog.nav', 'space-workflows': 'workflows.nav', 'space-whiteboards': 'whiteboards.nav', 'space-slides': 'slides.nav', 'space-databases': 'databases.nav', 'space-calendar': 'calendar.nav', 'space-tasks': 'tasks.nav', 'space-settings': 'wiki.space.settings' }
 watch(
   () => [space.value?.key, space.value?.name, route.name] as const,
   () => {
@@ -106,6 +107,7 @@ function open(node: TreeNode) {
         <Tag v-if="space.status === 'Archived'" severity="secondary" :value="t('wiki.spaces.archived')" />
       </div>
       <nav class="space-menu" :aria-label="t('wiki.space.menu')">
+        <RouterLink :to="{ name: 'space-blog', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-blog-link"><i class="pi pi-book" aria-hidden="true" /> {{ t('wiki.blog.nav') }}</RouterLink>
         <RouterLink v-if="features.on('Whiteboards')" :to="{ name: 'space-whiteboards', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-whiteboards-link"><i class="pi pi-palette" aria-hidden="true" /> {{ t('whiteboards.nav') }}</RouterLink>
         <RouterLink v-if="features.on('Slides')" :to="{ name: 'space-slides', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-slides-link"><i class="pi pi-desktop" aria-hidden="true" /> {{ t('slides.nav') }}</RouterLink>
         <RouterLink v-if="features.on('Databases')" :to="{ name: 'space-databases', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-databases-link"><i class="pi pi-table" aria-hidden="true" /> {{ t('databases.nav') }}</RouterLink>
@@ -120,6 +122,7 @@ function open(node: TreeNode) {
     <aside class="sidebar" :aria-label="t('wiki.space.sidebar')">
       <h2 class="side-title">{{ t('wiki.tree.title') }}</h2>
       <PageTree v-if="space.rights.canView" :space-key="space.key" :version="treeVersion" :expand-path="activePath" :selected-id="String(route.params.id ?? '')" @select="open" />
+      <SpaceShortcuts :space-key="space.key" :can-administer="space.rights.canAdminister" />
     </aside>
     <Button
       class="toggle"

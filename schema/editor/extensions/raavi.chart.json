@@ -1,0 +1,33 @@
+{
+  "id": "raavi.chart",
+  "name": "chart",
+  "version": 1,
+  "kind": "node",
+  "group": "block",
+  "atom": true,
+  "attributes": {
+    "chartType": {
+      "type": "string",
+      "default": "bar",
+      "enum": ["bar", "line", "pie"]
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 500,
+      "default": ""
+    },
+    "labels": {
+      "type": "string",
+      "maxLength": 10000,
+      "default": ""
+    },
+    "values": {
+      "type": "string",
+      "maxLength": 10000,
+      "default": ""
+    }
+  },
+  "search": "attr:title",
+  "insertable": true,
+  "migrations": []
+}

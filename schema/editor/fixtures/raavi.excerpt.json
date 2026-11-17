@@ -1,0 +1,10 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "excerpt",
+      "attrs": { "named": "" },
+      "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Excerpt content here." }] }]
+    }
+  ]
+}

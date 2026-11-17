@@ -1,0 +1,16 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "smartLink",
+      "attrs": {
+        "url": "https://example.com",
+        "title": "Example Domain",
+        "description": "This domain is for use in illustrative examples.",
+        "image": "",
+        "provider": "example.com",
+        "layout": "card"
+      }
+    }
+  ]
+}

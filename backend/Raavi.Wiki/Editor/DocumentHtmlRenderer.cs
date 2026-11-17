@@ -216,6 +216,54 @@ public sealed class DocumentHtmlRenderer
                 // Dynamic lists and page includes depend on who is looking; the static HTML only marks the place.
                 sb.Append("<div class=\"raavi-dynamic\" data-kind=\"").Append(E(n["type"]?.GetValue<string>() ?? string.Empty)).Append("\"></div>");
                 break;
+            case "excerpt":
+                sb.Append("<div class=\"raavi-excerpt\">");
+                Children(n, sb, ctx);
+                sb.Append("</div>");
+                break;
+            case "chart":
+                // Static HTML renders chart data as a table; client-side mermaid provides the visual.
+                var chartTitle = Attr(n, "title");
+                var chartLabels = (Attr(n, "labels") ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var chartValues = (Attr(n, "values") ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                sb.Append("<figure class=\"raavi-chart\">");
+                if (!string.IsNullOrWhiteSpace(chartTitle))
+                {
+                    sb.Append("<figcaption>").Append(E(chartTitle)).Append("</figcaption>");
+                }
+                sb.Append("<table><thead><tr>");
+                for (var ci = 0; ci < Math.Min(chartLabels.Length, chartValues.Length); ci++)
+                {
+                    sb.Append("<th>").Append(E(chartLabels[ci])).Append("</th>");
+                }
+                sb.Append("</tr></thead><tbody><tr>");
+                for (var ci = 0; ci < Math.Min(chartLabels.Length, chartValues.Length); ci++)
+                {
+                    sb.Append("<td>").Append(E(chartValues[ci])).Append("</td>");
+                }
+                sb.Append("</tr></tbody></table></figure>");
+                break;
+            case "smartLink":
+                var slUrl = Attr(n, "url") ?? string.Empty;
+                var slTitle = Attr(n, "title");
+                var slDesc = Attr(n, "description");
+                var slImage = Attr(n, "image");
+                if (!string.IsNullOrWhiteSpace(slUrl) && Uri.TryCreate(slUrl, UriKind.Absolute, out var slUri)
+                    && (slUri.Scheme == Uri.UriSchemeHttps || slUri.Scheme == Uri.UriSchemeHttp))
+                {
+                    sb.Append("<div class=\"raavi-smartlink\"><a href=\"").Append(E(slUrl)).Append("\" target=\"_blank\" rel=\"noopener noreferrer\">");
+                    if (!string.IsNullOrWhiteSpace(slImage))
+                    {
+                        sb.Append("<img src=\"").Append(E(slImage)).Append("\" alt=\"\" loading=\"lazy\">");
+                    }
+                    sb.Append("<strong>").Append(E(!string.IsNullOrWhiteSpace(slTitle) ? slTitle : slUrl)).Append("</strong>");
+                    if (!string.IsNullOrWhiteSpace(slDesc))
+                    {
+                        sb.Append("<p>").Append(E(slDesc)).Append("</p>");
+                    }
+                    sb.Append("</a></div>");
+                }
+                break;
             case "mermaid":
                 sb.Append("<pre class=\"raavi-mermaid\" dir=\"ltr\">").Append(E(Attr(n, "source"))).Append("</pre>");
                 break;

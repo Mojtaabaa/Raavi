@@ -6,6 +6,15 @@ import { RouterLink } from 'vue-router'
 import { contentRoute, wikiApi, type Page, type RaaviDoc } from '@/core/api/wiki'
 import DocumentBody from '@/modules/wiki/components/DocumentBody.vue'
 
+/** Extract only excerpt nodes from a document, returning the first one's content. */
+function extractExcerpt(doc: RaaviDoc | null): RaaviDoc | null {
+  if (!doc) return null
+  const nodes = doc.doc?.content as { type: string; content?: unknown[] }[] | undefined
+  const excerptNode = nodes?.find((n) => n.type === 'excerpt')
+  if (!excerptNode) return null
+  return { schema: doc.schema, schemaVersion: doc.schemaVersion, doc: { type: 'doc', content: (excerptNode.content ?? []) as import('@/core/api/wiki').DocBlock[] } }
+}
+
 /**
  * Full-page include (Confluence `include` macro). Loads the published body of the target page for the current viewer
  * (View required → 404 becomes "unavailable"). Nesting is capped at 3 and cycles are stopped by page-id chain.
@@ -56,7 +65,11 @@ async function load() {
 onMounted(load)
 watch(() => [pageId.value, blocked.value], load)
 
-const body = computed<RaaviDoc | null>(() => page.value?.body ?? null)
+const useExcerpt = computed(() => Boolean(props.node.attrs.useExcerpt))
+const fullBody = computed<RaaviDoc | null>(() => page.value?.body ?? null)
+const body = computed<RaaviDoc | null>(() =>
+  useExcerpt.value ? extractExcerpt(fullBody.value) : fullBody.value
+)
 const link = computed(() => {
   if (!page.value) return null
   return contentRoute({ id: page.value.id, slug: page.value.slug, spaceKey: page.value.spaceKey })
@@ -65,7 +78,7 @@ const link = computed(() => {
 function apply() {
   const id = draftId.value.trim()
   if (!/^[0-9a-fA-F-]{36}$/.test(id)) return
-  props.updateAttributes({ pageId: id, spaceKey: '', title: '' })
+  props.updateAttributes({ pageId: id, spaceKey: '', title: '', useExcerpt: props.node.attrs.useExcerpt ?? false })
   editing.value = false
 }
 </script>

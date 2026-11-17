@@ -148,6 +148,10 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
 
     public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
 
+    public DbSet<SpaceShortcut> SpaceShortcuts => Set<SpaceShortcut>();
+
+    public DbSet<BlogMeta> BlogMeta => Set<BlogMeta>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
@@ -958,6 +962,23 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.ToTable("NotificationPreferences", "content");
             Keys(b);
             b.HasIndex(x => new { x.TenantId, x.UserId }).IsUnique();
+        });
+
+        modelBuilder.Entity<SpaceShortcut>(b =>
+        {
+            b.ToTable("SpaceShortcuts", "spaces");
+            Keys(b);
+            b.Property(x => x.Label).HasMaxLength(SpaceShortcut.MaxLabelLength);
+            b.Property(x => x.Href).HasMaxLength(SpaceShortcut.MaxHrefLength);
+            b.Property(x => x.Icon).HasMaxLength(SpaceShortcut.MaxIconLength);
+            b.HasIndex(x => new { x.TenantId, x.SpaceId, x.Order });
+        });
+
+        modelBuilder.Entity<BlogMeta>(b =>
+        {
+            b.ToTable("BlogMeta", "content");
+            Keys(b);
+            b.HasIndex(x => x.ContentId).IsUnique();
         });
 
         modelBuilder.ConfigureOutbox("content");
