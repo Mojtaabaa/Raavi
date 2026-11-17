@@ -25,7 +25,11 @@ public sealed class Attachment : Entity, ITenantOwned
 
     public string Sha256 { get; private set; } = string.Empty;
 
-    public byte[] Data { get; private set; } = [];
+    /// <summary>Bytes stored in SQL (Phase 4). Null when <see cref="StorageKey"/> is set (Phase 7 / S3).</summary>
+    public byte[]? Data { get; private set; }
+
+    /// <summary>Object-storage key (S3 path). Null for SQL-backed attachments.</summary>
+    public string? StorageKey { get; private set; }
 
     public Guid CreatedBy { get; private set; }
 
@@ -48,6 +52,20 @@ public sealed class Attachment : Entity, ITenantOwned
             CreatedAt = now,
         };
     }
+
+    /// <summary>Creates an attachment whose bytes live in object storage (S3 / Phase 7). Data stays null.</summary>
+    public static Attachment CreateExternal(Guid contentId, string fileName, string mediaType, long size, string sha256, string storageKey, Guid userId, DateTimeOffset now) =>
+        new()
+        {
+            ContentId = contentId,
+            FileName = CleanFileName(fileName),
+            MediaType = mediaType,
+            Size = size,
+            Sha256 = sha256,
+            StorageKey = storageKey,
+            CreatedBy = userId,
+            CreatedAt = now,
+        };
 
     /// <summary>Strips paths and control characters; keeps Unicode (Persian) names.</summary>
     /// <summary>An imported file: keeps its original time and the deterministic id the converted page bodies already reference.</summary>
@@ -73,10 +91,14 @@ public sealed class Attachment : Entity, ITenantOwned
     {
         ArgumentNullException.ThrowIfNull(data);
         Data = data;
+        StorageKey = null;
         Size = data.LongLength;
         Sha256 = sha256;
         MediaType = Sniff(data);
     }
+
+    /// <summary>True when bytes live in object storage (not SQL).</summary>
+    public bool IsExternal => StorageKey is not null;
 
     public static string CleanFileName(string? name)
     {

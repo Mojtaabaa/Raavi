@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Content;
 using Raavi.Application.Abstractions.Identity;
+using Raavi.Application.Abstractions.Search;
 using Raavi.Application.Abstractions.Time;
 using Raavi.Application.Common;
 using Raavi.Domain.Common;
@@ -26,7 +27,8 @@ public sealed class PageService(
     ContentProviderRegistry providers,
     IPrincipalDirectory directory,
     ICurrentUser current,
-    IClock clock)
+    IClock clock,
+    IFullTextIndex? index = null)
 {
     public SpaceService Spaces => spaces;
 
@@ -476,6 +478,13 @@ public sealed class PageService(
                 // Target FK is Restrict (no multiple cascade paths): drop edges that pointed at purged/trashed nodes.
                 await db.KnowledgeRelationships.Where(r => r.TargetContentId != null && affected.Contains(r.TargetContentId.Value))
                     .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+                if (index is not null)
+                {
+                    foreach (var cid in affected)
+                    {
+                        _ = index.RemoveAsync(cid, ct);
+                    }
+                }
             }
 
             await tx.CommitAsync(ct).ConfigureAwait(false);

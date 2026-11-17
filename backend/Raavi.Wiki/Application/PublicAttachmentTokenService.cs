@@ -22,7 +22,8 @@ public sealed class PublicAttachmentTokenService(
     IClock clock,
     IOptions<PublicDocumentationOptions> options,
     IPublicReadAuthorizer authorizer,
-    WikiDbContext db)
+    WikiDbContext db,
+    AttachmentService attachmentService)
 {
     public string Mint(PublicAttachmentTokenPayload payload)
     {
@@ -115,7 +116,8 @@ public sealed class PublicAttachmentTokenService(
             return Result<AttachmentDownload>.Failure(AttachmentService.NotFound);
         }
 
-        return Result<AttachmentDownload>.Success(new AttachmentDownload(row.FileName, row.MediaType, row.IsImage, row.Data, row.Sha256));
+        var bytes = await attachmentService.ResolveBytesAsync(row, ct).ConfigureAwait(false);
+        return Result<AttachmentDownload>.Success(new AttachmentDownload(row.FileName, row.MediaType, row.IsImage, bytes, row.Sha256));
     }
 
     public IReadOnlyDictionary<Guid, string> MintForDocument(Guid contentId, Guid pageVersionId, RaaviDocument document, DateTimeOffset now)

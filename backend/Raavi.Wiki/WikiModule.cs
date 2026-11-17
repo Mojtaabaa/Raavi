@@ -3,8 +3,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Calendar;
 using Raavi.Application.Abstractions.Content;
+using Raavi.Application.Abstractions.Search;
+using Raavi.Application.Abstractions.Storage;
 using Raavi.Infrastructure.Messaging;
 using Raavi.Infrastructure.Persistence;
+using Raavi.Infrastructure.Storage;
 using Raavi.Wiki.Application;
 using Raavi.Wiki.ContentTypes;
 using Raavi.Wiki.Persistence;
@@ -74,7 +77,18 @@ public static class WikiModule
         services.AddScoped<KnowledgeMaintenanceService>();
         services.AddScoped<Raavi.Application.Abstractions.Content.IKnowledgeMaintenanceScanner>(sp => sp.GetRequiredService<KnowledgeMaintenanceService>());
         services.AddScoped<TemplateService>();
+        // Object storage: S3 when Raavi:Attachments:S3:BucketName is set, local disk otherwise.
+        if (!string.IsNullOrWhiteSpace(configuration["Raavi:Attachments:S3:BucketName"]))
+        {
+            services.AddSingleton<IObjectStorage, S3ObjectStorage>();
+        }
+        else
+        {
+            services.AddSingleton<IObjectStorage, LocalObjectStorage>();
+        }
+
         services.AddScoped<AttachmentService>();
+        services.AddScoped<WikiSearchService>();
         services.AddScoped<EditorService>();
         services.AddScoped<PublishingService>();
         services.AddScoped<ScheduledPublishJob>();

@@ -151,6 +151,13 @@ public static class WikiEndpoints
         g.MapDelete("/content/{id:guid}/labels/{name}", async (Guid id, string name, PageService svc, CancellationToken ct) =>
             (await svc.RemoveLabelAsync(id, name, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
+        // ── Full-text search (7c) ──────────────────────────────────────────────────────────────────
+        g.MapGet("/search", async (string? q, string? spaces, int? page, int? pageSize, WikiSearchService svc, CancellationToken ct) =>
+        {
+            var spaceList = spaces?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
+            return Results.Ok(await svc.SearchAsync(q ?? string.Empty, spaceList, page ?? 1, pageSize ?? 20, ct).ConfigureAwait(false));
+        });
+
         g.MapGet("/quick-find", async (string? q, int? limit, DiscoveryService svc, CancellationToken ct) =>
             Results.Ok(await svc.QuickFindAsync(q ?? string.Empty, limit ?? 10, ct).ConfigureAwait(false)));
 
@@ -263,6 +270,31 @@ public static class WikiEndpoints
             return file.Inline
                 ? Results.File(file.Data, file.MediaType, entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue('"' + file.Sha256 + '"'))
                 : Results.File(file.Data, file.MediaType == "application/pdf" ? file.MediaType : "application/octet-stream", fileDownloadName: file.FileName);
+        });
+
+        // Preview: always serves inline (images/PDFs are viewable in browser).
+        g.MapGet("/attachments/{id:guid}/preview", async (Guid id, AttachmentService svc, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await svc.DownloadAsync(id, ct).ConfigureAwait(false);
+            if (!result.IsSuccess)
+            {
+                return result.Error!.ToProblem();
+            }
+
+            var file = result.Value;
+            http.Response.Headers.CacheControl = "private, max-age=600";
+            http.Response.Headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'; sandbox";
+            var serveType = file.MediaType is "application/pdf" || file.MediaType.StartsWith("image/", StringComparison.Ordinal)
+                ? file.MediaType
+                : "application/octet-stream";
+            return Results.File(file.Data, serveType, entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue('"' + file.Sha256 + '"'));
+        });
+
+        // Quota: how many bytes the tenant has used and the configured limit.
+        g.MapGet("/attachments/quota", async (AttachmentService svc, CancellationToken ct) =>
+        {
+            var (used, limit) = await svc.GetQuotaAsync(ct).ConfigureAwait(false);
+            return Results.Ok(new { usedBytes = used, limitBytes = limit });
         });
 
         // ── Drafts, publishing, history, trash (Phase 5) ─────────────────────────────────────────

@@ -59,6 +59,7 @@ export const routes: RouteRecordRaw[] = [
   },
   { path: '/labels/:name', name: 'label', component: () => import('@/modules/wiki/views/LabelView.vue'), meta: { host: 'tenant', requires: 'user', feature: 'Wiki' } },
   { path: '/search', name: 'search', component: () => import('@/modules/ai/SmartSearchView.vue'), meta: { host: 'tenant', requires: 'user' } },
+  { path: '/wiki/search', name: 'wiki-search', component: () => import('@/modules/wiki/views/SearchView.vue'), meta: { host: 'tenant', requires: 'user', feature: 'Wiki' } },
   { path: '/admin/activity', name: 'admin-activity', component: () => import('@/modules/administration/views/ActivityLogView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
   { path: '/admin/labels', name: 'admin-labels', component: () => import('@/modules/administration/views/LabelsAdminView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
   { path: '/admin/knowledge-maintenance', name: 'admin-knowledge-maintenance', component: () => import('@/modules/administration/views/KnowledgeMaintenanceView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin', feature: 'Wiki' } },

@@ -364,7 +364,10 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.Property(x => x.FileName).HasMaxLength(Attachment.MaxFileNameLength);
             b.Property(x => x.MediaType).HasMaxLength(128).IsUnicode(false);
             b.Property(x => x.Sha256).HasMaxLength(64).IsUnicode(false).UseCollation(Bin2);
+            b.Property(x => x.StorageKey).HasMaxLength(1000).IsRequired(false);
+            b.Property(x => x.Data).IsRequired(false);
             b.Ignore(x => x.IsImage);
+            b.Ignore(x => x.IsExternal);
             b.HasIndex(x => new { x.TenantId, x.ContentId });
             b.HasOne<ContentNode>().WithMany().HasForeignKey(x => new { x.TenantId, x.ContentId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Restrict);
         });

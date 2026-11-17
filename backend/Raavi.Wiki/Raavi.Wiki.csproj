@@ -4,6 +4,7 @@
     <ProjectReference Include="..\Raavi.Infrastructure\Raavi.Infrastructure.csproj" />
     <ProjectReference Include="..\Raavi.Application\Raavi.Application.csproj" />
     <ProjectReference Include="..\Raavi.Domain\Raavi.Domain.csproj" />
+    <ProjectReference Include="..\Raavi.Search\Raavi.Search.csproj" />
   </ItemGroup>
 
   <ItemGroup>

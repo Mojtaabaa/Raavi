@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Raavi.Application.Abstractions.Identity;
+using Raavi.Application.Abstractions.Storage;
 using Raavi.Application.Abstractions.Time;
 using Raavi.Application.Common;
 using Raavi.Wiki.Domain;
@@ -19,14 +20,25 @@ public sealed record EditorSchemaDto(string Schema, int SchemaVersion, int MaxBy
 
 public sealed record EditorExtensionDto(string Id, string Name, int Version, string Kind, bool Insertable);
 
-/// <summary>Attachments-lite: upload to content the caller can edit, download from content the caller can view.</summary>
-public sealed class AttachmentService(WikiDbContext db, PageService pages, ICurrentUser current, IClock clock, IConfiguration configuration)
+/// <summary>
+/// Phase-7 attachment service: upload to object storage (S3 or local fallback) or SQL for on-premises,
+/// enforce per-file and per-tenant quota, serve downloads and inline previews.
+/// </summary>
+public sealed class AttachmentService(
+    WikiDbContext db,
+    PageService pages,
+    IObjectStorage storage,
+    ICurrentUser current,
+    IClock clock,
+    IConfiguration configuration)
 {
     public static readonly Error TooLarge = new("attachment.too_large", "The file is too large.", ErrorKind.Validation);
     public static readonly Error Empty = new("attachment.empty", "The file is empty.", ErrorKind.Validation);
     public static readonly Error NotFound = new("attachment.not_found", "Attachment not found.", ErrorKind.NotFound);
+    public static readonly Error QuotaExceeded = new("attachment.quota_exceeded", "Tenant attachment quota exceeded.", ErrorKind.Validation);
 
-    public long MaxBytes => configuration.GetValue<long?>("Raavi:Attachments:MaxBytes") ?? 10 * 1024 * 1024;
+    public long MaxBytesPerFile => configuration.GetValue<long?>("Raavi:Attachments:MaxBytes") ?? 50 * 1024 * 1024;
+    public long MaxBytesPerTenant => configuration.GetValue<long?>("Raavi:Attachments:MaxBytesPerTenant") ?? 10L * 1024 * 1024 * 1024; // 10 GB
 
     public async Task<Result<AttachmentDto>> UploadAsync(Guid contentId, string fileName, Stream content, long? declaredLength, CancellationToken ct)
     {
@@ -42,7 +54,7 @@ public sealed class AttachmentService(WikiDbContext db, PageService pages, ICurr
             return Result<AttachmentDto>.Failure(WikiErrors.Forbidden);
         }
 
-        if (declaredLength > MaxBytes)
+        if (declaredLength > MaxBytesPerFile)
         {
             return Result<AttachmentDto>.Failure(TooLarge);
         }
@@ -53,7 +65,7 @@ public sealed class AttachmentService(WikiDbContext db, PageService pages, ICurr
         int read;
         while ((read = await content.ReadAsync(chunk, ct).ConfigureAwait(false)) > 0)
         {
-            if (buffer.Length + read > MaxBytes)
+            if (buffer.Length + read > MaxBytesPerFile)
             {
                 return Result<AttachmentDto>.Failure(TooLarge);
             }
@@ -67,7 +79,32 @@ public sealed class AttachmentService(WikiDbContext db, PageService pages, ICurr
         }
 
         var data = buffer.ToArray();
-        var attachment = Attachment.Create(contentId, fileName, data, Convert.ToHexStringLower(SHA256.HashData(data)), current.UserId, clock.UtcNow);
+        var sha256 = Convert.ToHexStringLower(SHA256.HashData(data));
+        var mediaType = Attachment.Sniff(data);
+        var size = data.LongLength;
+
+        // Quota check: sum of all existing attachment sizes for this tenant.
+        var tenantUsed = await db.Attachments.AsNoTracking().SumAsync(a => (long?)a.Size ?? 0L, ct).ConfigureAwait(false);
+        if (tenantUsed + size > MaxBytesPerTenant)
+        {
+            return Result<AttachmentDto>.Failure(QuotaExceeded);
+        }
+
+        Attachment attachment;
+        if (storage.IsExternal)
+        {
+            // S3 path: upload bytes, store only the key in SQL.
+            var key = $"attachments/{contentId:N}/{Guid.NewGuid():N}/{Attachment.CleanFileName(fileName)}";
+            buffer.Position = 0;
+            await storage.PutAsync(key, buffer, mediaType, ct).ConfigureAwait(false);
+            attachment = Attachment.CreateExternal(contentId, fileName, mediaType, size, sha256, key, current.UserId, clock.UtcNow);
+        }
+        else
+        {
+            // SQL path (on-premises / dev): store bytes inline.
+            attachment = Attachment.Create(contentId, fileName, data, sha256, current.UserId, clock.UtcNow);
+        }
+
         db.Attachments.Add(attachment);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Result<AttachmentDto>.Success(ToDto(attachment));
@@ -81,7 +118,6 @@ public sealed class AttachmentService(WikiDbContext db, PageService pages, ICurr
             return Result<AttachmentDownload>.Failure(NotFound);
         }
 
-        // Same visibility as the owning content (space grants + inherited restrictions); otherwise "not found".
         var loaded = await pages.LoadAsync(meta.ContentId, track: false, ct).ConfigureAwait(false);
         if (!loaded.IsSuccess)
         {
@@ -89,7 +125,8 @@ public sealed class AttachmentService(WikiDbContext db, PageService pages, ICurr
         }
 
         var a = await db.Attachments.AsNoTracking().FirstAsync(x => x.Id == id, ct).ConfigureAwait(false);
-        return Result<AttachmentDownload>.Success(new AttachmentDownload(a.FileName, a.MediaType, a.IsImage, a.Data, a.Sha256));
+        var bytes = await ResolveBytesAsync(a, ct).ConfigureAwait(false);
+        return Result<AttachmentDownload>.Success(new AttachmentDownload(a.FileName, a.MediaType, a.IsImage, bytes, a.Sha256));
     }
 
     public async Task<Result<IReadOnlyList<AttachmentDto>>> ListAsync(Guid contentId, CancellationToken ct)
@@ -104,6 +141,26 @@ public sealed class AttachmentService(WikiDbContext db, PageService pages, ICurr
             .Select(a => new AttachmentDto(a.Id, a.ContentId, a.FileName, a.MediaType, a.Size, a.MediaType.StartsWith("image/"), a.CreatedAt))
             .ToListAsync(ct).ConfigureAwait(false);
         return Result<IReadOnlyList<AttachmentDto>>.Success(rows);
+    }
+
+    /// <summary>Returns current tenant storage usage in bytes plus the configured limit.</summary>
+    public async Task<(long Used, long Limit)> GetQuotaAsync(CancellationToken ct)
+    {
+        var used = await db.Attachments.AsNoTracking().SumAsync(a => (long?)a.Size ?? 0L, ct).ConfigureAwait(false);
+        return (used, MaxBytesPerTenant);
+    }
+
+    internal async Task<byte[]> ResolveBytesAsync(Attachment a, CancellationToken ct)
+    {
+        if (a.StorageKey is { Length: > 0 } key)
+        {
+            await using var stream = await storage.GetAsync(key, ct).ConfigureAwait(false);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms, ct).ConfigureAwait(false);
+            return ms.ToArray();
+        }
+
+        return a.Data ?? [];
     }
 
     private static AttachmentDto ToDto(Attachment a) => new(a.Id, a.ContentId, a.FileName, a.MediaType, a.Size, a.IsImage, a.CreatedAt);

@@ -520,6 +520,12 @@ export const wikiApi = {
     api<BlogPost>('POST', `/spaces/${enc(key)}/blog`, body),
   blogPost: (id: string) => api<BlogPost>('GET', `/blog/${enc(id)}`),
   unfurl: (url: string) => api<{ url: string; title: string | null; description: string | null; image: string | null; provider: string | null }>('GET', `/content/unfurl?url=${enc(url)}`),
+  search: (q: string, spaces?: string[], page = 1, pageSize = 20) => {
+    const p = new URLSearchParams({ q, page: String(page), pageSize: String(pageSize) })
+    spaces?.forEach(s => p.append('spaces', s))
+    return api<WikiSearchPage>('GET', `/search?${p}`)
+  },
+  attachmentQuota: () => api<AttachmentQuota>('GET', '/attachments/quota'),
 }
 
 export interface Shortcut {
@@ -609,4 +615,22 @@ export function contentRoute(item: { id: string; slug?: string; spaceKey: string
 /** Same-site href stored in the document for a page (opaque path; no structured pageId attrs). */
 export function contentHref(item: { id: string; spaceKey: string }) {
   return `/spaces/${item.spaceKey}/pages/${item.id}`
+}
+
+export interface WikiSearchHit {
+  contentId: string
+  spaceId: string
+  spaceKey: string
+  title: string
+  score: number
+}
+
+export interface WikiSearchPage {
+  hits: WikiSearchHit[]
+  total: number
+}
+
+export interface AttachmentQuota {
+  usedBytes: number
+  limitBytes: number
 }

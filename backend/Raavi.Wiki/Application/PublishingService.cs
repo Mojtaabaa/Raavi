@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Raavi.Application.Abstractions.Content;
 using Raavi.Application.Abstractions.Identity;
 using Raavi.Application.Abstractions.Jobs;
+using Raavi.Application.Abstractions.Search;
 using Raavi.Application.Abstractions.Time;
 using Raavi.Application.Common;
 using Raavi.Infrastructure.Http;
@@ -27,7 +28,8 @@ public sealed class PublishingService(
     IPrincipalDirectory directory,
     ITenantJobScheduler jobs,
     Raavi.Wiki.Collaboration.CollaborationClient collaboration,
-    IClock clock)
+    IClock clock,
+    IFullTextIndex? index = null)
 {
     // ── Drafts ─────────────────────────────────────────────────────────────────────────────────
 
@@ -351,11 +353,15 @@ public sealed class PublishingService(
         return version;
     }
 
-    private Task PublishSnapshotAsync(ContentNode node, string title, RaaviDocument body, string? summary, IEnumerable<Guid> contributors, DateTimeOffset now, CancellationToken ct)
+    private async Task PublishSnapshotAsync(ContentNode node, string title, RaaviDocument body, string? summary, IEnumerable<Guid> contributors, DateTimeOffset now, CancellationToken ct)
     {
-        _ = ct;
         AddVersion(node, n => PageVersion.Create(node.Id, n, ContentNode.NormalizeTitle(title), body, summary, actor.UserId, now), contributors, now);
-        return Task.CompletedTask;
+        if (index is not null)
+        {
+            var spaceKey = await db.Spaces.AsNoTracking().Where(s => s.Id == node.SpaceId).Select(s => s.Key).FirstOrDefaultAsync(ct).ConfigureAwait(false) ?? string.Empty;
+            var bodyText = EditorSchema.Current.PlainText(body.Doc);
+            _ = index.IndexAsync(node.Id, node.SpaceId, spaceKey, ContentNode.NormalizeTitle(title), bodyText, ct);
+        }
     }
 
     private async Task WithdrawPendingAsync(Guid contentId, CancellationToken ct)
@@ -631,6 +637,21 @@ public sealed class PublishingService(
         }
 
         db.ChangeTracker.Clear();
+        if (index is not null)
+        {
+            var restored = await db.Nodes.AsNoTracking().FirstOrDefaultAsync(n => n.Id == id, ct).ConfigureAwait(false);
+            if (restored?.CurrentVersionId is { } vid)
+            {
+                var spaceKey = await db.Spaces.AsNoTracking().Where(s => s.Id == restored.SpaceId).Select(s => s.Key).FirstOrDefaultAsync(ct).ConfigureAwait(false) ?? string.Empty;
+                var json = await db.PageVersions.AsNoTracking().Where(v => v.Id == vid).Select(v => v.ContentJson).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+                if (json is not null)
+                {
+                    var body = RaaviDocument.Parse(json);
+                    _ = index.IndexAsync(restored.Id, restored.SpaceId, spaceKey, restored.Title, EditorSchema.Current.PlainText(body.Doc), ct);
+                }
+            }
+        }
+
         return await pages.GetAsync(id, ct).ConfigureAwait(false);
     }
 
@@ -678,6 +699,13 @@ public sealed class PublishingService(
         await using (tx.ConfigureAwait(false))
         {
             var ids = await db.Closure.Where(c => c.AncestorId == id).Select(c => c.DescendantId).ToListAsync(ct).ConfigureAwait(false);
+            if (index is not null)
+            {
+                foreach (var cid in ids)
+                {
+                    _ = index.RemoveAsync(cid, ct);
+                }
+            }
             var versionIds = db.PageVersions.Where(v => ids.Contains(v.ContentId)).Select(v => v.Id);
             await db.VersionContributors.Where(c => versionIds.Contains(c.VersionId)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
             await db.ContentLabels.Where(l => ids.Contains(l.ContentId)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
