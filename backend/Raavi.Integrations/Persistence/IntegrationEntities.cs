@@ -209,6 +209,8 @@ public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext
 
     public DbSet<OutboxMessage> Outbox => Set<OutboxMessage>();
 
+    public DbSet<MessagingConnector> MessagingConnectors => Set<MessagingConnector>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
@@ -314,6 +316,8 @@ public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext
             b.HasIndex(x => new { x.TenantId, x.SyncState, x.UpdatedAt });
             b.HasOne<IssueConnector>().WithMany().HasForeignKey(x => new { x.TenantId, x.ConnectorId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Restrict);
         });
+
+        modelBuilder.Entity<MessagingConnector>(b => MessagingConnectorEfConfig.Configure(b, HistorySchema));
 
         modelBuilder.ConfigureOutbox(HistorySchema);
         base.OnModelCreating(modelBuilder);

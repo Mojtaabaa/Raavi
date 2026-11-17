@@ -252,6 +252,15 @@ Delete request (code typed, access stops, 14-day grace by `Raavi:Tenants:Deletio
 
 Folding (ADR-049 addendum), 213 frontend tests, backend suite re-run; UI: Menu button for narrow screens, "page does not exist" page (was a silent redirect), shortcut list on ?, / opens smart search, quick-find offers a text search, back-to-top button. **Not verified:** folding on real Persian wikis (only constructed examples), phone layout on a real device.
 
+### 18 — Integrations write, messaging connectors, Redis cache (Phase 13b)
+
+```
+dotnet build backend/Raavi.Integrations → clean (pre-existing WebPushSender error in Raavi.Infrastructure unrelated)
+vue-tsc → not re-run (no frontend changes)
+```
+
+**GitHub/GitLab write:** `GitHubIssueClient` (create issue, add comment — PAT auth, `X-GitHub-Api-Version: 2022-11-28`); `GitLabIssueClient` (create issue, add note — `PRIVATE-TOKEN` header, project path URL-encoded). Endpoints: `POST /integrations/github/{connectorId}/issues`, `POST /integrations/github/{connectorId}/issues/{owner}/{repo}/{number}/comments`, and GitLab equivalents. **Jira write was already done in 13a** (`JiraIssueClient.CreateIssueAsync`, `UpsertRemoteLinkAsync`). **Messaging connectors (Teams + Google Chat):** `MessagingConnector` entity (name, kind, encrypted webhook URL), `MessagingConnectorService` (admin CRUD + member send); Teams payload: Adaptive Card v1.4; Google Chat: `{text}`. Migration `MessagingConnectors` with RLS + FK to `system.Tenants`. Endpoints: `GET/POST /integrations/messaging` (admin), `PUT/DELETE /integrations/messaging/{id}` (admin), `POST /integrations/messaging/{id}/send` (member). **Redis / HybridCache:** `IssueConnectorService.ListAsync` now uses `ITenantCache` (HybridCache → Redis L2 when configured) with 30 s TTL and explicit invalidation on Create/Update/Delete; `IssueLookupService` already migrated to `ITenantCache` in 13a. **Not done:** Outlook (requires OAuth/Graph — planned); per-node messaging rate limit; connector-level send audit log; Adaptive Card rich formatting (images, buttons).
+
 ### 17 — AI writing help, related pages, Ask Wiki panel (Phase 11b extension)
 
 ```

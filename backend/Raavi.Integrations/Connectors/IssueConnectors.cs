@@ -4,8 +4,8 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
+using Raavi.Application.Abstractions.Caching;
 using Raavi.Application.Abstractions.Identity;
 using Raavi.Application.Abstractions.Tenancy;
 using Raavi.Application.Abstractions.Time;
@@ -86,9 +86,11 @@ public static partial class IssueReference
 }
 
 /// <summary>Administration of the tenant's issue connectors (Phase 13a, ADR-043).</summary>
-public sealed class IssueConnectorService(IntegrationsDbContext db, ConnectorHostPolicy policy, IOptions<IntegrationsOptions> options, IDataProtectionProvider protection, ITenantContext tenant, ICurrentUser current, IClock clock)
+public sealed class IssueConnectorService(IntegrationsDbContext db, ConnectorHostPolicy policy, IOptions<IntegrationsOptions> options, IDataProtectionProvider protection, ITenantContext tenant, ICurrentUser current, IClock clock, ITenantCache tenantCache)
 {
     public const int MaxConnectorsPerTenant = 10;
+    private static readonly TimeSpan ListCacheTtl = TimeSpan.FromSeconds(30);
+    private const string ListCacheKey = "connector:list";
 
     public static readonly Error NotFound = new("connector.not_found", "Connector not found.", ErrorKind.NotFound);
     public static readonly Error TooMany = new("connector.too_many", $"A workspace can have at most {MaxConnectorsPerTenant} connectors.", ErrorKind.Conflict);
@@ -101,7 +103,10 @@ public sealed class IssueConnectorService(IntegrationsDbContext db, ConnectorHos
     public ConnectorCatalogDto Catalog() => new([.. Enum.GetNames<IssueConnectorKind>()], policy.IsConfigured);
 
     public async Task<IReadOnlyList<ConnectorDto>> ListAsync(CancellationToken ct) =>
-        (await db.IssueConnectors.AsNoTracking().OrderBy(c => c.Name).Take(MaxConnectorsPerTenant).ToListAsync(ct).ConfigureAwait(false)).Select(ToDto).ToList();
+        await tenantCache.GetOrCreateAsync<IReadOnlyList<ConnectorDto>>(
+            ListCacheKey,
+            async ct2 => (await db.IssueConnectors.AsNoTracking().OrderBy(c => c.Name).Take(MaxConnectorsPerTenant).ToListAsync(ct2).ConfigureAwait(false)).Select(ToDto).ToList(),
+            ListCacheTtl, ct).ConfigureAwait(false);
 
     public async Task<Result<ConnectorDto>> GetAsync(Guid id, CancellationToken ct)
     {
@@ -133,6 +138,7 @@ public sealed class IssueConnectorService(IntegrationsDbContext db, ConnectorHos
         var c = IssueConnector.Create(request.Name, kind, baseUrl, token, current.UserId, clock.UtcNow);
         db.IssueConnectors.Add(c);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await tenantCache.RemoveAsync(ListCacheKey, ct).ConfigureAwait(false);
         return Result<ConnectorDto>.Success(ToDto(c));
     }
 
@@ -165,6 +171,7 @@ public sealed class IssueConnectorService(IntegrationsDbContext db, ConnectorHos
         string? token = request.Token is null ? null : request.Token.Trim().Length == 0 ? string.Empty : Protector.Protect(request.Token.Trim());
         c.Update(request.Name, kind, baseUrl, token, request.Enabled ?? c.Enabled, clock.UtcNow);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await tenantCache.RemoveAsync(ListCacheKey, ct).ConfigureAwait(false);
         return Result<ConnectorDto>.Success(ToDto(c));
     }
 
@@ -178,6 +185,7 @@ public sealed class IssueConnectorService(IntegrationsDbContext db, ConnectorHos
 
         db.IssueConnectors.Remove(c);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await tenantCache.RemoveAsync(ListCacheKey, ct).ConfigureAwait(false);
         return Result.Success();
     }
 
@@ -220,10 +228,10 @@ public sealed class IssueConnectorService(IntegrationsDbContext db, ConnectorHos
 /// <summary>
 /// Looks up one issue or pull request through a connector (Phase 13a). Any signed-in member of the workspace may ask — the token is the workspace's
 /// read access to the tracker, chosen by its administrators. References are validated before a URL is built, upstream bodies are size-capped and never
-/// returned, redirects are not followed, results are cached for a minute and every user is limited per hour.
+/// returned, redirects are not followed, results are cached for a minute (HybridCache → Redis L2 when configured) and every user is limited per hour.
 /// </summary>
 public sealed class IssueLookupService(
-    IntegrationsDbContext db, IHttpClientFactory clients, ConnectorHostPolicy policy, IDataProtectionProvider protection, IMemoryCache cache,
+    IntegrationsDbContext db, IHttpClientFactory clients, ConnectorHostPolicy policy, IDataProtectionProvider protection, ITenantCache tenantCache,
     IOptions<IntegrationsOptions> options, ITenantContext tenant, ICurrentUser current, IClock clock)
 {
     public const int MaxResponseBytes = 256 * 1024;
@@ -258,25 +266,26 @@ public sealed class IssueLookupService(
         }
 
         var tenantId = tenant.Tenant.TenantId;
-        var cacheKey = $"issue:{tenantId:N}:{c.Id:N}:{c.Revision}:{path}";
-        if (cache.TryGetValue(cacheKey, out IssueDto? hit) && hit is not null)
-        {
-            return Result<IssueDto>.Success(hit);
-        }
 
+        // Rate limit is charged on every call; the cache prevents upstream hits for repeated lookups.
         if (!TakeQuota(tenantId, current.UserId))
         {
             return Result<IssueDto>.Failure(Limited);
         }
 
-        var result = await FetchAsync(c, path, reference!.Trim(), ct).ConfigureAwait(false);
-        if (result.IsSuccess)
-        {
-            cache.Set(cacheKey, result.Value, CacheTime);
-        }
-
+        // HybridCache: L1 in-process (15 s) + L2 Redis when ConnectionStrings:Redis is set (60 s).
+        // Key is scoped to this connector revision so stale data is never served after a connector update.
+        var cacheKey = $"issue:{c.Id:N}:{c.Revision}:{path}";
+        var result = await tenantCache.GetOrCreateAsync<Result<IssueDto>>(
+            cacheKey,
+            ct2 => FetchAndWrapAsync(c, path, reference!.Trim(), ct2),
+            expiration: CacheTime,
+            cancellationToken: ct).ConfigureAwait(false);
         return result;
     }
+
+    private async ValueTask<Result<IssueDto>> FetchAndWrapAsync(IssueConnector c, string path, string reference, CancellationToken ct) =>
+        await FetchAsync(c, path, reference, ct).ConfigureAwait(false);
 
     /// <summary>Checks the connector end to end with a harmless request (used by the administrator's "test" button).</summary>
     public async Task<Result<IssueDto>> FetchAsync(IssueConnector c, string path, string reference, CancellationToken ct)
