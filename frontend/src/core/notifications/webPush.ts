@@ -30,8 +30,8 @@ export async function subscribePush(): Promise<boolean> {
     const json = sub.toJSON()
     await wikiApi.pushSubscribe({
       endpoint: json.endpoint!,
-      p256dh: json.keys!.p256dh,
-      auth: json.keys!.auth,
+      p256dh: json.keys!.p256dh ?? '',
+      auth: json.keys!.auth ?? '',
     })
     return true
   } catch {
@@ -54,9 +54,11 @@ export async function isPushSubscribed(): Promise<boolean> {
   return sub !== null
 }
 
-function urlBase64ToUint8Array(base64String: string): Uint8Array {
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
   const raw = atob(base64)
-  return Uint8Array.from([...raw].map(c => c.charCodeAt(0)))
+  const bytes = new Uint8Array(raw.length)
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
+  return bytes as unknown as Uint8Array<ArrayBuffer>
 }
