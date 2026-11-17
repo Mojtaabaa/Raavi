@@ -242,10 +242,6 @@ namespace Raavi.Wiki.Persistence.Migrations
                     b.Property<byte[]>("Data")
                         .HasColumnType("varbinary(max)");
 
-                    b.Property<string>("StorageKey")
-                        .HasMaxLength(1000)
-                        .HasColumnType("nvarchar(1000)");
-
                     b.Property<string>("FileName")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -267,6 +263,10 @@ namespace Raavi.Wiki.Persistence.Migrations
                     b.Property<long>("Size")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("StorageKey")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
 
@@ -281,6 +281,34 @@ namespace Raavi.Wiki.Persistence.Migrations
                     b.HasIndex("TenantId", "ContentId");
 
                     b.ToTable("Attachments", "content");
+                });
+
+            modelBuilder.Entity("Raavi.Wiki.Domain.BlogMeta", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ContentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Featured")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasAlternateKey("TenantId", "Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasAlternateKey("TenantId", "Id"));
+
+                    b.HasIndex("ContentId")
+                        .IsUnique();
+
+                    b.ToTable("BlogMeta", "content");
                 });
 
             modelBuilder.Entity("Raavi.Wiki.Domain.Calendar", b =>
@@ -1511,6 +1539,9 @@ namespace Raavi.Wiki.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("BrowserPushEnabled")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("EmailEnabled")
                         .HasColumnType("bit");
 
@@ -1860,6 +1891,52 @@ namespace Raavi.Wiki.Persistence.Migrations
                     b.ToTable("PublishRequests", "content");
                 });
 
+            modelBuilder.Entity("Raavi.Wiki.Domain.PushSubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Auth")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(512)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(2048)");
+
+                    b.Property<string>("P256dh")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(512)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasAlternateKey("TenantId", "Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasAlternateKey("TenantId", "Id"));
+
+                    b.HasIndex("TenantId", "UserId", "Endpoint")
+                        .IsUnique();
+
+                    b.ToTable("PushSubscriptions", "content");
+                });
+
             modelBuilder.Entity("Raavi.Wiki.Domain.SlideDeck", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2128,6 +2205,47 @@ namespace Raavi.Wiki.Persistence.Migrations
                     b.HasIndex("TenantId", "Enabled");
 
                     b.ToTable("SpacePublicPortals", "content");
+                });
+
+            modelBuilder.Entity("Raavi.Wiki.Domain.SpaceShortcut", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Href")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Icon")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("SpaceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasAlternateKey("TenantId", "Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasAlternateKey("TenantId", "Id"));
+
+                    b.HasIndex("TenantId", "SpaceId", "Order");
+
+                    b.ToTable("SpaceShortcuts", "spaces");
                 });
 
             modelBuilder.Entity("Raavi.Wiki.Domain.TaskAssignee", b =>
@@ -3711,65 +3829,6 @@ namespace Raavi.Wiki.Persistence.Migrations
                     b.ToTable("WorkflowRuns", "content");
                 });
 
-            modelBuilder.Entity("Raavi.Wiki.Domain.SpaceShortcut", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("SpaceId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<int>("Order")
-                        .HasColumnType("int");
-
-                    b.Property<string>("Label")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<string>("Href")
-                        .IsRequired()
-                        .HasMaxLength(2000)
-                        .HasColumnType("nvarchar(2000)");
-
-                    b.Property<string>("Icon")
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("TenantId", "SpaceId", "Order");
-
-                    b.ToTable("SpaceShortcuts", "spaces");
-                });
-
-            modelBuilder.Entity("Raavi.Wiki.Domain.BlogMeta", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("ContentId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<bool>("Featured")
-                        .ValueGeneratedNever()
-                        .HasDefaultValue(false)
-                        .HasColumnType("bit");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ContentId")
-                        .IsUnique();
-
-                    b.ToTable("BlogMeta", "content");
-                });
-
             modelBuilder.Entity("Raavi.Wiki.Domain.ApprovalAssignment", b =>
                 {
                     b.HasOne("Raavi.Wiki.Domain.ApprovalRequest", null)
@@ -3777,24 +3836,6 @@ namespace Raavi.Wiki.Persistence.Migrations
                         .HasForeignKey("TenantId", "RequestId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Raavi.Wiki.Domain.SpaceShortcut", b =>
-                {
-                    b.HasOne("Raavi.Wiki.Domain.Space", null)
-                        .WithMany()
-                        .HasForeignKey("SpaceId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Raavi.Wiki.Domain.BlogMeta", b =>
-                {
-                    b.HasOne("Raavi.Wiki.Domain.ContentNode", null)
-                        .WithMany()
-                        .HasForeignKey("ContentId")
-                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

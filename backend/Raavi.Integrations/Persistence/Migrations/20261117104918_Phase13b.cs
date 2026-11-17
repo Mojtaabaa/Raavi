@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Raavi.Infrastructure.Persistence;
 
@@ -7,7 +7,7 @@ using Raavi.Infrastructure.Persistence;
 namespace Raavi.Integrations.Persistence.Migrations
 {
     /// <inheritdoc />
-    public partial class MessagingConnectors : Migration
+    public partial class Phase13b : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -26,7 +26,7 @@ namespace Raavi.Integrations.Persistence.Migrations
                     CreatedBy = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
                     UpdatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
-                    Revision = table.Column<int>(type: "int", nullable: false),
+                    Revision = table.Column<int>(type: "int", nullable: false)
                 },
                 constraints: table =>
                 {
@@ -43,7 +43,7 @@ namespace Raavi.Integrations.Persistence.Migrations
                 columns: new[] { "TenantId", "Name" },
                 unique: true);
 
-            // raavi:rls-patched — tenant FKs and Row-Level Security (TENANT_ISOLATION.md)
+            // raavi:rls-patched — tenant FK and Row-Level Security
             migrationBuilder.Sql("ALTER TABLE [integrations].[MessagingConnectors] ADD CONSTRAINT [FK_MessagingConnectors_SystemTenants] FOREIGN KEY ([TenantId]) REFERENCES [system].[Tenants] ([Id]);");
             migrationBuilder.AddTenantIsolation("integrations", "MessagingConnectors");
         }
@@ -52,7 +52,6 @@ namespace Raavi.Integrations.Persistence.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropTenantIsolation("integrations", "MessagingConnectors");
-
             migrationBuilder.DropTable(
                 name: "MessagingConnectors",
                 schema: "integrations");
