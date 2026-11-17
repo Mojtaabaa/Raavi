@@ -1078,6 +1078,10 @@
                    "placeholder":  "Type / for commands, {\u0027@\u0027} to mention someone…",
                    "slashHint":  "Type / for more; ZWNJ: Ctrl+Shift+Space",
                    "incompatible":  "This editor version does not match the server. Reload the page before editing.",
+                   "loading":  "Loading…",
+                   "error":  "Error loading content.",
+                   "edit":  "Edit",
+                   "remove":  "Remove",
                    "toolbar":  {
                                    "label":  "Formatting",
                                    "undo":  "Undo",
@@ -1180,7 +1184,14 @@
                                                "map":  "OpenStreetMap",
                                                "googleMaps":  "Google Maps embed"
                                            },
-                                 "zwnj":  "Zero-width non-joiner (نیم‌فاصله)"
+                                 "zwnj":  "Zero-width non-joiner (نیم‌فاصله)",
+                                 "excerpt":  "Excerpt",
+                                 "includeExcerpt":  "Include excerpt",
+                                 "columns2":  "2-column layout",
+                                 "columns3":  "3-column layout",
+                                 "recentlyUpdated":  "Recently updated pages",
+                                 "roadmap":  "Roadmap",
+                                 "excerptInclude":  "Include excerpt"
                              },
                    "embed":  {
                                  "provider":  "Provider",
@@ -1344,6 +1355,42 @@
                                    "namePlaceholder":  "Excerpt name",
                                    "rename":  "Rename"
                                },
+                   "columns":  {
+                                   "layout":  "Layout",
+                                   "dist":  {
+                                                "equal":  "Equal columns",
+                                                "left-wide":  "Left wide",
+                                                "right-wide":  "Right wide"
+                                            }
+                               },
+                   "recentlyUpdated":  {
+                                           "title":  "Recently updated",
+                                           "limit":  "Show",
+                                           "empty":  "No pages found.",
+                                           "noSpace":  "No space context.",
+                                           "minsAgo":  "{n} min ago | {n} mins ago",
+                                           "hoursAgo":  "{n} hour ago | {n} hours ago",
+                                           "daysAgo":  "{n} day ago | {n} days ago"
+                                       },
+                   "roadmap":  {
+                                   "titlePlaceholder":  "Roadmap title",
+                                   "defaultTitle":  "Roadmap",
+                                   "labelPlaceholder":  "Milestone label",
+                                   "addItem":  "Add milestone",
+                                   "status":  {
+                                                  "planned":  "Planned",
+                                                  "in-progress":  "In progress",
+                                                  "done":  "Done"
+                                              }
+                               },
+                   "excerptInclude":  {
+                                          "pick":  "Include excerpt from:",
+                                          "searchPlaceholder":  "Search pages…",
+                                          "unnamed":  "Unnamed page",
+                                          "noPanelStyle":  "No panel style",
+                                          "clear":  "Remove",
+                                          "noExcerpt":  "This page has no excerpt block."
+                                      },
                    "chart":  {
                                  "title":  "Chart",
                                  "chartType":  "Chart type",

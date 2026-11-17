@@ -1,14 +1,23 @@
 {
-  "type": "doc",
-  "content": [
-    {
-      "type": "chart",
-      "attrs": {
-        "chartType": "bar",
-        "title": "Sample",
-        "labels": "Q1,Q2,Q3,Q4",
-        "values": "10,20,15,25"
+  "schema": "raavi.doc",
+  "schemaVersion": 7,
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "chart",
+        "attrs": {
+          "chartType": "bar",
+          "title": "Sample",
+          "labels": "Q1,Q2,Q3,Q4",
+          "values": "10,20,15,25"
+        }
+      },
+      {
+        "type": "paragraph",
+        "attrs": { "textAlign": null, "dir": null },
+        "content": [{ "type": "text", "text": "end" }]
       }
-    }
-  ]
+    ]
+  }
 }

@@ -246,6 +246,14 @@ public static class WikiEndpoints
         g.MapGet("/content/{id:guid}/html", async (Guid id, EditorService svc, HttpContext http, CancellationToken ct) =>
             (await svc.RenderAsync(id, ct).ConfigureAwait(false)).ToHttp(html => Results.Ok(new { html = WithPathBase(html, http) })));
 
+        g.MapGet("/content/{id:guid}/excerpt", async (Guid id, EditorService svc, CancellationToken ct) =>
+            (await svc.RenderExcerptAsync(id, ct).ConfigureAwait(false)).ToHttp(dto =>
+                dto is null ? Results.NotFound() : Results.Ok(new { pageId = dto.PageId, title = dto.Title, html = dto.Html })));
+
+        g.MapGet("/content/search-titles", async (string? q, int? limit, EditorService svc, CancellationToken ct) =>
+            (await svc.SearchTitlesAsync(q ?? string.Empty, limit ?? 10, ct).ConfigureAwait(false))
+                .ToHttp(items => Results.Ok(items.Select(i => new { id = i.Id, title = i.Title, spaceKey = i.SpaceKey }))));
+
         g.MapGet("/content/{id:guid}/attachments", async (Guid id, AttachmentService svc, CancellationToken ct) =>
             (await svc.ListAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 

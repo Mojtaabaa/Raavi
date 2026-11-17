@@ -531,6 +531,13 @@ export const wikiApi = {
     api<void>('POST', '/notifications/push/subscribe', body),
   pushUnsubscribe: (body: { endpoint: string }) =>
     api<void>('DELETE', '/notifications/push/subscribe', body),
+  recentlyUpdated: (spaceKey: string, limit: number) =>
+    api<{ id: string; title: string; slug: string; spaceKey: string; updatedAt: string }[]>(
+      'GET', `/spaces/${enc(spaceKey)}/recent?limit=${limit}`),
+  getExcerpt: (pageId: string) =>
+    api<{ pageId: string; title: string; html: string }>('GET', `/content/${enc(pageId)}/excerpt`),
+  searchPages: (q: string, limit = 10) =>
+    api<{ id: string; title: string; spaceKey: string }[]>('GET', `/content/search-titles?q=${enc(q)}&limit=${limit}`),
 }
 
 export interface Shortcut {

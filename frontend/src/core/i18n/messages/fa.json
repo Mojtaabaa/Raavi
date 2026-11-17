@@ -1057,6 +1057,10 @@
                    "placeholder":  "برای فرمان‌ها / و برای نام بردن از کسی {\u0027@\u0027} بنویسید…",
                    "slashHint":  "برای گزینه‌های بیشتر / بنویسید؛ نیم‌فاصله: Ctrl+Shift+Space",
                    "incompatible":  "نسخهٔ ویرایشگر با سرور یکسان نیست. پیش از ویرایش صفحه را دوباره بارگذاری کنید.",
+                   "loading":  "در حال بارگذاری…",
+                   "error":  "خطا در بارگذاری محتوا.",
+                   "edit":  "ویرایش",
+                   "remove":  "حذف",
                    "toolbar":  {
                                    "label":  "قالب‌بندی",
                                    "undo":  "واگرد",
@@ -1159,7 +1163,14 @@
                                                "map":  "نقشهٔ OpenStreetMap",
                                                "googleMaps":  "نقشهٔ Google Maps"
                                            },
-                                 "zwnj":  "نیم‌فاصله"
+                                 "zwnj":  "نیم‌فاصله",
+                                 "excerpt":  "خلاصه",
+                                 "includeExcerpt":  "درج خلاصه",
+                                 "columns2":  "چیدمان دو ستونه",
+                                 "columns3":  "چیدمان سه ستونه",
+                                 "recentlyUpdated":  "صفحات اخیراً به‌روز شده",
+                                 "roadmap":  "نقشه راه",
+                                 "excerptInclude":  "درج خلاصه از صفحه"
                              },
                    "embed":  {
                                  "provider":  "ارائه‌دهنده",
@@ -1323,6 +1334,42 @@
                                    "namePlaceholder":  "نام خلاصه",
                                    "rename":  "تغییر نام"
                                },
+                   "columns":  {
+                                   "layout":  "چیدمان",
+                                   "dist":  {
+                                                "equal":  "ستون‌های برابر",
+                                                "left-wide":  "ستون چپ عریض",
+                                                "right-wide":  "ستون راست عریض"
+                                            }
+                               },
+                   "recentlyUpdated":  {
+                                           "title":  "اخیراً به‌روز شده",
+                                           "limit":  "نمایش",
+                                           "empty":  "صفحه‌ای یافت نشد.",
+                                           "noSpace":  "فضایی انتخاب نشده.",
+                                           "minsAgo":  "{n} دقیقه پیش",
+                                           "hoursAgo":  "{n} ساعت پیش",
+                                           "daysAgo":  "{n} روز پیش"
+                                       },
+                   "roadmap":  {
+                                   "titlePlaceholder":  "عنوان نقشه راه",
+                                   "defaultTitle":  "نقشه راه",
+                                   "labelPlaceholder":  "عنوان نقطه عطف",
+                                   "addItem":  "افزودن نقطه عطف",
+                                   "status":  {
+                                                  "planned":  "برنامه‌ریزی شده",
+                                                  "in-progress":  "در حال انجام",
+                                                  "done":  "انجام شده"
+                                              }
+                               },
+                   "excerptInclude":  {
+                                          "pick":  "درج خلاصه از:",
+                                          "searchPlaceholder":  "جستجوی صفحه…",
+                                          "unnamed":  "صفحهٔ بی‌نام",
+                                          "noPanelStyle":  "بدون کادر",
+                                          "clear":  "حذف",
+                                          "noExcerpt":  "این صفحه بلوک خلاصه ندارد."
+                                      },
                    "chart":  {
                                  "title":  "نمودار",
                                  "chartType":  "نوع نمودار",

@@ -198,6 +198,90 @@ public sealed class EditorService(WikiDbContext db, PageService pages, IPrincipa
         return Result<string>.Success(renderer.Render(document.Doc, names));
     }
 
+    /// <summary>Renders only the first <c>raavi.excerpt</c> node found in the page's current version as HTML. Returns null body if no excerpt node exists.</summary>
+    public async Task<Result<ExcerptDto?>> RenderExcerptAsync(Guid contentId, CancellationToken ct)
+    {
+        var loaded = await pages.LoadAsync(contentId, track: false, ct).ConfigureAwait(false);
+        if (!loaded.IsSuccess)
+        {
+            return Result<ExcerptDto?>.Failure(loaded.Error!);
+        }
+
+        if (loaded.Value.Node.CurrentVersionId is not { } versionId)
+        {
+            return Result<ExcerptDto?>.Success(null);
+        }
+
+        var (title, json) = await db.PageVersions.AsNoTracking()
+            .Where(v => v.Id == versionId)
+            .Select(v => new { v.Title, v.ContentJson })
+            .Select(x => ValueTuple.Create(x.Title, x.ContentJson))
+            .FirstAsync(ct).ConfigureAwait(false);
+
+        var document = RaaviDocument.Parse(json);
+        var excerptNode = FindExcerpt(document.Doc);
+        if (excerptNode is null)
+        {
+            return Result<ExcerptDto?>.Success(null);
+        }
+
+        var mentioned = new List<Guid>();
+        CollectMentions(excerptNode, mentioned);
+        var names = await directory.GetUserNamesAsync(mentioned, ct).ConfigureAwait(false);
+        var sb = new System.Text.StringBuilder();
+        var html = renderer.RenderChildren(excerptNode, sb, new DocumentHtmlRenderer.RenderContext(names));
+        return Result<ExcerptDto?>.Success(new ExcerptDto(contentId, title, html));
+    }
+
+    /// <summary>Title-only search across all published pages the caller may view (macro picker).</summary>
+    public async Task<Result<IReadOnlyList<ContentListItemDto>>> SearchTitlesAsync(string q, int limit, CancellationToken ct)
+    {
+        q = q.Trim();
+        if (string.IsNullOrEmpty(q))
+        {
+            return Result<IReadOnlyList<ContentListItemDto>>.Success([]);
+        }
+
+        var candidates = await (
+            from n in db.Nodes.AsNoTracking()
+            join s in db.Spaces.AsNoTracking() on n.SpaceId equals s.Id
+            where n.ContentType == "page"
+                  && n.CurrentVersionId != null
+                  && n.DeletedAt == null
+                  && s.Status == SpaceStatus.Active
+                  && EF.Functions.Like(n.Title, $"%{q}%")
+            orderby n.UpdatedAt descending
+            select new { n.Id, n.Title, n.Slug, n.SpaceId, SpaceKey = s.Key, n.UpdatedAt }
+        ).Take(Math.Clamp(limit, 1, 30)).ToListAsync(ct).ConfigureAwait(false);
+
+        var results = candidates
+            .Select(x => new ContentListItemDto(x.Id, "page", x.Title, x.Slug, x.SpaceId, x.SpaceKey, string.Empty, x.UpdatedAt))
+            .ToList();
+        return Result<IReadOnlyList<ContentListItemDto>>.Success(results);
+    }
+
+    private static JsonObject? FindExcerpt(JsonObject node)
+    {
+        if (node["type"]?.GetValue<string>() == "excerpt")
+        {
+            return node;
+        }
+
+        if (node["content"] is JsonArray children)
+        {
+            foreach (var c in children.OfType<JsonObject>())
+            {
+                var found = FindExcerpt(c);
+                if (found is not null)
+                {
+                    return found;
+                }
+            }
+        }
+
+        return null;
+    }
+
     private static void CollectMentions(JsonObject node, List<Guid> ids)
     {
         if (node["type"]?.GetValue<string>() == "mention" && Guid.TryParse(node["attrs"]?["id"]?.GetValue<string>(), out var id))
@@ -214,3 +298,5 @@ public sealed class EditorService(WikiDbContext db, PageService pages, IPrincipa
         }
     }
 }
+
+public sealed record ExcerptDto(Guid PageId, string Title, string Html);

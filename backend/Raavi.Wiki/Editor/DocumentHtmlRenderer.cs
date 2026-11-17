@@ -40,6 +40,9 @@ public sealed class DocumentHtmlRenderer
     }
 
     /// <param name="userNames">Display names of mentioned users the viewer may see (others fall back to the stored label).</param>
+    // Public context wrapper; callers (ExcerptRender) pass names and we build the internal Context.
+    public sealed record RenderContext(IReadOnlyDictionary<Guid, string> Names);
+
     public string Render(JsonObject doc, IReadOnlyDictionary<Guid, string>? userNames = null)
     {
         ArgumentNullException.ThrowIfNull(doc);
@@ -48,6 +51,15 @@ public sealed class DocumentHtmlRenderer
         CollectHeadings(doc, headings);
         var ctx = new Context(userNames ?? new Dictionary<Guid, string>(), headings);
         Children(doc, sb, ctx);
+        return _sanitizer.Sanitize(sb.ToString());
+    }
+
+    /// <summary>Renders the children of <paramref name="node"/> into a sanitized HTML string.</summary>
+    public string RenderChildren(JsonObject node, StringBuilder sb, RenderContext ctx)
+    {
+        sb.Clear();
+        var inner = new Context(ctx.Names, []);
+        Children(node, sb, inner);
         return _sanitizer.Sanitize(sb.ToString());
     }
 
@@ -213,8 +225,53 @@ public sealed class DocumentHtmlRenderer
             case "children":
             case "contentByLabel":
             case "include":
+            case "recentlyUpdated":
+            case "excerptInclude":
                 // Dynamic lists and page includes depend on who is looking; the static HTML only marks the place.
                 sb.Append("<div class=\"raavi-dynamic\" data-kind=\"").Append(E(n["type"]?.GetValue<string>() ?? string.Empty)).Append("\"></div>");
+                break;
+            case "columns":
+                var dist = Attr(n, "distribution") ?? "equal";
+                sb.Append("<div class=\"raavi-columns raavi-columns-").Append(E(dist)).Append("\">");
+                Children(n, sb, ctx);
+                sb.Append("</div>");
+                break;
+            case "column":
+                sb.Append("<div class=\"raavi-column\">");
+                Children(n, sb, ctx);
+                sb.Append("</div>");
+                break;
+            case "roadmap":
+                var rmTitle = Attr(n, "title");
+                var rmItemsJson = Attr(n, "items") ?? "[]";
+                sb.Append("<div class=\"raavi-roadmap\">");
+                if (!string.IsNullOrWhiteSpace(rmTitle))
+                {
+                    sb.Append("<h4 class=\"raavi-roadmap-title\">").Append(E(rmTitle)).Append("</h4>");
+                }
+                sb.Append("<ul class=\"raavi-roadmap-list\">");
+                try
+                {
+                    var rmItems = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(rmItemsJson);
+                    if (rmItems.ValueKind == System.Text.Json.JsonValueKind.Array)
+                    {
+                        foreach (var item in rmItems.EnumerateArray())
+                        {
+                            var label = item.TryGetProperty("label", out var l) ? l.GetString() ?? string.Empty : string.Empty;
+                            var date = item.TryGetProperty("date", out var d) ? d.GetString() ?? string.Empty : string.Empty;
+                            var status = item.TryGetProperty("status", out var s) ? s.GetString() ?? "planned" : "planned";
+                            sb.Append("<li class=\"raavi-roadmap-item raavi-roadmap-").Append(E(status)).Append("\">");
+                            sb.Append("<span class=\"raavi-roadmap-label\">").Append(E(label)).Append("</span>");
+                            if (!string.IsNullOrWhiteSpace(date))
+                            {
+                                sb.Append("<time class=\"raavi-roadmap-date\">").Append(E(date)).Append("</time>");
+                            }
+                            sb.Append("</li>");
+                        }
+                    }
+                }
+                catch { /* invalid JSON: render empty list */ }
+                sb.Append("</ul></div>");
                 break;
             case "excerpt":
                 sb.Append("<div class=\"raavi-excerpt\">");

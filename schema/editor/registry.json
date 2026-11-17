@@ -1,6 +1,6 @@
 {
   "schema": "raavi.doc",
-  "schemaVersion": 6,
+  "schemaVersion": 7,
   "maxBytes": 5242880,
   "maxDepth": 48,
   "history": [
@@ -27,6 +27,10 @@
     {
       "version": 6,
       "description": "Media embed node (raavi.embed: YouTube, Vimeo, maps). v5 documents remain valid after attribute defaults."
+    },
+    {
+      "version": 7,
+      "description": "Advanced macros: multi-column layout (raavi.columns / raavi.column), recently-updated list (raavi.recentlyUpdated), roadmap (raavi.roadmap), excerpt include (raavi.excerptInclude). v6 documents remain valid."
     }
   ]
 }

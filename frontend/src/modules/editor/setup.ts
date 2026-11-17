@@ -33,6 +33,11 @@ import IncludeView from './views/IncludeView.vue'
 import ChartView from './views/ChartView.vue'
 import ExcerptView from './views/ExcerptView.vue'
 import SmartLinkView from './views/SmartLinkView.vue'
+import ColumnsView from './views/ColumnsView.vue'
+import ColumnView from './views/ColumnView.vue'
+import RecentlyUpdatedView from './views/RecentlyUpdatedView.vue'
+import RoadmapView from './views/RoadmapView.vue'
+import ExcerptIncludeView from './views/ExcerptIncludeView.vue'
 import { isConfiguredPathHref } from './pathRewrites'
 
 /** Same allow-list as the server (`EditorSchema.IsSafeHref`), including configured path-prefix rewrites. */
@@ -197,6 +202,16 @@ export function createEditorRegistry(env?: EditorEnvironment): EditorRegistry {
     { labelKey: 'editor.slash.includeExcerpt', icon: 'pi pi-bookmark', keywords: ['excerpt', 'include excerpt', 'خلاصه', 'عصاره'], run: insert('include', { pageId: null, spaceKey: '', title: '', useExcerpt: true }) },
   ]))
   r.register(custom('raavi.excerpt', ExcerptView, [{ labelKey: 'editor.slash.excerpt', icon: 'pi pi-bookmark', keywords: ['excerpt', 'section', 'عصاره', 'بخش'], run: insert('excerpt', { named: '' }, true) }]))
+
+  // ── Advanced macros (Phase 9) ────────────────────────────────────────────────────────────────
+  r.register(custom('raavi.columns', ColumnsView, [
+    { labelKey: 'editor.slash.columns2', icon: 'pi pi-th-large', keywords: ['columns', 'layout', '2 columns', 'دو ستون', 'ستون'], run: ({ editor, range }: { editor: Editor; range: Range }) => del(editor, range).insertContent({ type: 'columns', attrs: { distribution: 'equal' }, content: [{ type: 'column', content: [{ type: 'paragraph' }] }, { type: 'column', content: [{ type: 'paragraph' }] }] }).run() },
+    { labelKey: 'editor.slash.columns3', icon: 'pi pi-th-large', keywords: ['3 columns', 'three columns', 'سه ستون'], run: ({ editor, range }: { editor: Editor; range: Range }) => del(editor, range).insertContent({ type: 'columns', attrs: { distribution: 'equal' }, content: [{ type: 'column', content: [{ type: 'paragraph' }] }, { type: 'column', content: [{ type: 'paragraph' }] }, { type: 'column', content: [{ type: 'paragraph' }] }] }).run() },
+  ]))
+  r.register(custom('raavi.column', ColumnView))
+  r.register(custom('raavi.recentlyUpdated', RecentlyUpdatedView, [{ labelKey: 'editor.slash.recentlyUpdated', icon: 'pi pi-history', keywords: ['recently updated', 'recent pages', 'recent', 'اخیر', 'آخرین'], run: insert('recentlyUpdated', { limit: 10, spaceKey: '' }) }]))
+  r.register(custom('raavi.roadmap', RoadmapView, [{ labelKey: 'editor.slash.roadmap', icon: 'pi pi-map', keywords: ['roadmap', 'timeline', 'milestones', 'plan', 'نقشه راه', 'برنامه'], run: insert('roadmap', { title: '', items: '[]' }) }]))
+  r.register(custom('raavi.excerptInclude', ExcerptIncludeView, [{ labelKey: 'editor.slash.excerptInclude', icon: 'pi pi-file-import', keywords: ['excerpt include', 'include excerpt', 'excerpt from', 'عصاره', 'درج خلاصه'], run: insert('excerptInclude', { pageId: null, pageTitle: '', noPanelStyle: false }) }]))
   r.register(custom('raavi.chart', ChartView, [{ labelKey: 'editor.slash.chart', icon: 'pi pi-chart-bar', keywords: ['chart', 'graph', 'bar', 'pie', 'line', 'نمودار', 'چارت'], run: insert('chart', { chartType: 'bar', title: '', labels: '', values: '' }) }]))
   r.register(custom('raavi.smartLink', SmartLinkView, [{ labelKey: 'editor.slash.smartLink', icon: 'pi pi-link', keywords: ['link', 'url', 'smart link', 'preview', 'card', 'لینک', 'پیش‌نمایش'], run: insert('smartLink', { url: '', title: '', description: '', image: '', provider: '', layout: 'card' }) }]))
   r.register(custom('raavi.mermaid', SourceRenderView, [{ labelKey: 'editor.slash.mermaid', icon: 'pi pi-sitemap', keywords: ['mermaid', 'diagram', 'نمودار'], run: insert('mermaid', { source: '' }) }]))

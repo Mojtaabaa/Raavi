@@ -1,0 +1,22 @@
+{
+  "schema": "raavi.doc",
+  "schemaVersion": 7,
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "excerptInclude",
+        "attrs": {
+          "pageId": null,
+          "pageTitle": "",
+          "noPanelStyle": false
+        }
+      },
+      {
+        "type": "paragraph",
+        "attrs": { "textAlign": null, "dir": null },
+        "content": [{ "type": "text", "text": "end" }]
+      }
+    ]
+  }
+}

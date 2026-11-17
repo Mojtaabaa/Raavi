@@ -47,8 +47,8 @@ public sealed class RaaviDocumentTests
     public void Registry_loads_every_manifest_and_every_manifest_has_a_fixture()
     {
         var schema = EditorSchema.Current;
-        Assert.Equal(6, schema.Info.SchemaVersion);
-        Assert.True(schema.Manifests.Count >= 36);
+        Assert.Equal(7, schema.Info.SchemaVersion);
+        Assert.True(schema.Manifests.Count >= 41);
         var onDisk = Directory.GetFiles(Path.Combine(RepoRoot, "schema", "editor", "extensions"), "*.json").Select(f => Path.GetFileNameWithoutExtension(f)!).Order().ToList();
         Assert.Equal(onDisk, schema.Manifests.Select(m => m.Id).Order().ToList()); // embedded == repository
         foreach (var m in schema.Manifests)
@@ -115,7 +115,7 @@ public sealed class RaaviDocumentTests
         var v1 = """{"schema":"raavi.doc","schemaVersion":1,"doc":{"type":"doc","content":[{"type":"paragraph","attrs":{"dir":"rtl"},"content":[{"type":"text","text":"سلام"}]}]}}""";
         var doc = RaaviDocument.Parse(v1);
         var root = JsonNode.Parse(doc.Json)!;
-        Assert.Equal(5, root["schemaVersion"]!.GetValue<int>());
+        Assert.Equal(7, root["schemaVersion"]!.GetValue<int>());
         var attrs = root["doc"]!["content"]![0]!["attrs"]!;
         Assert.Equal("rtl", attrs["dir"]!.GetValue<string>());
         Assert.Null(attrs["textAlign"]);
