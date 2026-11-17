@@ -71,6 +71,16 @@ public static class AiModule
             (await svc.EditorSummarizeAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
         members.MapPost("/pages/{id:guid}/editor/rewrite", async (Guid id, AiEditorActionRequest body, AiService svc, CancellationToken ct) =>
             (await svc.EditorRewriteAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        members.MapPost("/pages/{id:guid}/editor/expand", async (Guid id, AiEditorActionRequest body, AiService svc, CancellationToken ct) =>
+            (await svc.EditorExpandAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        members.MapPost("/pages/{id:guid}/editor/simplify", async (Guid id, AiEditorActionRequest body, AiService svc, CancellationToken ct) =>
+            (await svc.EditorSimplifyAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        members.MapPost("/pages/{id:guid}/editor/fix-grammar", async (Guid id, AiEditorActionRequest body, AiService svc, CancellationToken ct) =>
+            (await svc.EditorFixGrammarAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        members.MapPost("/pages/{id:guid}/editor/continue", async (Guid id, AiEditorActionRequest body, AiService svc, CancellationToken ct) =>
+            (await svc.EditorContinueAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        members.MapGet("/pages/{id:guid}/related", async (Guid id, int? take, RagService svc, CancellationToken ct) =>
+            (await svc.RelatedAsync(id, take ?? 5, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
         members.MapGet("/pages/{id:guid}/label-suggestions", async (Guid id, AiService svc, CancellationToken ct) =>
             (await svc.SuggestLabelsAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 

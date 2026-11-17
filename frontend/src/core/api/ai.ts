@@ -37,6 +37,11 @@ export interface SearchHit {
   semantic: boolean
 }
 
+export interface SearchResult {
+  hits: SearchHit[]
+  mode: 'keyword' | 'hybrid'
+}
+
 export interface AskAnswer {
   text: string
   model: string
@@ -184,6 +189,16 @@ export const aiApi = {
     api<AiAnswer>('POST', `/ai/pages/${enc(pageId)}/editor/summarize`, { selection, confirmed }),
   editorRewrite: (pageId: string, selection: string, instruction: string | undefined, confirmed: boolean) =>
     api<AiAnswer>('POST', `/ai/pages/${enc(pageId)}/editor/rewrite`, { selection, instruction: instruction || null, confirmed }),
+  editorExpand: (pageId: string, selection: string, confirmed: boolean) =>
+    api<AiAnswer>('POST', `/ai/pages/${enc(pageId)}/editor/expand`, { selection, confirmed }),
+  editorSimplify: (pageId: string, selection: string, confirmed: boolean) =>
+    api<AiAnswer>('POST', `/ai/pages/${enc(pageId)}/editor/simplify`, { selection, confirmed }),
+  editorFixGrammar: (pageId: string, selection: string, confirmed: boolean) =>
+    api<AiAnswer>('POST', `/ai/pages/${enc(pageId)}/editor/fix-grammar`, { selection, confirmed }),
+  editorContinue: (pageId: string, selection: string, confirmed: boolean) =>
+    api<AiAnswer>('POST', `/ai/pages/${enc(pageId)}/editor/continue`, { selection, confirmed }),
+  relatedPages: (pageId: string, take = 5) =>
+    api<SearchResult>('GET', `/ai/pages/${enc(pageId)}/related?take=${take}`),
   /** EKOS-9: catalog-constrained label suggestions (View). Empty / error → caller keeps heuristic list. */
   labelSuggestions: (pageId: string) =>
     api<{ slug: string; displayName: string; source: string }[]>('GET', `/ai/pages/${enc(pageId)}/label-suggestions`),

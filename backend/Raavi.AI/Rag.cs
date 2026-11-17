@@ -510,6 +510,43 @@ public sealed class RagService(
         }
     }
 
+    // ── Related pages ─────────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Returns pages semantically similar to <paramref name="pageId"/>, using the page's title as the query.
+    /// Falls back to keyword search when no embedding model is configured.
+    /// The current page itself is excluded from results.
+    /// Requires View on the source page; ACL-filters all results.
+    /// </summary>
+    public async Task<Result<SearchResultDto>> RelatedAsync(Guid pageId, int take, CancellationToken ct)
+    {
+        var settings = await db.Settings.AsNoTracking().FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (settings is not { Enabled: true, ProtectedApiKey: not null } || !hosts.IsConfigured)
+        {
+            return Result<SearchResultDto>.Failure(AiService.NotConfigured);
+        }
+
+        var page = await reader.ReadAsync(pageId, ct).ConfigureAwait(false);
+        if (page is null)
+        {
+            return Result<SearchResultDto>.Failure(AiService.PageNotFound);
+        }
+
+        // Use title + first 300 chars of body as query
+        var q = page.Text.Length > 300 ? page.Title + " " + page.Text[..300] : page.Title + " " + page.Text;
+        q = q.Length > MaxQueryLength ? q[..MaxQueryLength] : q;
+        if (Tokens(q).Count == 0)
+        {
+            return Result<SearchResultDto>.Success(new SearchResultDto([], "keyword"));
+        }
+
+        var ranked = await RetrieveAsync(q, spaceKey: null, Math.Clamp(take + 1, 2, 20), allowSemantic: true, ct).ConfigureAwait(false);
+        var pages = ranked.Pages.Where(p => p.ContentId != pageId).Take(Math.Clamp(take, 1, 10)).ToList();
+        var tokens = Tokens(q);
+        var hits = pages.Select(p => new SearchHitDto(p.ContentId, p.Title, p.SpaceKey, Snippet(p.Text, tokens), Math.Round(p.Score, 4), p.Semantic)).ToList();
+        return Result<SearchResultDto>.Success(new SearchResultDto(hits, ranked.Semantic ? "hybrid" : "keyword"));
+    }
+
     // ── Ask the wiki ───────────────────────────────────────────────────────────────────────────
 
     public async Task<Result<AskAnswerDto>> AskAsync(string? question, string? spaceKey, CancellationToken ct)

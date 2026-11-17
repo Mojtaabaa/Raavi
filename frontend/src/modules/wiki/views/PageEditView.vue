@@ -23,7 +23,7 @@ import { useLocaleStore } from '@/stores/locale'
 import RaaviEditor from '@/modules/editor/components/RaaviEditor.vue'
 import type { EditorTextSelection } from '@/modules/editor/components/RaaviEditor.vue'
 import type { CollaborationTarget } from '@/modules/editor/collaboration'
-import EditorAiDialog from '@/modules/ai/EditorAiDialog.vue'
+import EditorAiDialog, { type EditorAiAction } from '@/modules/ai/EditorAiDialog.vue'
 import { aiApi } from '@/core/api/ai'
 import { useAuthStore } from '@/stores/auth'
 import { useSpaceContext } from '../spaceContext'
@@ -50,7 +50,7 @@ const editorKey = ref(0)
 const editorRef = ref<{ replaceRange: (from: number, to: number, text: string) => void } | null>(null)
 const textSel = ref<EditorTextSelection | null>(null)
 const aiAvailable = ref(false)
-const aiAction = ref<'summarize' | 'rewrite' | null>(null)
+const aiAction = ref<EditorAiAction | null>(null)
 const canCreateTask = ref(false)
 const taskCreateOpen = ref(false)
 
@@ -62,8 +62,12 @@ function onSelectionText(sel: EditorTextSelection | null) {
   textSel.value = sel
 }
 
-function applyAi(text: string, from: number, to: number) {
-  editorRef.value?.replaceRange(from, to, text)
+function applyAi(text: string, from: number, to: number, replace = true) {
+  if (replace) {
+    editorRef.value?.replaceRange(from, to, text)
+  } else {
+    editorRef.value?.replaceRange(to, to, text)
+  }
   aiAction.value = null
   textSel.value = null
   toast.add({ severity: 'success', summary: t('editor.ai.applied'), life: 2500 })
@@ -509,6 +513,10 @@ function close() {
       <Button v-if="canCreateTask" size="small" text icon="pi pi-check-square" :label="t('tasks.pagePanel.createFromSelection')" data-testid="editor-task-create" @click="taskCreateOpen = true" />
       <Button v-if="aiAvailable" size="small" text icon="pi pi-align-left" :label="t('editor.ai.summarize')" data-testid="editor-ai-summarize" @click="aiAction = 'summarize'" />
       <Button v-if="aiAvailable" size="small" text icon="pi pi-pencil" :label="t('editor.ai.rewrite')" data-testid="editor-ai-rewrite" @click="aiAction = 'rewrite'" />
+      <Button v-if="aiAvailable" size="small" text icon="pi pi-expand" :label="t('editor.ai.expand')" data-testid="editor-ai-expand" @click="aiAction = 'expand'" />
+      <Button v-if="aiAvailable" size="small" text icon="pi pi-minus-circle" :label="t('editor.ai.simplify')" data-testid="editor-ai-simplify" @click="aiAction = 'simplify'" />
+      <Button v-if="aiAvailable" size="small" text icon="pi pi-check" :label="t('editor.ai.fixGrammar')" data-testid="editor-ai-fix-grammar" @click="aiAction = 'fix_grammar'" />
+      <Button v-if="aiAvailable" size="small" text icon="pi pi-forward" :label="t('editor.ai.continue')" data-testid="editor-ai-continue" @click="aiAction = 'continue'" />
     </div>
 
     <RaaviEditor

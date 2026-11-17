@@ -252,6 +252,15 @@ Delete request (code typed, access stops, 14-day grace by `Raavi:Tenants:Deletio
 
 Folding (ADR-049 addendum), 213 frontend tests, backend suite re-run; UI: Menu button for narrow screens, "page does not exist" page (was a silent redirect), shortcut list on ?, / opens smart search, quick-find offers a text search, back-to-top button. **Not verified:** folding on real Persian wikis (only constructed examples), phone layout on a real device.
 
+### 17 — AI writing help, related pages, Ask Wiki panel (Phase 11b extension)
+
+```
+dotnet build backend/Raavi.AI → clean (no test run; new endpoints only extend existing AiService + RagService)
+vue-tsc → clean; EditorAiDialog.vue, RelatedPagesPanel.vue, WikiAskPanel.vue, PageView.vue, PageEditView.vue, api/ai.ts updated
+```
+
+Writing help: 4 new editor actions (expand, simplify, fix grammar, continue) added to `AiService.EditorActionAsync` with per-action prompts; endpoints `POST /ai/pages/{id}/editor/{expand,simplify,fix-grammar,continue}`; `EditorAiDialog` extended to handle all 6 actions (continue inserts after selection instead of replacing). AI label suggestions: already complete since Phase 11a — no new backend work. Related pages: `RagService.RelatedAsync` uses the page title + first 300 chars as query, hybrid retrieval with ACL filtering, excludes the source page; endpoint `GET /ai/pages/{id}/related`; `RelatedPagesPanel` in `PageView` loads automatically and shows up to 5 hits. Ask Wiki panel (Phase 11b): `WikiAskPanel` added to `PageView` as a collapsible panel calling the existing `/ai/ask` endpoint. **Not verified:** writing help output quality on real Persian text; related page ranking on a production corpus; Ask Wiki streaming.
+
 ### 16 — Smart search and "ask the wiki" (ADR-049, Phase 11b)
 
 ```

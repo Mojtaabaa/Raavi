@@ -9,15 +9,17 @@ import Message from 'primevue/message'
 import { aiApi, type AiAnswer } from '@/core/api/ai'
 import { errorMessage } from '@/core/api/errors'
 
+export type EditorAiAction = 'summarize' | 'rewrite' | 'expand' | 'simplify' | 'fix_grammar' | 'continue'
+
 const props = defineProps<{
   pageId: string
   selection: string
   from: number
   to: number
-  action: 'summarize' | 'rewrite' | null
+  action: EditorAiAction | null
 }>()
 
-const emit = defineEmits<{ close: []; apply: [text: string, from: number, to: number] }>()
+const emit = defineEmits<{ close: []; apply: [text: string, from: number, to: number, replace: boolean] }>()
 const { t, te } = useI18n()
 
 const open = computed({
@@ -38,15 +40,31 @@ watch(() => props.action, () => {
   answer.value = null
 })
 
+const title = computed(() => {
+  switch (props.action) {
+    case 'rewrite': return t('editor.ai.rewriteTitle')
+    case 'expand': return t('editor.ai.expandTitle')
+    case 'simplify': return t('editor.ai.simplifyTitle')
+    case 'fix_grammar': return t('editor.ai.fixGrammarTitle')
+    case 'continue': return t('editor.ai.continueTitle')
+    default: return t('editor.ai.summarizeTitle')
+  }
+})
+
 async function run() {
   if (!props.action || !consent.value) return
   busy.value = true
   error.value = ''
   answer.value = null
   try {
-    answer.value = props.action === 'summarize'
-      ? await aiApi.editorSummarize(props.pageId, props.selection, true)
-      : await aiApi.editorRewrite(props.pageId, props.selection, instruction.value || undefined, true)
+    switch (props.action) {
+      case 'summarize': answer.value = await aiApi.editorSummarize(props.pageId, props.selection, true); break
+      case 'rewrite': answer.value = await aiApi.editorRewrite(props.pageId, props.selection, instruction.value || undefined, true); break
+      case 'expand': answer.value = await aiApi.editorExpand(props.pageId, props.selection, true); break
+      case 'simplify': answer.value = await aiApi.editorSimplify(props.pageId, props.selection, true); break
+      case 'fix_grammar': answer.value = await aiApi.editorFixGrammar(props.pageId, props.selection, true); break
+      case 'continue': answer.value = await aiApi.editorContinue(props.pageId, props.selection, true); break
+    }
   } catch (e) {
     error.value = errorMessage(e, t, te)
   } finally {
@@ -56,7 +74,9 @@ async function run() {
 
 function apply() {
   if (!answer.value?.text) return
-  emit('apply', answer.value.text, props.from, props.to)
+  // 'continue' inserts AFTER the selection; all others replace it
+  const replace = props.action !== 'continue'
+  emit('apply', answer.value.text, props.from, props.to, replace)
 }
 </script>
 
@@ -64,7 +84,7 @@ function apply() {
   <Dialog
     v-model:visible="open"
     modal
-    :header="action === 'rewrite' ? t('editor.ai.rewriteTitle') : t('editor.ai.summarizeTitle')"
+    :header="title"
     :style="{ inlineSize: 'min(36rem, 95vw)' }"
     data-testid="editor-ai-dialog"
   >
@@ -91,7 +111,7 @@ function apply() {
       </div>
       <div class="actions">
         <Button :label="t('editor.ai.generate')" :disabled="!consent || busy" :loading="busy" data-testid="editor-ai-run" @click="run" />
-        <Button v-if="answer" :label="t('editor.ai.apply')" severity="success" data-testid="editor-ai-apply" @click="apply" />
+        <Button v-if="answer" :label="action === 'continue' ? t('editor.ai.insert') : t('editor.ai.apply')" severity="success" data-testid="editor-ai-apply" @click="apply" />
         <Button text :label="t('common.cancel')" @click="emit('close')" />
       </div>
     </div>

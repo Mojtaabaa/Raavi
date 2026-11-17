@@ -29,6 +29,8 @@ import GovernancePanel from '../components/GovernancePanel.vue'
 import RelationshipsPanel from '../components/RelationshipsPanel.vue'
 import PageApprovals from '@/modules/approvals/PageApprovals.vue'
 import PageAssistant from '@/modules/ai/PageAssistant.vue'
+import WikiAskPanel from '@/modules/ai/WikiAskPanel.vue'
+import RelatedPagesPanel from '../components/RelatedPagesPanel.vue'
 import PagePromptsDialog from '@/modules/prompts/PagePromptsDialog.vue'
 import { aiApi } from '@/core/api/ai'
 import { textToDoc } from '@/core/api/prompts'
@@ -402,6 +404,7 @@ function onMoved(p: Page, newEtag: string | null) {
     <Message v-if="page.pendingApproval" severity="warn" :closable="false" data-testid="pending-approval">{{ t('wiki.publish.pendingShort') }}</Message>
 
     <PageAssistant v-if="page.contentType === 'page' && page.status === 'Current'" :page-id="page.id" />
+    <WikiAskPanel v-if="page.contentType === 'page' && page.status === 'Current'" :space-key="page.spaceKey" />
 
     <DocumentBody
       v-if="page.contentType === 'page'"
@@ -420,6 +423,8 @@ function onMoved(p: Page, newEtag: string | null) {
       <Button v-if="page.rights.canEdit" size="small" icon="pi pi-check-square" :label="t('tasks.pagePanel.createFromSelection')" data-testid="task-selection-create" @click="createTaskFromSelection" />
       <span class="muted" dir="auto">“{{ selection.exact.length > 80 ? selection.exact.slice(0, 80) + '…' : selection.exact }}”</span>
     </div>
+
+    <RelatedPagesPanel v-if="page.contentType === 'page' && page.status === 'Current'" :page-id="page.id" />
 
     <section v-if="children.length" class="children">
       <h2>{{ t('wiki.page.children') }}</h2>
