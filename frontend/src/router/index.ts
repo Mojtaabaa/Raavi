@@ -71,6 +71,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/admin/export', name: 'admin-export', component: () => import('@/modules/administration/views/ExportView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
   { path: '/admin/connectors', name: 'admin-connectors', component: () => import('@/modules/integrations/ConnectorsView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
   { path: '/admin/webhooks', name: 'admin-webhooks', component: () => import('@/modules/integrations/WebhooksView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
+  { path: '/admin/branding', name: 'admin-branding', component: () => import('@/modules/administration/views/BrandingSettingsView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
   { path: '/admin/display', name: 'admin-display', component: () => import('@/modules/administration/views/DisplaySettingsView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
   { path: '/admin/presentation', name: 'admin-presentation', component: () => import('@/modules/administration/views/PresentationSettingsView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
   { path: '/admin/features', name: 'admin-features', component: () => import('@/modules/administration/views/FeatureSettingsView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },

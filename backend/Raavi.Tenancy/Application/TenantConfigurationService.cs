@@ -105,6 +105,12 @@ public sealed class TenantConfigurationService(TenancyDbContext db, TenancyAudit
         return Result<TenantWebPresentationDto>.Success(ToPresentationDto(p));
     }
 
+    public async Task<Result<TenantBrandingDto>> GetBrandingAsync(CancellationToken ct)
+    {
+        var b = await db.TenantBranding.AsNoTracking().FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        return b is null ? Result<TenantBrandingDto>.Failure(NotProvisioned) : Result<TenantBrandingDto>.Success(ToDto(b));
+    }
+
     public async Task<Result<TenantBrandingDto>> UpdateBrandingAsync(UpdateBrandingRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);

@@ -158,6 +158,7 @@ export interface CalendarImportResult {
 const enc = encodeURIComponent
 
 export const calendarApi = {
+  publicCalendar: () => api<CalendarBoard>('GET', '/calendars/public'),
   boards: (spaceKey: string | null, includeArchived = false) =>
     api<CalendarBoard[]>('GET', `${spaceKey ? `/spaces/${enc(spaceKey)}` : ''}/calendars?includeArchived=${includeArchived}`),
   createBoard: (body: { scope: string; spaceKey?: string; name: string; description?: string; color?: string }) =>

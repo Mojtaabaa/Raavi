@@ -16,7 +16,7 @@ export type SpaceType = 'Team' | 'Project' | 'Documentation' | 'Personal' | 'Kno
 export const SPACE_TYPES: SpaceType[] = ['Team', 'Project', 'Documentation', 'KnowledgeBase', 'Personal']
 export type SpaceVisibility = 'Open' | 'Private'
 export type SubjectType = 'User' | 'Group' | 'AllMembers'
-export type PermissionAction = 'View' | 'Create' | 'Edit' | 'Move' | 'Archive' | 'Delete' | 'Comment' | 'ManageTemplates' | 'ManagePermissions'
+export type PermissionAction = 'View' | 'Create' | 'Edit' | 'Move' | 'Archive' | 'Delete' | 'Comment' | 'Publish' | 'ManageTemplates' | 'ManagePermissions'
 export type ContentStatus = 'Current' | 'Archived' | 'Trashed' | 'Draft'
 
 export interface SpaceSummary {

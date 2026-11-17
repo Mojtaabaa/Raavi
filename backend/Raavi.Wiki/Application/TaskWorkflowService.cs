@@ -90,21 +90,38 @@ public sealed class TaskWorkflowService(WikiDbContext db, ICurrentUser current, 
     {
         var version = await db.TaskWorkflowVersions.AsNoTracking()
             .Where(v => v.DefinitionId == def.Id && v.Version == def.LatestPublishedVersion)
-            .FirstAsync(ct).ConfigureAwait(false);
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (version is null)
+        {
+            throw new InvalidOperationException($"Workflow definition {def.Id} has no version row for v{def.LatestPublishedVersion}. Data may be corrupted.");
+        }
+
         var statuses = await db.TaskWorkflowStatuses.AsNoTracking().Where(s => s.VersionId == version.Id).ToListAsync(ct).ConfigureAwait(false);
-        var open = statuses.First(s => s.IsInitial);
+        var open = statuses.FirstOrDefault(s => s.IsInitial)
+            ?? statuses.FirstOrDefault()
+            ?? throw new InvalidOperationException($"Workflow version {version.Id} has no statuses.");
         var done = statuses.FirstOrDefault(s => s.RequiresCompleteGuards && s.Category == TaskWorkflowStatusCategories.Terminal)
-            ?? statuses.First(s => s.Category is TaskWorkflowStatusCategories.Terminal or TaskWorkflowStatusCategories.Cancelled);
+            ?? statuses.FirstOrDefault(s => s.Category is TaskWorkflowStatusCategories.Terminal or TaskWorkflowStatusCategories.Cancelled)
+            ?? open;
         return new SpaceWorkflowSnapshot(def.Id, def.LatestPublishedVersion, version.Id, open.Id, done.Id);
     }
 
-    public Task<TaskWorkflowDefaultDto> GetDefaultForSpaceByDefinitionAsync(TaskWorkflowDefinition def, CancellationToken ct) =>
+    public Task<TaskWorkflowDefaultDto?> GetDefaultForSpaceByDefinitionAsync(TaskWorkflowDefinition def, CancellationToken ct) =>
         BuildDefaultDtoAsync(def, ct);
 
-    public async Task<TaskWorkflowDraftDocument> BuildDraftFromPublishedAsync(TaskWorkflowDefinition def, CancellationToken ct)
+    public async Task<TaskWorkflowDraftDocument?> BuildDraftFromPublishedAsync(TaskWorkflowDefinition def, CancellationToken ct)
     {
+        if (def.LatestPublishedVersion < 1)
+        {
+            return null;
+        }
+
         var version = await db.TaskWorkflowVersions.AsNoTracking()
-            .FirstAsync(v => v.DefinitionId == def.Id && v.Version == def.LatestPublishedVersion, ct).ConfigureAwait(false);
+            .FirstOrDefaultAsync(v => v.DefinitionId == def.Id && v.Version == def.LatestPublishedVersion, ct).ConfigureAwait(false);
+        if (version is null)
+        {
+            return null;
+        }
         var statusRows = await db.TaskWorkflowStatuses.AsNoTracking().Where(s => s.VersionId == version.Id).OrderBy(s => s.SortOrder).ToListAsync(ct).ConfigureAwait(false);
         var keyById = statusRows.ToDictionary(s => s.Id, s => s.Key);
         var statuses = statusRows.Select(s => new TaskWorkflowDraftStatusWrite(
@@ -115,10 +132,19 @@ public sealed class TaskWorkflowService(WikiDbContext db, ICurrentUser current, 
         return new TaskWorkflowDraftDocument(statuses, transitionWrites);
     }
 
-    private async Task<TaskWorkflowDefaultDto> BuildDefaultDtoAsync(TaskWorkflowDefinition def, CancellationToken ct)
+    private async Task<TaskWorkflowDefaultDto?> BuildDefaultDtoAsync(TaskWorkflowDefinition def, CancellationToken ct)
     {
+        if (def.LatestPublishedVersion < 1)
+        {
+            return null;
+        }
+
         var version = await db.TaskWorkflowVersions.AsNoTracking()
-            .FirstAsync(v => v.DefinitionId == def.Id && v.Version == def.LatestPublishedVersion, ct).ConfigureAwait(false);
+            .FirstOrDefaultAsync(v => v.DefinitionId == def.Id && v.Version == def.LatestPublishedVersion, ct).ConfigureAwait(false);
+        if (version is null)
+        {
+            return null;
+        }
         var statuses = await db.TaskWorkflowStatuses.AsNoTracking().Where(s => s.VersionId == version.Id).OrderBy(s => s.SortOrder)
             .Select(s => new TaskWorkflowStatusDto(s.Id, s.Key, s.Name, s.Category, s.Color)).ToListAsync(ct).ConfigureAwait(false);
         var transitions = await db.TaskWorkflowTransitions.AsNoTracking().Where(t => t.VersionId == version.Id).OrderBy(t => t.SortOrder)

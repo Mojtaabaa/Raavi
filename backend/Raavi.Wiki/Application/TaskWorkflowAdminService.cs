@@ -54,8 +54,11 @@ public sealed class TaskWorkflowAdminService(WikiDbContext db, SpaceService spac
         }
 
         await workflows.EnsureSpaceDefaultAsync(space.Space.Id, ct).ConfigureAwait(false);
-        // Load any workflow for this space (enabled or disabled); the admin panel shows it regardless.
-        var def = await db.TaskWorkflowDefinitions.AsNoTracking().FirstOrDefaultAsync(d => d.SpaceId == space.Space.Id, ct).ConfigureAwait(false);
+        // Prefer the enabled workflow; fall back to any workflow (disabled) so the admin panel can still show it.
+        var def = await db.TaskWorkflowDefinitions.AsNoTracking()
+            .Where(d => d.SpaceId == space.Space.Id)
+            .OrderByDescending(d => d.IsEnabled)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         if (def is null)
         {
             return Result<TaskWorkflowDefinitionDto>.Failure(NotFound);
@@ -145,7 +148,13 @@ public sealed class TaskWorkflowAdminService(WikiDbContext db, SpaceService spac
 
         def.MarkPublished(next, now);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return Result<TaskWorkflowDefaultDto>.Success(await workflows.GetDefaultForSpaceByDefinitionAsync(def, ct).ConfigureAwait(false));
+        var published = await workflows.GetDefaultForSpaceByDefinitionAsync(def, ct).ConfigureAwait(false);
+        if (published is null)
+        {
+            return Result<TaskWorkflowDefaultDto>.Failure(new Error("task.workflow.version_missing", "Published version data could not be loaded.", ErrorKind.Conflict));
+        }
+
+        return Result<TaskWorkflowDefaultDto>.Success(published);
     }
 
     public async Task<Result<TaskWorkflowDefinitionDto>> SetEnabledAsync(Guid definitionId, int expectedRevision, bool enabled, CancellationToken ct)
@@ -323,7 +332,8 @@ public sealed class TaskWorkflowAdminService(WikiDbContext db, SpaceService spac
                 draft = null;
             }
         }
-        else
+
+        if (draft is null)
         {
             draft = await workflows.BuildDraftFromPublishedAsync(def, ct).ConfigureAwait(false);
         }

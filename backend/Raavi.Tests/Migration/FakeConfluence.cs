@@ -33,6 +33,11 @@ public sealed class FakeConfluence : IConfluenceSourceFactory
 
     public List<string> AttachmentDownloads { get; } = [];
 
+    /// <summary>External images by URL → bytes, for testing external image download during migration.</summary>
+    public Dictionary<string, byte[]> ExternalImages { get; } = new(StringComparer.Ordinal);
+
+    public List<string> ExternalImageDownloads { get; } = [];
+
     /// <summary>A tiny but real PNG (signature + payload): the importer sniffs the type from the bytes, not from the source.</summary>
     public static byte[] Png(int size = 64) => [.. new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }, .. new byte[size]];
 
@@ -65,6 +70,8 @@ public sealed class FakeConfluence : IConfluenceSourceFactory
         Users.Clear();
         AttachmentDownloads.Clear();
         VersionDownloads.Clear();
+        ExternalImages.Clear();
+        ExternalImageDownloads.Clear();
         ExpectedToken = null;
     }
 
@@ -173,6 +180,18 @@ public sealed class FakeConfluence : IConfluenceSourceFactory
 
             data.AttachmentDownloads.Add(attachment.FileName);
             return Task.FromResult(data.Attachments.Values.SelectMany(x => x).First(a => a.Meta.Id == attachment.Id).Data);
+        }
+
+        public Task<byte[]> DownloadExternalAsync(Uri url, long maxBytes, CancellationToken cancellationToken)
+        {
+            Check();
+            if (data.ExternalImages.TryGetValue(url.AbsoluteUri, out var bytes))
+            {
+                data.ExternalImageDownloads.Add(url.AbsoluteUri);
+                return Task.FromResult(bytes);
+            }
+
+            throw new ConfluenceSourceException("attachment.external_failed", $"External image not registered: {url}");
         }
 
         public void Dispose()

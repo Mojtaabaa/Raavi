@@ -104,6 +104,9 @@ public interface IConfluenceSourceProvider : IDisposable
     /// <summary>Downloads one file into memory; fails with <c>attachment.too_large</c> when it exceeds <paramref name="maxBytes"/>.</summary>
     Task<byte[]> DownloadAttachmentAsync(SourceAttachment attachment, long maxBytes, CancellationToken cancellationToken);
 
+    /// <summary>Downloads an image from an external (non-source) URL. Used for inline external images found in page bodies.</summary>
+    Task<byte[]> DownloadExternalAsync(Uri url, long maxBytes, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<SourceComment>> ListCommentsAsync(string sourceContentId, CancellationToken cancellationToken);
 
     Task<SourceRestrictions> GetRestrictionsAsync(string sourceContentId, CancellationToken cancellationToken);

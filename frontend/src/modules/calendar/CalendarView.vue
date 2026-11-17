@@ -218,9 +218,11 @@ function toggleFavorite(id: string) {
 
 async function loadBoards() {
   loadFavorites()
+  const publicCalendarPromise = !spaceKey.value ? calendarApi.publicCalendar().catch(() => null) : Promise.resolve(null)
   const [active, archived] = await Promise.all([
     calendarApi.boards(spaceKey.value, false),
     showArchived.value ? calendarApi.boards(spaceKey.value, true) : Promise.resolve([] as CalendarBoard[]),
+    publicCalendarPromise,
   ])
   boards.value = active
   archivedBoards.value = archived.filter((b) => b.archivedAt)
@@ -1077,6 +1079,7 @@ function timelineHeight(o: Occurrence): string {
             <Checkbox :model-value="selectedIds.includes(b.id)" binary @update:model-value="(v: boolean) => toggleBoard(b.id, v)" />
             <span class="dot" :style="{ background: b.color }" aria-hidden="true" />
             <span dir="auto">{{ b.name }}</span>
+            <i v-if="b.scope === 'Organization'" class="pi pi-globe org-icon" :title="t('calendar.scopeOrg')" aria-hidden="true" />
           </label>
           <div class="board-actions">
             <Button :icon="favoriteIds.includes(b.id) ? 'pi pi-star-fill' : 'pi pi-star'" text rounded size="small" :aria-label="t('calendar.favorite')" data-testid="favorite-calendar" @click="toggleFavorite(b.id)" />
@@ -1610,6 +1613,7 @@ h2 { margin: 0 0 var(--raavi-space-2); font-size: 1rem; }
 .week-col.today { background: color-mix(in srgb, var(--raavi-primary, #2563eb) 6%, transparent); }
 .week-now { block-size: 2px; background: var(--raavi-danger, #dc2626); margin-block-end: var(--raavi-space-1); }
 .dot { inline-size: 0.75rem; block-size: 0.75rem; border-radius: 999px; flex: none; }
+.org-icon { font-size: 0.75rem; color: var(--raavi-text-muted); margin-inline-start: auto; flex-shrink: 0; }
 .month { min-inline-size: 10rem; font-size: 1.1rem; }
 .year { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: var(--raavi-space-2); }
 .year-month { display: grid; gap: var(--raavi-space-1); text-align: start; padding: var(--raavi-space-3); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); background: transparent; color: inherit; font: inherit; cursor: pointer; }

@@ -43,6 +43,9 @@ html.raavi-dark {
   --raavi-text-muted: #9aa3b5;
   --raavi-success: #4cc282;
   --raavi-danger: #ef6b5d;
+  /* Shadows on dark surfaces need higher opacity to remain visible. */
+  --raavi-shadow-1: 0 1px 3px rgb(0 0 0 / 0.35), 0 1px 4px rgb(0 0 0 / 0.25);
+  --raavi-shadow-2: 0 4px 16px rgb(0 0 0 / 0.45);
 }
 
 /* Icons follow the theme accent (--raavi-icon, set by themed palettes); the built-in themes leave them as they are.

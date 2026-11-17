@@ -170,7 +170,7 @@ public sealed class ConfluenceRestSource : IConfluenceSourceProvider, IDisposabl
     public async Task<IReadOnlyList<SourceSpace>> ListSpacesAsync(CancellationToken cancellationToken)
     {
         var spaces = new List<SourceSpace>();
-        await foreach (var item in PagedAsync("rest/api/space?type=global&status=current&expand=description.plain,homepage", cancellationToken).ConfigureAwait(false))
+        await foreach (var item in PagedAsync("rest/api/space?type=global,personal&status=current&expand=description.plain,homepage", cancellationToken).ConfigureAwait(false))
         {
             var key = item.GetProperty("key").GetString()!;
             var name = item.GetProperty("name").GetString() ?? key;
@@ -649,6 +649,68 @@ public sealed class ConfluenceRestSource : IConfluenceSourceProvider, IDisposabl
         finally
         {
             _gate.Release();
+        }
+    }
+
+    public async Task<byte[]> DownloadExternalAsync(Uri url, long maxBytes, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        if (url.Scheme is not ("http" or "https"))
+        {
+            throw new ConfluenceSourceException("attachment.external_failed", "Only http/https external images are supported.");
+        }
+
+        // Use a fresh client without the Confluence auth header; SSRF protection still applies via the handler.
+        using var client = new HttpClient(SourceHostPolicy.CreateHandler(), disposeHandler: true)
+        {
+            Timeout = _options.RequestTimeout,
+        };
+        client.DefaultRequestHeaders.Add("User-Agent", "Raavi/1.0 (migration image fetcher)");
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ConfluenceSourceException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new ConfluenceSourceException("attachment.external_failed", $"External image download failed: {ex.Message}");
+        }
+
+        using (response)
+        {
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new ConfluenceSourceException("attachment.external_failed", $"External image returned HTTP {(int)response.StatusCode}.");
+            }
+
+            if (response.Content.Headers.ContentLength > maxBytes)
+            {
+                throw new ConfluenceSourceException("attachment.too_large", "The external image is larger than the allowed size.");
+            }
+
+            var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            await using (stream.ConfigureAwait(false))
+            {
+                using var buffer = new MemoryStream();
+                var chunk = new byte[81920];
+                int read;
+                while ((read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
+                {
+                    if (buffer.Length + read > maxBytes)
+                    {
+                        throw new ConfluenceSourceException("attachment.too_large", "The external image is larger than the allowed size.");
+                    }
+
+                    buffer.Write(chunk, 0, read);
+                }
+
+                return buffer.ToArray();
+            }
         }
     }
 

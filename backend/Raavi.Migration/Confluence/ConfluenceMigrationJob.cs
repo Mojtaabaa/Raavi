@@ -370,11 +370,12 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
 
         private async Task<(int Imported, int Seen)> ProcessPageAsync(IConfluenceSourceProvider source, string system, Guid spaceId, SourcePage page, bool execute, CancellationToken ct)
         {
-            var result = await ProcessVersionsAsync(source, system, spaceId, page, execute, ct).ConfigureAwait(false);
+            var (imported, seen, externalImages) = await ProcessVersionsAsync(source, system, spaceId, page, execute, ct).ConfigureAwait(false);
             await ProcessAttachmentsAsync(source, system, page, execute, ct).ConfigureAwait(false);
+            await ProcessExternalImagesAsync(source, system, page, externalImages, execute, ct).ConfigureAwait(false);
             await ProcessRestrictionsAsync(source, system, page, execute, ct).ConfigureAwait(false);
             await ProcessCommentsAsync(source, system, page, execute, ct).ConfigureAwait(false);
-            return result;
+            return (imported, seen);
         }
 
         /// <summary>
@@ -652,11 +653,12 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
             }
         }
 
-        private async Task<(int Imported, int Seen)> ProcessVersionsAsync(IConfluenceSourceProvider source, string system, Guid spaceId, SourcePage page, bool execute, CancellationToken ct)
+        private async Task<(int Imported, int Seen, IReadOnlyList<SourceReference> ExternalImages)> ProcessVersionsAsync(IConfluenceSourceProvider source, string system, Guid spaceId, SourcePage page, bool execute, CancellationToken ct)
         {
             var skip = execute && !_reconvert ? await owner.importer.ImportedVersionsAsync(system, page.SourceContentId, ct).ConfigureAwait(false) : null;
             var versions = new List<ImportVersion>();
             var seen = 0;
+            IReadOnlyList<SourceReference> externalImages = [];
             await foreach (var v in source.StreamVersionsAsync(page.SourceContentId, ct, skip).ConfigureAwait(false))
             {
                 seen++;
@@ -680,6 +682,7 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
                 {
                     _attachmentRefs += converted.References.Count(r => r.Kind == ReferenceKind.Attachment);
                     _pageLinks += converted.References.Count(r => r.Kind == ReferenceKind.Page);
+                    externalImages = [.. converted.References.Where(r => r.Kind == ReferenceKind.ExternalImage)];
                 }
 
                 if (v.AuthorKey is not null || v.AuthorDisplayName is not null)
@@ -693,12 +696,12 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
 
             if (!execute)
             {
-                return (0, seen);
+                return (0, seen, externalImages);
             }
 
             if (versions.Count == 0)
             {
-                return (0, 0); // everything was imported before
+                return (0, 0, externalImages); // everything was imported before
             }
 
             var result = await owner.importer.ImportPageAsync(new ImportPageRequest(
@@ -710,7 +713,53 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
                 await EventAsync(MigrationEventLevel.Warning, "label.skipped", $"{page.SpaceKey}/{page.SourceContentId}", w, ct).ConfigureAwait(false);
             }
 
-            return (result.VersionsImported + result.VersionsRewritten, seen);
+            return (result.VersionsImported + result.VersionsRewritten, seen, externalImages);
+        }
+
+        private async Task ProcessExternalImagesAsync(IConfluenceSourceProvider source, string system, SourcePage page, IReadOnlyList<SourceReference> refs, bool execute, CancellationToken ct)
+        {
+            if (refs.Count == 0 || !execute)
+            {
+                return;
+            }
+
+            var have = await owner.importer.ImportedAttachmentIdsAsync(system, page.SourceContentId, ct).ConfigureAwait(false);
+            var batch = new List<ImportAttachment>();
+            var max = MaxAttachmentBytes;
+            foreach (var r in refs)
+            {
+                if (string.IsNullOrEmpty(r.FileName) || string.IsNullOrEmpty(r.Title))
+                {
+                    continue;
+                }
+
+                var id = Raavi.Application.Abstractions.Content.ImportIds.Attachment(owner.tenant.Tenant.TenantId, system, page.SourceContentId, r.FileName);
+                if (!_reconvert && have.Contains(id))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var url = new Uri(r.Title); // Title holds the original URL
+                    var bytes = await source.DownloadExternalAsync(url, max, ct).ConfigureAwait(false);
+                    _attFound++;
+                    _attBytes += bytes.LongLength;
+                    batch.Add(new ImportAttachment(r.FileName, bytes, DateTimeOffset.UtcNow));
+                }
+                catch (ConfluenceSourceException ex) when (ex.Code is not ("source.unauthorized" or "source.forbidden" or "source.unreachable"))
+                {
+                    _attFailed++;
+                    await EventAsync(MigrationEventLevel.Warning, ex.Code, $"{page.SpaceKey}/{page.SourceContentId} {r.Title}", ex.Message, ct).ConfigureAwait(false);
+                }
+            }
+
+            if (batch.Count > 0)
+            {
+                var stored = await owner.importer.ImportAttachmentsAsync(system, page.SourceContentId, batch, job.CreatedBy, _reconvert, ct).ConfigureAwait(false);
+                _attImported += stored.Created;
+                _attReplaced += stored.Replaced;
+            }
         }
 
         /// <summary>Pages whose parent is already earlier in the list (a page can only be imported below an existing parent).</summary>

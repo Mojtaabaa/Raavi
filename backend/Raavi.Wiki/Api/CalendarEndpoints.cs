@@ -18,6 +18,9 @@ public static class CalendarEndpoints
         ArgumentNullException.ThrowIfNull(api);
         var g = api.MapGroup("").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser).RequireRaaviFeature(RaaviFeatures.Calendar);
 
+        g.MapGet("/calendars/public", async (CalendarService svc, CancellationToken ct) =>
+            (await svc.EnsurePublicCalendarAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
         g.MapGet("/calendars", async (string? spaceKey, bool? includeArchived, CalendarService svc, CancellationToken ct) =>
             (await svc.ListCalendarsAsync(spaceKey, includeArchived == true, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 

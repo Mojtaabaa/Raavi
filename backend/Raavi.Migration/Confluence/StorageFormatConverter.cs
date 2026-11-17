@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -11,6 +12,7 @@ public enum ReferenceKind
     Page = 1,
     Attachment = 2,
     User = 3,
+    ExternalImage = 4,
 }
 
 /// <summary>A reference found in the source body that is resolved in the link pass (CONFLUENCE_MIGRATION.md §2.7).</summary>
@@ -182,7 +184,7 @@ public static partial class StorageFormatConverter
         return n.NamespaceName.Length == 0 && n.LocalName is "p" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" or "ul" or "ol" or "blockquote" or "pre" or "hr" or "table" or "div" or "fieldset";
     }
 
-    private static readonly HashSet<string> InlineMacros = new(StringComparer.OrdinalIgnoreCase) { "status", "anchor" };
+    private static readonly HashSet<string> InlineMacros = new(StringComparer.OrdinalIgnoreCase) { "status", "anchor", "color", "colour", "mention" };
 
     private static List<JsonNode> Block(XElement e, State state)
     {
@@ -333,6 +335,9 @@ public static partial class StorageFormatConverter
         var attachment = e.Element(Ri + "attachment");
         var url = e.Element(Ri + "url");
         var alt = Attr(e, "alt") ?? string.Empty;
+        int? width = int.TryParse(Attr(e, "width"), out var w) && w > 0 ? w : null;
+        int? height = int.TryParse(Attr(e, "height"), out var h) && h > 0 ? h : null;
+
         if (attachment is not null)
         {
             var file = attachment.Attribute(Ri + "filename")?.Value ?? string.Empty;
@@ -349,15 +354,79 @@ public static partial class StorageFormatConverter
                 state.Warn("image.other_page", $"The image '{file}' belongs to another page and was kept without a file.");
             }
 
-            return new JsonObject { ["type"] = "image", ["attrs"] = new JsonObject { ["attachmentId"] = id, ["alt"] = Cut(alt.Length > 0 ? alt : file, 500) } };
+            var attrs = new JsonObject { ["attachmentId"] = id, ["alt"] = Cut(alt.Length > 0 ? alt : file, 500) };
+            if (width is not null)
+            {
+                attrs["width"] = width.Value;
+            }
+
+            if (height is not null)
+            {
+                attrs["height"] = height.Value;
+            }
+
+            return new JsonObject { ["type"] = "image", ["attrs"] = attrs };
         }
 
-        // External images are not fetched or embedded (privacy, SSRF); keep the address as a link in a paragraph.
         var href = url?.Attribute(Ri + "value")?.Value;
+        // For HTTP/HTTPS images in a known context: download and store as a Raavi attachment so the image is self-contained.
+        if (!string.IsNullOrEmpty(href) && state.Context is { } imgCtx
+            && Uri.TryCreate(href, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
+        {
+            var syntheticFile = ExternalImageFileName(href);
+            var extId = Raavi.Application.Abstractions.Content.ImportIds.Attachment(imgCtx.TenantId, imgCtx.SourceSystem, imgCtx.PageSourceId, syntheticFile).ToString("D");
+            state.References.Add(new SourceReference(ReferenceKind.ExternalImage, null, href, syntheticFile, null));
+            var attrs = new JsonObject { ["attachmentId"] = extId, ["alt"] = Cut(alt.Length > 0 ? alt : href, 500) };
+            if (width is not null)
+            {
+                attrs["width"] = width.Value;
+            }
+
+            if (height is not null)
+            {
+                attrs["height"] = height.Value;
+            }
+
+            return new JsonObject { ["type"] = "image", ["attrs"] = attrs };
+        }
+
+        // No context or non-HTTP scheme: fall back to a link in a paragraph.
         state.Warn("image.external", "An external image was converted to a link.");
         return string.IsNullOrEmpty(href) || !IsSafeHref(href)
             ? Paragraph([Text(alt.Length > 0 ? alt : "[image]", [])])
             : Paragraph([Text(alt.Length > 0 ? alt : href, [LinkMark(href)])]);
+    }
+
+    private static string ExternalImageFileName(string url)
+    {
+        try
+        {
+            var urlHash = System.Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(url)))[..8];
+            var last = new Uri(url).Segments.Last().Trim('/');
+            var idx = last.IndexOf('?', StringComparison.Ordinal);
+            if (idx >= 0)
+            {
+                last = last[..idx];
+            }
+
+            var safe = new string([.. last.Where(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_')]);
+            if (safe.Length > 60)
+            {
+                safe = safe[..60];
+            }
+
+            if (safe.Length == 0)
+            {
+                safe = "image";
+            }
+
+            return $"__ext__{urlHash}_{safe}";
+        }
+        catch
+        {
+            var urlHash = System.Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(url)))[..8];
+            return $"__ext__{urlHash}_image";
+        }
     }
 
     // ── Macros ─────────────────────────────────────────────────────────────────────────────────
@@ -458,6 +527,71 @@ public static partial class StorageFormatConverter
                     var max = int.TryParse(Param("max") ?? Param("maxResults"), out var m) && m is >= 1 and <= 100 ? m : 20;
                     return [new JsonObject { ["type"] = "contentByLabel", ["attrs"] = new JsonObject { ["labels"] = Cut(string.Join(',', labels), 300), ["maxItems"] = max, ["currentSpaceOnly"] = selfOnly } }];
                 }
+
+            case "divider" or "pagebreak" or "page-break":
+                return [new JsonObject { ["type"] = "horizontalRule" }];
+
+            case "anchor":
+                return []; // inline anchors are stripped; block anchors are dropped silently
+
+            case "excerpt":
+                return body is null ? [] : Blocks(body.Nodes(), state);
+
+            case "page-tree" or "pagetree":
+                {
+                    var depth = int.TryParse(Param("depth"), out var ptd) && ptd is >= 1 and <= 5 ? ptd : 1;
+                    return [new JsonObject { ["type"] = "children", ["attrs"] = new JsonObject { ["depth"] = depth } }];
+                }
+
+            case "jira":
+                {
+                    var key = Param("key") ?? Param("issueKey") ?? string.Empty;
+                    if (string.IsNullOrEmpty(key))
+                    {
+                        return [UnsupportedMacro(e, name, state)];
+                    }
+
+                    return [Paragraph([Text(key, [])])];
+                }
+
+            case "gallery":
+                return []; // gallery is a visual attachment thumbnail grid — drop silently
+
+            case "excerpt-include":
+                {
+                    // Best-effort: if the page title is known, convert to a page include.
+                    var pageTitle = e.Descendants(Ri + "page").FirstOrDefault()?.Attribute(Ri + "content-title")?.Value?.Trim()
+                        ?? Param("0") ?? Param("page");
+                    if (string.IsNullOrEmpty(pageTitle))
+                    {
+                        return [UnsupportedMacro(e, name, state)];
+                    }
+
+                    var spaceKey = e.Descendants(Ri + "page").FirstOrDefault()?.Attribute(Ri + "space-key")?.Value?.Trim() ?? state.Context?.SpaceKey ?? string.Empty;
+                    state.References.Add(new SourceReference(ReferenceKind.Page, string.IsNullOrEmpty(spaceKey) ? null : spaceKey, pageTitle, null, null));
+                    return [new JsonObject
+                    {
+                        ["type"] = "include",
+                        ["attrs"] = new JsonObject
+                        {
+                            ["pageId"] = null,
+                            ["spaceKey"] = Cut(spaceKey, 50),
+                            ["title"] = Cut(pageTitle, 500),
+                        },
+                    }];
+                }
+
+            case "column" or "section":
+                return body is null ? [] : Blocks(body.Nodes(), state);
+
+            case "details" or "details-summary" or "purpose-based-layout":
+                return body is null ? [] : Blocks(body.Nodes(), state);
+
+            case "recently-updated" or "recently-updated-dashboard" or "contributors" or "contributors-summary"
+                or "change-history" or "pagetree-search" or "livesearch" or "nav-links" or "page-index"
+                or "search" or "create-from-template" or "tasklist" or "metadata-list" or "metadata"
+                or "roadmap" or "drawio" or "lucidchart" or "gliffy" or "iframe" or "html" or "widget":
+                return [UnsupportedMacro(e, name, state)];
 
             default:
                 return [UnsupportedMacro(e, name, state)];
@@ -662,10 +796,30 @@ public static partial class StorageFormatConverter
                     lifted.Add(Image(e, state));
                     return;
                 case "structured-macro" when InlineMacros.Contains(Attr(e, "name") ?? string.Empty):
-                    if (string.Equals(Attr(e, "name"), "status", StringComparison.OrdinalIgnoreCase))
                     {
+                        var macroName = Attr(e, "name") ?? string.Empty;
                         string? Param(string p) => e.Elements(Ac + "parameter").FirstOrDefault(x => Attr(x, "name") == p)?.Value;
-                        inline.AddNode(StatusNode(Param("title"), Param("colour")));
+                        if (string.Equals(macroName, "status", StringComparison.OrdinalIgnoreCase))
+                        {
+                            inline.AddNode(StatusNode(Param("title"), Param("colour")));
+                        }
+                        else if (string.Equals(macroName, "color", StringComparison.OrdinalIgnoreCase)
+                              || string.Equals(macroName, "colour", StringComparison.OrdinalIgnoreCase))
+                        {
+                            // Strip the color; keep the body text with existing marks.
+                            var colorBody = e.Element(Ac + "rich-text-body");
+                            if (colorBody is not null)
+                            {
+                                AddInlineChildren(colorBody, marks, inline, state);
+                            }
+                        }
+                        else if (string.Equals(macroName, "mention", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var key = Param("atlassian-user-key") ?? Param("userkey") ?? Param("username");
+                            var label = e.Element(Ac + "plain-text-link-body")?.Value?.Trim();
+                            inline.AddText("@" + (string.IsNullOrEmpty(label) ? key ?? "user" : label), marks);
+                        }
+                        // anchor: falls through — no output
                     }
 
                     return;

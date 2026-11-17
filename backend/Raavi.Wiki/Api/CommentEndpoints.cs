@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Notifications;
@@ -93,7 +94,7 @@ public static class CommentEndpoints
             return Results.NoContent();
         });
 
-        g.MapDelete("/notifications/push/subscribe", async (PushUnsubscribeRequest body, NotificationService svc, CancellationToken ct) =>
+        g.MapDelete("/notifications/push/subscribe", async ([FromBody] PushUnsubscribeRequest body, NotificationService svc, CancellationToken ct) =>
         {
             await svc.UnsubscribePushAsync(body, ct).ConfigureAwait(false);
             return Results.NoContent();

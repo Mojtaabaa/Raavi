@@ -672,6 +672,41 @@ public sealed class CalendarService(
         return cal;
     }
 
+    /// <summary>Ensures the workspace has at least one public (Organization-scope) calendar. Creates a default if none exists. Any authenticated user may call this.</summary>
+    public async Task<Result<CalendarDto>> EnsurePublicCalendarAsync(CancellationToken ct)
+    {
+        var existing = await db.Calendars.AsNoTracking()
+            .Where(c => c.Scope == CalendarScope.Organization && c.ArchivedAt == null)
+            .OrderByDescending(c => c.CreatedAt)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (existing is not null)
+        {
+            return Result<CalendarDto>.Success(ToCalendarDto(existing));
+        }
+
+        var cal = WikiCalendar.CreateOrganization("Public Calendar", null, "#8b5cf6", current.UserId, clock.UtcNow);
+        db.Calendars.Add(cal);
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateException)
+        {
+            // Concurrent creation race: re-read the one that won.
+            var race = await db.Calendars.AsNoTracking()
+                .Where(c => c.Scope == CalendarScope.Organization && c.ArchivedAt == null)
+                .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            if (race is not null)
+            {
+                return Result<CalendarDto>.Success(ToCalendarDto(race));
+            }
+
+            throw;
+        }
+
+        return Result<CalendarDto>.Success(ToCalendarDto(cal));
+    }
+
     public async Task<Result<IReadOnlyList<CalendarDto>>> ListCalendarsAsync(string? spaceKey, bool includeArchived, CancellationToken ct)
     {
         var q = db.Calendars.AsNoTracking().AsQueryable();

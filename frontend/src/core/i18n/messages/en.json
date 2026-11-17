@@ -41,8 +41,30 @@
                 "breadcrumbs":  "You are here",
                 "breadcrumbsMore":  "Show the hidden levels",
                 "more":  "More",
-                "display":  "Display (time zone, calendar)"
+                "display":  "Display (time zone, calendar)",
+                "branding":  "Branding & appearance"
             },
+    "branding":  {
+                     "title":  "Branding & appearance",
+                     "intro":  "Workspace primary color, welcome message, and square logo.",
+                     "primaryColor":  "Primary color",
+                     "primaryColorHint":  "Shown in the sidebar, buttons, and headings.",
+                     "secondaryColor":  "Secondary color",
+                     "secondaryColorHint":  "Optional — derived from the primary color when left blank.",
+                     "welcomeFa":  "Welcome message (Persian)",
+                     "welcomeEn":  "Welcome message (English)",
+                     "welcomePlaceholder":  "Shown on the home page.",
+                     "logo":  "Workspace logo",
+                     "logoHint":  "PNG, JPEG or WebP — 256 KB max — square.",
+                     "logoUpload":  "Choose logo",
+                     "logoRemove":  "Remove logo",
+                     "logoPreview":  "Logo preview",
+                     "logoUploaded":  "Logo uploaded successfully.",
+                     "logoRemoved":  "Logo removed.",
+                     "saved":  "Branding saved.",
+                     "colorReset":  "Reset",
+                     "preview":  "Color preview"
+                 },
     "common":  {
                    "save":  "Save",
                    "cancel":  "Cancel",
@@ -62,7 +84,10 @@
                    "confirmTitle":  "Confirm",
                    "empty":  "Nothing here yet.",
                    "saved":  "Saved",
-                   "edit":  "Edit"
+                   "edit":  "Edit",
+                   "remove":  "Remove",
+                   "search":  "Search",
+                   "loadMore":  "Load more"
                },
     "auth":  {
                  "signInTitle":  "Sign in to {name}",
@@ -356,7 +381,15 @@
                                 "not_found":  "Task not found.",
                                 "assignee_invalid":  "The assignee is not a member of this workspace.",
                                 "assignee_no_access":  "The assignee cannot view this space. Give them access first.",
-                                "content_invalid":  "The page must belong to the same space."
+                                "content_invalid":  "The page must belong to the same space.",
+                                "workflow":  {
+                                    "not_found":  "The task workflow for this space was not found.",
+                                    "no_draft":  "No draft has been saved. Save your changes before publishing.",
+                                    "draft_invalid":  "The workflow draft is corrupted and cannot be loaded.",
+                                    "version_missing":  "Published version data could not be found. The workflow may need to be rebuilt.",
+                                    "migrate_unknown_status":  "A task references a status from an old workflow version that no longer exists.",
+                                    "migrate_missing_key":  "The new workflow version is missing a status key that existing tasks use."
+                                }
                             },
                    "calendar":  {
                                     "title_invalid":  "An event needs a title of up to 200 characters.",
@@ -686,7 +719,8 @@
                               "type":  "Type",
                               "typePage":  "Page",
                               "typeFolder":  "Folder",
-                              "titleLabel":  "Title"
+                              "titleLabel":  "Title",
+                              "title":  "Page title"
                           },
                  "edit":  {
                               "createTitle":  "Create content",
@@ -730,6 +764,7 @@
                                  "Archive":  "Archive",
                                  "Delete":  "Delete",
                                  "Comment":  "Comment",
+                                 "Publish":  "Publish",
                                  "ManageTemplates":  "Templates",
                                  "ManagePermissions":  "Administer"
                              },
@@ -1032,7 +1067,10 @@
                                                      "Implements":  "Implements",
                                                      "Supersedes":  "Supersedes"
                                                  }
-                                   }
+                                   },
+                 "ai":  {
+                            "relatedPages":  "Related pages"
+                        }
              },
     "editor":  {
                    "label":  "Page content",
@@ -1161,9 +1199,6 @@
                                               "googlemaps":  "Full https://www.google.com/maps/embed… URL"
                                           }
                              },
-                   "status":  {
-                                  "defaultText":  "TODO"
-                              },
                    "ai":  {
                               "selected":  "{n} characters selected",
                               "summarize":  "Summarise selection",
@@ -1177,7 +1212,16 @@
                               "generate":  "Generate",
                               "suggestion":  "Suggestion",
                               "apply":  "Replace selection",
-                              "applied":  "Suggestion applied to the draft"
+                              "applied":  "Suggestion applied to the draft",
+                   "expand":  "Expand",
+                   "expandTitle":  "Expand selected text",
+                   "simplify":  "Simplify",
+                   "simplifyTitle":  "Simplify selected text",
+                   "fixGrammar":  "Fix grammar",
+                   "fixGrammarTitle":  "Fix grammar and spelling",
+                   "continue":  "Continue",
+                   "continueTitle":  "Continue writing",
+                   "insert":  "Insert"
                           },
                    "panel":  {
                                  "type":  "Panel type",
@@ -1207,6 +1251,7 @@
                                  "open":  "Open in the tracker"
                              },
                    "status":  {
+                                  "defaultText":  "TODO",
                                   "placeholder":  "STATUS",
                                   "text":  "Status text",
                                   "color":  "Colour",
@@ -1293,7 +1338,10 @@
                    "excerpt":  {
                                    "badge":  "Excerpt",
                                    "named":  "Excerpt name",
-                                   "placeholder":  "Optional excerpt name"
+                                   "placeholder":  "Optional excerpt name",
+                                   "addName":  "Add name",
+                                   "namePlaceholder":  "Excerpt name",
+                                   "rename":  "Rename"
                                },
                    "chart":  {
                                  "title":  "Chart",
@@ -1303,7 +1351,14 @@
                                  "values":  "Values (comma-separated)",
                                  "bar":  "Bar",
                                  "line":  "Line",
-                                 "pie":  "Pie"
+                                 "pie":  "Pie",
+                                 "type":  "Chart type",
+                                 "untitled":  "Untitled chart",
+                                 "edit":  "Edit chart",
+                                 "empty":  "No data to display",
+                                 "titleLabel":  "Title",
+                                 "labelsHint":  "e.g. Jan, Feb, Mar",
+                                 "valuesHint":  "e.g. 10, 25, 15"
                              },
                    "smartLink":  {
                                      "title":  "Smart link",
@@ -1316,7 +1371,17 @@
                                      "card":  "Card",
                                      "inline":  "Inline",
                                      "fetch":  "Fetch info",
-                                     "fetchFail":  "Could not fetch info"
+                                     "fetchFail":  "Could not fetch info",
+                                     "edit":  "Edit smart link",
+                                     "empty":  "No smart link configured",
+                                     "urlPlaceholder":  "URL (https://…)",
+                                     "titleLabel":  "Title",
+                                     "descriptionLabel":  "Description",
+                                     "imageLabel":  "Image",
+                                     "imageHint":  "Image URL (https://…)",
+                                     "layoutCard":  "Card",
+                                     "layoutInline":  "Inline",
+                                     "fetchError":  "Could not fetch info"
                                  },
                    "whiteboard":  {
                                       "id":  "Whiteboard id",
@@ -1779,6 +1844,7 @@
                      "gregorian":  "Gregorian",
                      "navigate":  "Change month",
                      "previous":  "Previous month",
+                     "prev":  "Previous",
                      "next":  "Next month",
                      "today":  "Today",
                      "new":  "New event",
@@ -2361,6 +2427,12 @@
                "verify":  "check important facts",
                "embeddingModel":  "Embedding model (smart search, optional)",
                "embeddingHelp":  "Leave empty for keyword search only. With a model (for example text-embedding-3-small) pages are also found by meaning; page text is sent to the provider to compute vectors.",
+               "wikiAsk":  {
+                               "open":  "Ask the wiki",
+                               "close":  "Close",
+                               "placeholder":  "Ask about this wiki…",
+                               "model":  "Model: {model}"
+                           },
                "index":  {
                              "title":  "Search index",
                              "summary":  "{pages} pages · {chunks} passages · {embedded} with vectors",
@@ -2484,7 +2556,13 @@
                                 "midnight":  "Midnight",
                                 "contrast":  "High contrast",
                                 "material":  "Material Design",
-                                "materialdark":  "Material Design (dark)"
+                                "materialdark":  "Material Design (dark)",
+                                "amber":  "Amber",
+                                "slate":  "Slate",
+                                "violet":  "Violet",
+                                "ruby":  "Ruby",
+                                "nordic":  "Nordic",
+                                "sunset":  "Sunset"
                             }
               },
     "crop":  {
@@ -2543,6 +2621,36 @@
                                    "too_large":  {
                                                      "1":  "Pick a smaller picture, or crop it tighter; the cropped logo must be under 256 KB."
                                                  }
+                               },
+                      "task":  {
+                                   "workflow":  {
+                                       "not_found":  {
+                                           "1":  "Reload the page (Ctrl+F5).",
+                                           "2":  "If you just created this space, wait a few seconds and try again.",
+                                           "3":  "If the problem persists, ask your system administrator to check the default task workflow."
+                                       },
+                                       "no_draft":  {
+                                           "1":  "Make your changes in the workflow editor.",
+                                           "2":  "Click 'Save draft' to save your changes.",
+                                           "3":  "Then click 'Publish'."
+                                       },
+                                       "draft_invalid":  {
+                                           "1":  "The saved draft is corrupted. Re-enter your workflow changes.",
+                                           "2":  "If the problem repeats, ask a system administrator to clear the draft from the database."
+                                       },
+                                       "version_missing":  {
+                                           "1":  "Reload the page.",
+                                           "2":  "If the problem persists, ask a system administrator to check the TaskWorkflowVersions table for this space."
+                                       },
+                                       "migrate_unknown_status":  {
+                                           "1":  "A task references a status from an old workflow version that no longer exists.",
+                                           "2":  "Ask a system administrator to update the task statuses or restore the old workflow version."
+                                       },
+                                       "migrate_missing_key":  {
+                                           "1":  "The new workflow version is missing a status key that existing tasks use.",
+                                           "2":  "Before publishing, make sure all status keys in the current version are also present in the new version."
+                                       }
+                                   }
                                }
                   },
     "publicDocs":  {
