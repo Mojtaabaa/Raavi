@@ -115,6 +115,19 @@ export async function apiRequest<T>(method: HttpMethod, path: string, body?: unk
   throw error
 }
 
+/** POST that returns a raw streaming Response (text/event-stream). Throws ApiError on HTTP error. */
+export async function apiStream(path: string, body: unknown): Promise<Response> {
+  const token = await antiforgeryToken()
+  const r = await send(apiUrl(path), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'X-XSRF-TOKEN': token },
+    credentials: 'same-origin',
+    body: JSON.stringify(body),
+  })
+  if (!r.ok) throw await toError(r)
+  return r
+}
+
 /** Multipart upload (attachments). Same antiforgery and error handling as {@link api}. */
 export async function apiUpload<T>(path: string, form: FormData, method: 'POST' | 'PUT' = 'POST'): Promise<T> {
   const r = await send(apiUrl(path), {

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <ProjectReference Include="..\Raavi.AI\Raavi.AI.csproj" />
     <ProjectReference Include="..\Raavi.Infrastructure\Raavi.Infrastructure.csproj" />
     <ProjectReference Include="..\Raavi.Application\Raavi.Application.csproj" />
     <ProjectReference Include="..\Raavi.Domain\Raavi.Domain.csproj" />

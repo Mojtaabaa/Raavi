@@ -1,4 +1,4 @@
-import { api, apiRequest } from './http'
+import { api, apiRequest, apiStream } from './http'
 
 export type AiPromptInputScope = 'Selection' | 'Page' | 'Both'
 export type AiPromptOutputType = 'Analysis' | 'TextGeneration' | 'ContentGeneration'
@@ -26,6 +26,12 @@ export interface AiPrompt {
   revision: number
   createdAt: string
   updatedAt: string
+}
+
+export interface AiPromptRunRequest {
+  selection?: string | null
+  pageId?: string | null
+  confirmed: boolean
 }
 
 export interface AiPromptWriteRequest {
@@ -73,4 +79,30 @@ export const aiPromptApi = {
   adminEnable: (id: string) => api<AiPrompt>('POST', `/admin/ai-prompts/${enc(id)}/enable`, {}),
   adminDisable: (id: string) => api<AiPrompt>('POST', `/admin/ai-prompts/${enc(id)}/disable`, {}),
   adminDelete: (id: string) => api<void>('DELETE', `/admin/ai-prompts/${enc(id)}`),
+
+  async *runStream(promptId: string, req: AiPromptRunRequest): AsyncGenerator<string> {
+    const response = await apiStream(`/ai-prompts/${enc(promptId)}/run`, req)
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const parts = buffer.split('\n\n')
+      buffer = parts.pop() ?? ''
+      for (const part of parts) {
+        if (!part.startsWith('data: ')) continue
+        const data = part.slice(6).trim()
+        if (data === '[DONE]') return
+        try {
+          const parsed = JSON.parse(data) as { text?: string; code?: string }
+          if (parsed.code) throw new Error(parsed.code)
+          if (parsed.text) yield parsed.text
+        } catch (e) {
+          if (e instanceof Error && e.message !== '') throw e
+        }
+      }
+    }
+  },
 }

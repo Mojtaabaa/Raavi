@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -39,6 +40,9 @@ public sealed record AiUsageDto(int TokensThisMonth, int RequestsThisMonth, int 
 /// (the current user's own View right), the key is protected per tenant and never returned or logged, and no prompt or answer is stored.
 /// </summary>
 public sealed record AiCompletion(string Text, string Model, int PromptTokens, int CompletionTokens);
+
+/// <summary>Resolved endpoint + guard state from <see cref="AiService.BeginStreamAsync"/>; pass to <see cref="AiService.StreamAsync"/>.</summary>
+public sealed record AiStreamHandle(AiEndpoint Endpoint, int MaxTokens, string Feature, Guid UserId, DateTimeOffset StartedAt);
 
 public sealed class AiService(
     AiDbContext db,
@@ -383,6 +387,68 @@ public sealed class AiService(
             await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
             return Result<AiCompletion>.Failure(new Error(ex.Code, ex.Message, ErrorKind.Unavailable));
         }
+    }
+
+    // ── Streaming (AI prompt execution) ──────────────────────────────────────────────────────
+
+    /// <summary>Rate-limit, quota and key checks before a streaming request. Returns a handle to pass to <see cref="StreamAsync"/>.</summary>
+    public async Task<Result<AiStreamHandle>> BeginStreamAsync(string feature, int? maxTokensOverride, CancellationToken ct)
+    {
+        var settings = await db.Settings.AsNoTracking().FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (settings is not { Enabled: true, ProtectedApiKey: not null } || !hosts.IsConfigured)
+        {
+            return Result<AiStreamHandle>.Failure(NotConfigured);
+        }
+
+        var now = clock.UtcNow;
+        var hourAgo = now.AddHours(-1);
+        if (await db.Usage.CountAsync(u => u.UserId == current.UserId && u.At >= hourAgo, ct).ConfigureAwait(false) >= options.Value.MaxRequestsPerUserPerHour)
+        {
+            return Result<AiStreamHandle>.Failure(RateLimited);
+        }
+
+        if (settings.MonthlyTokenCap > 0 && await TokensSinceAsync(MonthStart(now), ct).ConfigureAwait(false) >= settings.MonthlyTokenCap)
+        {
+            return Result<AiStreamHandle>.Failure(QuotaExceeded);
+        }
+
+        var baseUrl = hosts.TryValidate(settings.BaseUrl, out _);
+        if (baseUrl is null)
+        {
+            return Result<AiStreamHandle>.Failure(NotConfigured);
+        }
+
+        string apiKey;
+        try
+        {
+            apiKey = Protector.Unprotect(settings.ProtectedApiKey);
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            return Result<AiStreamHandle>.Failure(new Error("ai.key_unreadable", "The stored API key cannot be read; enter it again.", ErrorKind.Conflict));
+        }
+
+        var maxTokens = maxTokensOverride ?? settings.MaxOutputTokensPerRequest;
+        return Result<AiStreamHandle>.Success(new AiStreamHandle(new AiEndpoint(baseUrl, settings.Model, apiKey), maxTokens, feature, current.UserId, now));
+    }
+
+    /// <summary>Stream tokens from the provider. Records an approximate usage row on successful completion.</summary>
+    public async IAsyncEnumerable<string> StreamAsync(AiStreamHandle handle, IReadOnlyList<AiMessage> messages, [EnumeratorCancellation] CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(handle);
+        ArgumentNullException.ThrowIfNull(messages);
+
+        var totalChars = 0;
+        await foreach (var chunk in chat.StreamAsync(handle.Endpoint, messages, handle.MaxTokens, ct).ConfigureAwait(false))
+        {
+            totalChars += chunk.Length;
+            yield return chunk;
+        }
+
+        var promptTokens = Math.Max(1, messages.Sum(m => m.Content.Length) / 4);
+        var completionTokens = Math.Clamp(totalChars / 4, 1, handle.MaxTokens);
+        db.Usage.Add(AiUsage.Record(handle.UserId, handle.Feature, handle.Endpoint.Model, promptTokens, completionTokens, AiOutcome.Succeeded, null, handle.StartedAt));
+        await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>Whether the workspace has switched AI on with a usable key (no secrets involved).</summary>

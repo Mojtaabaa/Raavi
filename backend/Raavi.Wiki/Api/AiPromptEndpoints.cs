@@ -1,6 +1,8 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Raavi.AI;
 using Raavi.Application.Abstractions.Authorization;
 using Raavi.Infrastructure.Http;
 using Raavi.Wiki.Application;
@@ -18,6 +20,53 @@ public static class AiPromptEndpoints
         // ── User-facing ───────────────────────────────────────────────────
         g.MapGet("/ai-prompts", async (AiPromptService svc, CancellationToken ct) =>
             (await svc.ListEnabledAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPost("/ai-prompts/{id:guid}/run", async (Guid id, AiPromptRunRequest body, AiPromptService svc, AiService ai, HttpContext http, CancellationToken ct) =>
+        {
+            var prep = await svc.PrepareRunAsync(id, body, ct).ConfigureAwait(false);
+            if (!prep.IsSuccess)
+            {
+                return prep.Error!.ToProblem();
+            }
+
+            var begin = await ai.BeginStreamAsync("ai_prompt", prep.Value.Prompt.MaxOutputTokens, ct).ConfigureAwait(false);
+            if (!begin.IsSuccess)
+            {
+                return begin.Error!.ToProblem();
+            }
+
+            http.Response.StatusCode = 200;
+            http.Response.ContentType = "text/event-stream; charset=utf-8";
+            http.Response.Headers.CacheControl = "no-cache";
+            http.Response.Headers["X-Accel-Buffering"] = "no";
+
+            try
+            {
+                await foreach (var chunk in ai.StreamAsync(begin.Value, prep.Value.Messages, ct).ConfigureAwait(false))
+                {
+                    var line = $"data: {JsonSerializer.Serialize(new { text = chunk })}\n\n";
+                    await http.Response.WriteAsync(line, ct).ConfigureAwait(false);
+                    await http.Response.Body.FlushAsync(ct).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return Results.Empty;
+            }
+            catch (AiProviderException ex)
+            {
+                if (!http.Response.HasStarted)
+                {
+                    return Results.Problem(title: ex.Message, statusCode: 503);
+                }
+
+                await http.Response.WriteAsync($"event: error\ndata: {JsonSerializer.Serialize(new { code = ex.Code, message = ex.Message })}\n\n", CancellationToken.None).ConfigureAwait(false);
+            }
+
+            await http.Response.WriteAsync("data: [DONE]\n\n", CancellationToken.None).ConfigureAwait(false);
+            await http.Response.Body.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+            return Results.Empty;
+        });
 
         // ── Admin CRUD ────────────────────────────────────────────────────
         g.MapGet("/admin/ai-prompts", async (string? q, bool? enabled, string? category, int? skip, int? take, AiPromptService svc, CancellationToken ct) =>

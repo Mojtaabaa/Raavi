@@ -3432,6 +3432,13 @@
                                    "All":  "Everyone",
                                    "Editors":  "Editors",
                                    "Admins":  "Admins only"
-                               }
+                               },
+                     "run":  {
+                                "consent":  "I confirm that this content may be sent to the AI service.",
+                                "generate":  "Generate",
+                                "apply":  "Apply to editor",
+                                "copy":  "Copy",
+                                "pagePrompts":  "AI prompts:"
+                            }
                  }
 }

@@ -25,9 +25,11 @@ import type { EditorTextSelection } from '@/modules/editor/components/RaaviEdito
 import type { CollaborationTarget } from '@/modules/editor/collaboration'
 import EditorAiDialog, { type EditorAiAction } from '@/modules/ai/EditorAiDialog.vue'
 import { aiApi } from '@/core/api/ai'
+import { aiPromptApi, type AiPrompt } from '@/core/api/ai-prompts'
 import { useAuthStore } from '@/stores/auth'
 import { useSpaceContext } from '../spaceContext'
 import PageQuickTaskDialog from '../components/PageQuickTaskDialog.vue'
+import PromptRunPanel from '../components/PromptRunPanel.vue'
 
 /**
  * Create (title, type, template → private draft page) or edit the shared draft of a page (ADR-019). Every change is
@@ -53,9 +55,16 @@ const aiAvailable = ref(false)
 const aiAction = ref<EditorAiAction | null>(null)
 const canCreateTask = ref(false)
 const taskCreateOpen = ref(false)
+const selectionPrompts = ref<AiPrompt[]>([])
+const pagePrompts = ref<AiPrompt[]>([])
+const activePrompt = ref<AiPrompt | null>(null)
 
 onMounted(() => {
   void aiApi.status().then((s) => (aiAvailable.value = s.available)).catch(() => (aiAvailable.value = false))
+  void aiPromptApi.list().then((prompts) => {
+    selectionPrompts.value = prompts.filter((p) => p.isEnabled && p.allowOnSelection)
+    pagePrompts.value = prompts.filter((p) => p.isEnabled && p.allowOnPage)
+  }).catch(() => {})
 })
 
 function onSelectionText(sel: EditorTextSelection | null) {
@@ -70,6 +79,19 @@ function applyAi(text: string, from: number, to: number, replace = true) {
   }
   aiAction.value = null
   textSel.value = null
+  toast.add({ severity: 'success', summary: t('editor.ai.applied'), life: 2500 })
+}
+
+function applyPromptResult(text: string) {
+  if (textSel.value) {
+    editorRef.value?.replaceRange(textSel.value.from, textSel.value.to, text)
+  } else {
+    // Insert at end of document
+    const len = editorRef.value as unknown as { getCharacterCount?: () => number }
+    const pos = len?.getCharacterCount?.() ?? 0
+    editorRef.value?.replaceRange(pos, pos, '\n' + text)
+  }
+  activePrompt.value = null
   toast.add({ severity: 'success', summary: t('editor.ai.applied'), life: 2500 })
 }
 
@@ -508,7 +530,7 @@ function close() {
     </Message>
     <p v-if="draft.contributors.length" class="muted small">{{ t('wiki.draft.contributors', { names: draft.contributors.join('، ') }) }}</p>
 
-    <div v-if="textSel && page?.rights.canEdit && (aiAvailable || canCreateTask)" class="ai-bar" data-testid="editor-ai-bar">
+    <div v-if="textSel && page?.rights.canEdit && (aiAvailable || canCreateTask || selectionPrompts.length)" class="ai-bar" data-testid="editor-ai-bar">
       <span class="muted">{{ t('editor.ai.selected', { n: textSel.text.length }) }}</span>
       <Button v-if="canCreateTask" size="small" text icon="pi pi-check-square" :label="t('tasks.pagePanel.createFromSelection')" data-testid="editor-task-create" @click="taskCreateOpen = true" />
       <Button v-if="aiAvailable" size="small" text icon="pi pi-align-left" :label="t('editor.ai.summarize')" data-testid="editor-ai-summarize" @click="aiAction = 'summarize'" />
@@ -517,6 +539,31 @@ function close() {
       <Button v-if="aiAvailable" size="small" text icon="pi pi-minus-circle" :label="t('editor.ai.simplify')" data-testid="editor-ai-simplify" @click="aiAction = 'simplify'" />
       <Button v-if="aiAvailable" size="small" text icon="pi pi-check" :label="t('editor.ai.fixGrammar')" data-testid="editor-ai-fix-grammar" @click="aiAction = 'fix_grammar'" />
       <Button v-if="aiAvailable" size="small" text icon="pi pi-forward" :label="t('editor.ai.continue')" data-testid="editor-ai-continue" @click="aiAction = 'continue'" />
+      <template v-if="selectionPrompts.length">
+        <span class="ai-bar-sep" />
+        <Button
+          v-for="p in selectionPrompts"
+          :key="p.id"
+          size="small"
+          text
+          :icon="p.icon ? `pi ${p.icon}` : 'pi pi-bolt'"
+          :label="p.name"
+          @click="activePrompt = p"
+        />
+      </template>
+    </div>
+
+    <div v-if="page && pagePrompts.length && page.rights.canEdit" class="page-prompt-bar">
+      <span class="muted">{{ t('aiPrompts.run.pagePrompts') }}</span>
+      <Button
+        v-for="p in pagePrompts"
+        :key="p.id"
+        size="small"
+        text
+        :icon="p.icon ? `pi ${p.icon}` : 'pi pi-bolt'"
+        :label="p.name"
+        @click="activePrompt = p; textSel = null"
+      />
     </div>
 
     <RaaviEditor
@@ -551,6 +598,14 @@ function close() {
       :page-id="page.id"
       :selection="textSel?.text ?? null"
       :preset-title="textSel?.text.slice(0, 500) ?? null"
+    />
+
+    <PromptRunPanel
+      :prompt="activePrompt"
+      :selection="textSel?.text ?? null"
+      :page-id="activePrompt?.allowOnPage && !textSel ? (page?.id ?? null) : null"
+      @close="activePrompt = null"
+      @apply="applyPromptResult"
     />
 
     <Dialog v-model:visible="publishOpen" modal :header="t('wiki.publish.title')" :style="{ inlineSize: 'min(30rem, 95vw)' }">
