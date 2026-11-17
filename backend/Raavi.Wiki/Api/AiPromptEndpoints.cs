@@ -40,14 +40,27 @@ public static class AiPromptEndpoints
             http.Response.Headers.CacheControl = "no-cache";
             http.Response.Headers["X-Accel-Buffering"] = "no";
 
+            var startedAt = DateTimeOffset.UtcNow;
+            var outputBuilder = new System.Text.StringBuilder();
             try
             {
                 await foreach (var chunk in ai.StreamAsync(begin.Value, prep.Value.Messages, ct).ConfigureAwait(false))
                 {
+                    outputBuilder.Append(chunk);
                     var line = $"data: {JsonSerializer.Serialize(new { text = chunk })}\n\n";
                     await http.Response.WriteAsync(line, ct).ConfigureAwait(false);
                     await http.Response.Body.FlushAsync(ct).ConfigureAwait(false);
                 }
+
+                await svc.RecordExecutionAsync(
+                    id,
+                    prep.Value.InputScope,
+                    prep.Value.PageId,
+                    prep.Value.InputLength,
+                    outputBuilder.Length,
+                    0, 0,
+                    startedAt,
+                    CancellationToken.None).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -98,5 +111,8 @@ public static class AiPromptEndpoints
 
         g.MapDelete("/admin/ai-prompts/{id:guid}", async (Guid id, AiPromptService svc, CancellationToken ct) =>
             (await svc.DeleteAsync(id, ct).ConfigureAwait(false)).ToHttp());
+
+        g.MapGet("/admin/ai-prompts/{id:guid}/stats", async (Guid id, AiPromptService svc, CancellationToken ct) =>
+            (await svc.AdminStatsAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
     }
 }

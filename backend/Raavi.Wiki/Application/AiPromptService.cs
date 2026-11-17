@@ -35,6 +35,23 @@ public sealed record AiPromptDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
+public sealed record AiPromptExecutionDto(
+    Guid UserId,
+    string InputScope,
+    Guid? PageId,
+    int InputLength,
+    int OutputLength,
+    int PromptTokens,
+    int CompletionTokens,
+    DateTimeOffset ExecutedAt);
+
+public sealed record AiPromptStatsDto(
+    Guid PromptId,
+    string PromptName,
+    int TotalRuns,
+    int TotalTokens,
+    IReadOnlyList<AiPromptExecutionDto> RecentRuns);
+
 public sealed record AiPromptRunRequest(
     string? Selection,
     Guid? PageId,
@@ -42,7 +59,10 @@ public sealed record AiPromptRunRequest(
 
 public sealed record AiPromptRunContext(
     AiPromptDto Prompt,
-    IReadOnlyList<AiMessage> Messages);
+    IReadOnlyList<AiMessage> Messages,
+    string InputScope,
+    Guid? PageId,
+    int InputLength);
 
 public sealed record AiPromptWriteRequest(
     string Name,
@@ -250,6 +270,46 @@ public sealed class AiPromptService(
         return Result.Success();
     }
 
+    // ── Execution stats (Phase C) ─────────────────────────────────────────
+
+    public async Task RecordExecutionAsync(
+        Guid promptId, string inputScope, Guid? pageId,
+        int inputLength, int outputLength, int promptTokens, int completionTokens,
+        DateTimeOffset executedAt, CancellationToken ct)
+    {
+        var row = WikiAiPromptExecution.Record(
+            promptId, current.UserId, inputScope, pageId,
+            inputLength, outputLength, promptTokens, completionTokens, executedAt);
+        db.AiPromptExecutions.Add(row);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<Result<AiPromptStatsDto>> AdminStatsAsync(Guid promptId, CancellationToken ct)
+    {
+        if (!await IsAdminAsync(ct).ConfigureAwait(false))
+        {
+            return Result<AiPromptStatsDto>.Failure(Forbidden);
+        }
+
+        var prompt = await db.AiPrompts.AsNoTracking().FirstOrDefaultAsync(x => x.Id == promptId, ct).ConfigureAwait(false);
+        if (prompt is null)
+        {
+            return Result<AiPromptStatsDto>.Failure(NotFound);
+        }
+
+        var since = DateTimeOffset.UtcNow.AddDays(-30);
+        var rows = await db.AiPromptExecutions.AsNoTracking()
+            .Where(e => e.PromptId == promptId && e.ExecutedAt >= since)
+            .OrderByDescending(e => e.ExecutedAt)
+            .Take(200)
+            .Select(e => new AiPromptExecutionDto(e.UserId, e.InputScope, e.PageId, e.InputLength, e.OutputLength, e.PromptTokens, e.CompletionTokens, e.ExecutedAt))
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var totalRuns = rows.Count;
+        var totalTokens = rows.Sum(r => r.PromptTokens + r.CompletionTokens);
+        return Result<AiPromptStatsDto>.Success(new AiPromptStatsDto(prompt.Id, prompt.Name, totalRuns, totalTokens, rows));
+    }
+
     // ── User-facing (non-admin): list enabled prompts ─────────────────────
 
     public async Task<Result<IReadOnlyList<AiPromptDto>>> ListEnabledAsync(CancellationToken ct)
@@ -292,6 +352,8 @@ public sealed class AiPromptService(
         }
 
         string content;
+        string scopeLabel;
+        Guid? resolvedPageId = null;
         string contentTitle;
 
         if (!string.IsNullOrWhiteSpace(req.Selection))
@@ -303,6 +365,7 @@ public sealed class AiPromptService(
 
             content = req.Selection.Trim();
             contentTitle = string.Empty;
+            scopeLabel = "selection";
         }
         else if (req.PageId.HasValue)
         {
@@ -335,6 +398,8 @@ public sealed class AiPromptService(
 
             content = page.Text;
             contentTitle = page.Title;
+            scopeLabel = "page";
+            resolvedPageId = req.PageId;
         }
         else
         {
@@ -347,7 +412,7 @@ public sealed class AiPromptService(
         }
 
         var messages = BuildRunMessages(prompt, content, contentTitle);
-        return Result<AiPromptRunContext>.Success(new AiPromptRunContext(ToDto(prompt), messages));
+        return Result<AiPromptRunContext>.Success(new AiPromptRunContext(ToDto(prompt), messages, scopeLabel, resolvedPageId, content.Length));
     }
 
     private static IReadOnlyList<AiMessage> BuildRunMessages(WikiAiPrompt prompt, string content, string contentTitle)

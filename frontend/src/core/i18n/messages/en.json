@@ -3438,7 +3438,9 @@
                                 "generate":  "Generate",
                                 "apply":  "Apply to editor",
                                 "copy":  "Copy",
-                                "pagePrompts":  "AI prompts:"
+                                "pagePrompts":  "AI prompts:",
+                                "applyConfirmTitle":  "Apply AI result?",
+                                "applyConfirmMessage":  "This will replace your current selection or insert text at the end of the document. Continue?"
                             }
                  }
 }

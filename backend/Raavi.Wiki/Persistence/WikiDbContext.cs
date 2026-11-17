@@ -155,6 +155,7 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
     public DbSet<BlogMeta> BlogMeta => Set<BlogMeta>();
 
     public DbSet<WikiAiPrompt> AiPrompts => Set<WikiAiPrompt>();
+    public DbSet<WikiAiPromptExecution> AiPromptExecutions => Set<WikiAiPromptExecution>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -1012,6 +1013,17 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.Property(x => x.AccessLevel).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
             b.Property(x => x.Revision).IsConcurrencyToken();
             b.HasIndex(x => new { x.TenantId, x.IsEnabled, x.SortOrder });
+        });
+
+        modelBuilder.Entity<WikiAiPromptExecution>(b =>
+        {
+            b.ToTable("AiPromptExecutions", "content");
+            b.HasKey("Id").IsClustered(false);
+            b.Property<Guid>("Id").ValueGeneratedNever();
+            b.HasAlternateKey("TenantId", "Id").IsClustered();
+            b.Property(x => x.InputScope).HasMaxLength(20).IsUnicode(false);
+            b.HasIndex(x => new { x.TenantId, x.ExecutedAt });
+            b.HasIndex(x => new { x.PromptId, x.ExecutedAt });
         });
 
         modelBuilder.ConfigureOutbox("content");

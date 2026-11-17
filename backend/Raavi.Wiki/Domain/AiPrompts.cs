@@ -23,6 +23,53 @@ public enum AiPromptAccessLevel
     Admins = 3,
 }
 
+/// <summary>Records one execution of a <see cref="WikiAiPrompt"/> for audit and usage tracking.</summary>
+public sealed class WikiAiPromptExecution : ITenantOwned
+{
+    private WikiAiPromptExecution() { }
+
+    public Guid Id { get; private set; }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid PromptId { get; private set; }
+
+    public Guid UserId { get; private set; }
+
+    public string InputScope { get; private set; } = string.Empty;
+
+    public Guid? PageId { get; private set; }
+
+    public int InputLength { get; private set; }
+
+    public int OutputLength { get; private set; }
+
+    public int PromptTokens { get; private set; }
+
+    public int CompletionTokens { get; private set; }
+
+    public DateTimeOffset ExecutedAt { get; private set; }
+
+    public static WikiAiPromptExecution Record(
+        Guid promptId, Guid userId, string inputScope, Guid? pageId,
+        int inputLength, int outputLength, int promptTokens, int completionTokens, DateTimeOffset executedAt)
+    {
+        return new WikiAiPromptExecution
+        {
+            Id = Guid.NewGuid(),
+            PromptId = promptId,
+            UserId = userId,
+            InputScope = inputScope,
+            PageId = pageId,
+            InputLength = inputLength,
+            OutputLength = outputLength,
+            PromptTokens = promptTokens,
+            CompletionTokens = completionTokens,
+            ExecutedAt = executedAt,
+        };
+    }
+}
+
 /// <summary>
 /// A reusable AI prompt template that can be run on selected text or an entire page.
 /// Defined by admins; executed by users according to AccessLevel.

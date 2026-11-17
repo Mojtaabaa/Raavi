@@ -28,6 +28,7 @@ const streaming = ref(false)
 const result = ref('')
 const done = ref(false)
 const error = ref('')
+const applyConfirmVisible = ref(false)
 
 watch(
   () => props.prompt,
@@ -70,8 +71,17 @@ async function run() {
 }
 
 function apply() {
+  if (props.prompt?.requiresApplyConfirmation) {
+    applyConfirmVisible.value = true
+    return
+  }
+  doApply()
+}
+
+function doApply() {
   emit('apply', result.value)
   open.value = false
+  applyConfirmVisible.value = false
 }
 
 function copyResult() {
@@ -85,6 +95,19 @@ function onClose() {
 </script>
 
 <template>
+  <Dialog
+    v-model:visible="applyConfirmVisible"
+    modal
+    :header="t('aiPrompts.run.applyConfirmTitle')"
+    :style="{ width: '420px' }"
+  >
+    <p>{{ t('aiPrompts.run.applyConfirmMessage') }}</p>
+    <template #footer>
+      <Button :label="t('common.cancel')" text @click="applyConfirmVisible = false" />
+      <Button :label="t('aiPrompts.run.apply')" icon="pi pi-check" @click="doApply" />
+    </template>
+  </Dialog>
+
   <Dialog
     v-model:visible="open"
     modal
