@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import Checkbox from 'primevue/checkbox'
+import { marked } from 'marked'
 import { errorMessage } from '@/core/api/errors'
 import { aiPromptApi, type AiPrompt } from '@/core/api/ai-prompts'
 
@@ -92,6 +93,15 @@ function copyResult() {
 function onClose() {
   emit('close')
 }
+
+const isMarkdown = computed(() =>
+  props.prompt?.outputType === 'TextGeneration' || props.prompt?.outputType === 'ContentGeneration',
+)
+
+const renderedHtml = computed(() => {
+  if (!isMarkdown.value || !result.value) return ''
+  return marked.parse(result.value, { async: false }) as string
+})
 </script>
 
 <template>
@@ -124,7 +134,10 @@ function onClose() {
       </div>
 
       <div v-if="result" class="result-box">
-        <pre class="result-text">{{ result }}</pre>
+        <!-- Markdown render for TextGeneration / ContentGeneration -->
+        <div v-if="isMarkdown && done" class="result-md" v-html="renderedHtml" />
+        <!-- Plain text while streaming or for Analysis -->
+        <pre v-else class="result-text">{{ result }}</pre>
         <span v-if="streaming" class="cursor" aria-hidden="true">▌</span>
       </div>
 
@@ -167,4 +180,12 @@ function onClose() {
 .cursor { animation: blink 1s step-end infinite; color: var(--primary-color); font-size: 1rem; }
 @keyframes blink { 50% { opacity: 0; } }
 .run-error { color: var(--red-500); margin: 0; font-size: 0.9rem; }
+.result-md { font-size: 0.9rem; line-height: 1.7; }
+.result-md :deep(h1), .result-md :deep(h2), .result-md :deep(h3) { margin: 0.75rem 0 0.25rem; font-size: 1rem; font-weight: 600; }
+.result-md :deep(p) { margin: 0 0 0.5rem; }
+.result-md :deep(ul), .result-md :deep(ol) { margin: 0 0 0.5rem 1.25rem; padding: 0; }
+.result-md :deep(li) { margin-bottom: 0.2rem; }
+.result-md :deep(code) { background: var(--surface-100); border-radius: 3px; padding: 0.1rem 0.3rem; font-size: 0.85em; font-family: monospace; }
+.result-md :deep(pre) { background: var(--surface-100); border-radius: 4px; padding: 0.75rem; overflow-x: auto; margin: 0.5rem 0; }
+.result-md :deep(blockquote) { border-inline-start: 3px solid var(--surface-border); margin: 0.5rem 0; padding-inline-start: 0.75rem; color: var(--raavi-text-muted); }
 </style>

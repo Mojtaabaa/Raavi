@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { marked } from 'marked'
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from 'primevue/usetoast'
@@ -24,6 +25,13 @@ const saving = ref(false)
 const showStats = ref(false)
 const statsLoading = ref(false)
 const stats = ref<AiPromptStatsDto | null>(null)
+
+// Admin test-run
+const testInput = ref('')
+const testResult = ref('')
+const testStreaming = ref(false)
+const testDone = ref(false)
+const testError = ref('')
 
 const blankForm = (): AiPromptWriteRequest => ({
   name: '',
@@ -75,14 +83,42 @@ async function load() {
   }
 }
 
+function resetTest() {
+  testInput.value = ''
+  testResult.value = ''
+  testDone.value = false
+  testError.value = ''
+  testStreaming.value = false
+}
+
 function openNew() {
   editing.value = 'new'
   form.value = blankForm()
+  resetTest()
   showEdit.value = true
+}
+
+async function runTest() {
+  if (editing.value === 'new' || !editing.value) return
+  testResult.value = ''
+  testDone.value = false
+  testError.value = ''
+  testStreaming.value = true
+  try {
+    for await (const chunk of aiPromptApi.runStream(editing.value.id, { selection: testInput.value || undefined, confirmed: true })) {
+      testResult.value += chunk
+    }
+    testDone.value = true
+  } catch (e) {
+    testError.value = errorMessage(e, t, te)
+  } finally {
+    testStreaming.value = false
+  }
 }
 
 function openEdit(row: AiPrompt) {
   editing.value = row
+  resetTest()
   form.value = {
     name: row.name,
     description: row.description,
@@ -335,6 +371,32 @@ onMounted(load)
           </label>
         </div>
       </div>
+      <!-- Test run (only for saved prompts) -->
+      <div v-if="editing !== 'new'" class="test-run-section">
+        <h4 class="test-run-title">{{ t('aiPrompts.testRun.title') }}</h4>
+        <div class="field">
+          <label>{{ t('aiPrompts.testRun.input') }}</label>
+          <Textarea v-model="testInput" class="w-full" rows="3" :placeholder="t('aiPrompts.testRun.inputHint')" />
+        </div>
+        <Button
+          :label="t('aiPrompts.testRun.run')"
+          icon="pi pi-bolt"
+          size="small"
+          :loading="testStreaming"
+          :disabled="testStreaming"
+          @click="runTest"
+        />
+        <div v-if="testResult || testStreaming" class="test-result-box">
+          <div
+            v-if="(form.outputType === 'TextGeneration' || form.outputType === 'ContentGeneration') && testDone"
+            class="result-md"
+            v-html="marked.parse(testResult, { async: false })"
+          />
+          <pre v-else class="result-text">{{ testResult }}<span v-if="testStreaming" class="cursor" aria-hidden="true">▌</span></pre>
+        </div>
+        <p v-if="testError" class="test-error">{{ testError }}</p>
+      </div>
+
       <template #footer>
         <Button :label="t('common.cancel')" text @click="showEdit = false" />
         <Button :label="t('common.save')" icon="pi pi-check" :loading="saving" @click="save" />
@@ -371,4 +433,16 @@ onMounted(load)
 .stat-value { font-size: 1.8rem; font-weight: 700; color: var(--primary-color); }
 .stat-label { font-size: 0.8rem; color: var(--raavi-text-muted); margin-top: 0.25rem; }
 .stats-table { font-size: 0.85rem; }
+.test-run-section { border-top: 1px solid var(--surface-border); margin-top: 1rem; padding-top: 1rem; display: flex; flex-direction: column; gap: 0.75rem; }
+.test-run-title { margin: 0; font-size: 0.95rem; color: var(--raavi-text-muted); }
+.test-result-box { background: var(--surface-ground); border: 1px solid var(--surface-border); border-radius: 6px; padding: 0.75rem; max-height: 300px; overflow-y: auto; }
+.result-text { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 0.85rem; line-height: 1.6; }
+.result-md { font-size: 0.85rem; line-height: 1.6; }
+.result-md :deep(p) { margin: 0 0 0.4rem; }
+.result-md :deep(h1), .result-md :deep(h2), .result-md :deep(h3) { font-size: 0.95rem; font-weight: 600; margin: 0.5rem 0 0.2rem; }
+.result-md :deep(ul), .result-md :deep(ol) { margin: 0 0 0.4rem 1.2rem; padding: 0; }
+.result-md :deep(code) { background: var(--surface-100); border-radius: 3px; padding: 0.1rem 0.25rem; font-family: monospace; font-size: 0.8em; }
+.cursor { animation: blink 1s step-end infinite; color: var(--primary-color); }
+@keyframes blink { 50% { opacity: 0; } }
+.test-error { color: var(--red-500); margin: 0; font-size: 0.85rem; }
 </style>

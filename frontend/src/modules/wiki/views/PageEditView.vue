@@ -25,6 +25,7 @@ import type { EditorTextSelection } from '@/modules/editor/components/RaaviEdito
 import type { CollaborationTarget } from '@/modules/editor/collaboration'
 import EditorAiDialog, { type EditorAiAction } from '@/modules/ai/EditorAiDialog.vue'
 import { aiApi } from '@/core/api/ai'
+import { marked } from 'marked'
 import { aiPromptApi, type AiPrompt } from '@/core/api/ai-prompts'
 import { useAuthStore } from '@/stores/auth'
 import { useSpaceContext } from '../spaceContext'
@@ -83,13 +84,14 @@ function applyAi(text: string, from: number, to: number, replace = true) {
 }
 
 function applyPromptResult(text: string) {
+  const isRich = activePrompt.value?.outputType === 'ContentGeneration'
+  const content = isRich ? (marked.parse(text, { async: false }) as string) : text
   if (textSel.value) {
-    editorRef.value?.replaceRange(textSel.value.from, textSel.value.to, text)
+    editorRef.value?.replaceRange(textSel.value.from, textSel.value.to, content)
   } else {
-    // Insert at end of document
     const len = editorRef.value as unknown as { getCharacterCount?: () => number }
     const pos = len?.getCharacterCount?.() ?? 0
-    editorRef.value?.replaceRange(pos, pos, '\n' + text)
+    editorRef.value?.replaceRange(pos, pos, (isRich ? '' : '\n') + content)
   }
   activePrompt.value = null
   toast.add({ severity: 'success', summary: t('editor.ai.applied'), life: 2500 })

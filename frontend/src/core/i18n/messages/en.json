@@ -3433,6 +3433,12 @@
                                    "Editors":  "Editors",
                                    "Admins":  "Admins only"
                                },
+                     "testRun":  {
+                                   "title":  "Test run",
+                                   "input":  "Test input (selection or page content)",
+                                   "inputHint":  "Paste some sample content here to test the prompt…",
+                                   "run":  "Run test"
+                               },
                      "stats":  {
                                   "title":  "Execution Stats",
                                   "view":  "View stats",
