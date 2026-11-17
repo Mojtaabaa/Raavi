@@ -76,6 +76,19 @@ The resulting JSON is validated by the editor schema registry before persisting.
 - Checkpoints store the last completed source cursor per space and phase. After a crash, the job resumes from the checkpoint.
 - Attachment uploads use deterministic object keys from the mapping id; re-upload overwrites the same key.
 
+## 6a. Re-migrating after new Confluence content
+
+Because the migration is idempotent, you can re-run it against the same Confluence source at any time to pick up new or updated content:
+
+| Confluence change | Raavi result |
+|---|---|
+| New page added | Imported as a new Raavi page; a new mapping row is created |
+| Existing page edited (new version) | Imported as a new Raavi version; `SourceVersionIdentifier` is the Confluence version number, so the new version gets its own mapping row while the old one is kept |
+| Unchanged page | Skipped; the existing mapping row is found and nothing is written |
+| Page deleted in Confluence | **Not** automatically deleted in Raavi — delete manually if needed |
+
+**Procedure:** run the migration job again on the same source. No reset or cleanup is needed. Run a Dry Run first to see how many pages will be added before committing.
+
 ## 7. Performance
 
 Streaming readers, batched inserts (`SqlBulkCopy` on a tenant-scoped connection), parallelism per space with a global concurrency cap, throttling for REST sources (configurable requests/second, `429` back-off), search indexing deferred to the end (bulk reindex job).
