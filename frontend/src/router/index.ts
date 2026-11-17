@@ -76,6 +76,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/admin/presentation', name: 'admin-presentation', component: () => import('@/modules/administration/views/PresentationSettingsView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
   { path: '/admin/features', name: 'admin-features', component: () => import('@/modules/administration/views/FeatureSettingsView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
   { path: '/admin/ai', name: 'admin-ai', component: () => import('@/modules/ai/AiSettingsView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
+  { path: '/admin/ai-prompts', name: 'admin-ai-prompts', component: () => import('@/modules/administration/views/AiPromptsView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
   { path: '/admin/providers', name: 'admin-providers', component: () => import('@/modules/identity/views/ProvidersView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
   { path: '/admin/migrations/confluence', name: 'admin-migrations', component: () => import('@/modules/administration/views/ConfluenceMigrationView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
   { path: '/admin/groups', name: 'admin-groups', component: () => import('@/modules/identity/views/GroupsView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },

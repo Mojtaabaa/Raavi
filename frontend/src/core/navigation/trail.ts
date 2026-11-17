@@ -22,6 +22,7 @@ const LABEL: Record<string, string> = {
   'admin-providers': 'nav.providers',
   'admin-permissions': 'nav.permissions',
   'admin-ai': 'nav.ai',
+  'admin-ai-prompts': 'nav.aiPrompts',
   'admin-connectors': 'nav.connectors',
   'admin-webhooks': 'nav.webhooks',
   'admin-export': 'nav.export',

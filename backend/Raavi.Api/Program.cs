@@ -120,6 +120,7 @@ api.MapWorkersStatus();
 api.MapEmailSettingsEndpoints();
 api.MapApprovalEndpoints();
 api.MapMigrationEndpoints();
+api.MapAiPromptEndpoints();
 api.MapAiEndpoints();
 api.MapIntegrationsEndpoints();
 app.MapCollaborationInternalEndpoints();

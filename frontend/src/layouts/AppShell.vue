@@ -115,6 +115,7 @@ const adminNav = computed<NavItem[]>(() => {
     { to: { name: 'admin-presentation' }, label: t('presentation.title'), icon: 'pi pi-sliders-h' },
     { to: { name: 'admin-features' }, label: t('features.title'), icon: 'pi pi-sliders-h' },
     { to: { name: 'admin-ai' }, label: t('nav.ai'), icon: 'pi pi-sparkles' },
+    { to: { name: 'admin-ai-prompts' }, label: t('nav.aiPrompts'), icon: 'pi pi-bolt' },
     { to: { name: 'admin-connectors' }, label: t('nav.connectors'), icon: 'pi pi-github' },
     { to: { name: 'admin-webhooks' }, label: t('nav.webhooks'), icon: 'pi pi-link' },
     { to: { name: 'admin-activity' }, label: t('activityLog.title'), icon: 'pi pi-history' },

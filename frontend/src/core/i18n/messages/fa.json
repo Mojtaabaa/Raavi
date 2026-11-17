@@ -1,4 +1,4 @@
-{
+﻿{
     "app":  {
                 "name":  "راوی",
                 "tagline":  "پلتفرم سازمانی مدیریت دانش"
@@ -34,6 +34,7 @@
                 "calendar":  "تقویم",
                 "approvals":  "تأییدیه‌ها",
                 "ai":  "دستیار هوش مصنوعی",
+                "aiPrompts":  "مدیریت پرامپت‌های هوش مصنوعی",
                 "webhooks":  "وب‌هوک‌ها",
                 "connectors":  "ردیاب‌های کار",
                 "export":  "خروجی داده",
@@ -3389,4 +3390,48 @@
                       "extraFieldsLabelsHint":  "برچسب‌ها با ویرگول",
                       "extraFieldsAssigneeHint":  "نام کاربری Jira"
                   }
+,
+    "aiPrompts":  {
+                     "newPrompt":  "پرامپت جدید",
+                     "editPrompt":  "ویرایش پرامپت",
+                     "empty":  "هنوز پرامپتی تعریف نشده است.",
+                     "deleteConfirm":  "آیا می‌خواهید پرامپت «{name}» را حذف کنید؟",
+                     "systemPromptHint":  "دستورالعمل سیستمی (اختیاری) — رفتار پایه مدل را تعیین می‌کند.",
+                     "userPromptHint":  "متن پرامپت. متغیرها: {{SelectedText}}، {{PageContent}}، {{PageTitle}}، {{UserPrompt}}",
+                     "aiModelHint":  "مثال: gpt-4o — خالی = مدل پیش‌فرض",
+                     "fields":  {
+                                   "name":  "نام",
+                                   "description":  "توضیح",
+                                   "icon":  "آیکون",
+                                   "category":  "دسته‌بندی",
+                                   "systemPrompt":  "پرامپت سیستمی",
+                                   "userPromptTemplate":  "الگوی پرامپت کاربر",
+                                   "inputScope":  "محدوده ورودی",
+                                   "outputType":  "نوع خروجی",
+                                   "aiModel":  "مدل هوش مصنوعی",
+                                   "temperature":  "دما",
+                                   "maxOutputTokens":  "حداکثر توکن",
+                                   "accessLevel":  "سطح دسترسی",
+                                   "allowOnSelection":  "اجرا روی متن انتخابی",
+                                   "allowOnPage":  "اجرا روی کل صفحه",
+                                   "requiresApplyConfirmation":  "تأیید قبل از اعمال",
+                                   "sortOrder":  "ترتیب",
+                                   "enabled":  "فعال"
+                               },
+                     "scope":  {
+                                  "Selection":  "متن انتخابی",
+                                  "Page":  "کل صفحه",
+                                  "Both":  "هر دو"
+                              },
+                     "output":  {
+                                   "Analysis":  "تحلیل",
+                                   "TextGeneration":  "تولید متن",
+                                   "ContentGeneration":  "تولید محتوا"
+                               },
+                     "access":  {
+                                   "All":  "همه کاربران",
+                                   "Editors":  "ویرایشگران",
+                                   "Admins":  "مدیران"
+                               }
+                 }
 }

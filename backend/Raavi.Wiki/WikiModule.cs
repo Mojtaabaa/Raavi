@@ -146,6 +146,7 @@ public static class WikiModule
         services.AddScoped<SpaceImportService>();
         services.AddScoped<ApprovalService>();
         services.AddScoped<IOutboxHandler, ApprovalNotifier>();
+        services.AddScoped<AiPromptService>();
         services.AddScoped<WorkflowEngine>();
         services.AddScoped<IOutboxHandler>(sp => sp.GetRequiredService<WorkflowEngine>());
         services.AddScoped<StaleSweep>();

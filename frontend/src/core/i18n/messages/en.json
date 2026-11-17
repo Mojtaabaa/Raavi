@@ -1,4 +1,4 @@
-{
+﻿{
     "app":  {
                 "name":  "Raavi",
                 "tagline":  "Enterprise knowledge platform"
@@ -34,6 +34,7 @@
                 "calendar":  "Calendar",
                 "approvals":  "Approvals",
                 "ai":  "AI assistant",
+                "aiPrompts":  "AI Prompt Management",
                 "webhooks":  "Webhooks",
                 "connectors":  "Issue trackers",
                 "export":  "Data export",
@@ -3389,4 +3390,48 @@
                       "extraFieldsLabelsHint":  "Comma-separated labels",
                       "extraFieldsAssigneeHint":  "Jira username"
                   }
+,
+    "aiPrompts":  {
+                     "newPrompt":  "New Prompt",
+                     "editPrompt":  "Edit Prompt",
+                     "empty":  "No AI prompts defined yet.",
+                     "deleteConfirm":  "Delete prompt '{name}'?",
+                     "systemPromptHint":  "Optional system instructions — sets the base model behavior.",
+                     "userPromptHint":  "Prompt text. Variables: {{SelectedText}}, {{PageContent}}, {{PageTitle}}, {{UserPrompt}}",
+                     "aiModelHint":  "e.g. gpt-4o — empty = default model",
+                     "fields":  {
+                                   "name":  "Name",
+                                   "description":  "Description",
+                                   "icon":  "Icon",
+                                   "category":  "Category",
+                                   "systemPrompt":  "System Prompt",
+                                   "userPromptTemplate":  "User Prompt Template",
+                                   "inputScope":  "Input Scope",
+                                   "outputType":  "Output Type",
+                                   "aiModel":  "AI Model",
+                                   "temperature":  "Temperature",
+                                   "maxOutputTokens":  "Max Output Tokens",
+                                   "accessLevel":  "Access Level",
+                                   "allowOnSelection":  "Allow on Selection",
+                                   "allowOnPage":  "Allow on Page",
+                                   "requiresApplyConfirmation":  "Confirm before Apply",
+                                   "sortOrder":  "Sort Order",
+                                   "enabled":  "Enabled"
+                               },
+                     "scope":  {
+                                  "Selection":  "Selected Text",
+                                  "Page":  "Full Page",
+                                  "Both":  "Both"
+                              },
+                     "output":  {
+                                   "Analysis":  "Analysis",
+                                   "TextGeneration":  "Text Generation",
+                                   "ContentGeneration":  "Content Generation"
+                               },
+                     "access":  {
+                                   "All":  "Everyone",
+                                   "Editors":  "Editors",
+                                   "Admins":  "Admins only"
+                               }
+                 }
 }

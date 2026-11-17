@@ -154,6 +154,8 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
 
     public DbSet<BlogMeta> BlogMeta => Set<BlogMeta>();
 
+    public DbSet<WikiAiPrompt> AiPrompts => Set<WikiAiPrompt>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
@@ -994,6 +996,22 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.ToTable("BlogMeta", "content");
             Keys(b);
             b.HasIndex(x => x.ContentId).IsUnique();
+        });
+
+        modelBuilder.Entity<WikiAiPrompt>(b =>
+        {
+            b.ToTable("AiPrompts", "content");
+            Keys(b);
+            b.Property(x => x.Name).HasMaxLength(WikiAiPrompt.MaxNameLength);
+            b.Property(x => x.Description).HasMaxLength(WikiAiPrompt.MaxDescriptionLength);
+            b.Property(x => x.Icon).HasMaxLength(WikiAiPrompt.MaxIconLength);
+            b.Property(x => x.Category).HasMaxLength(WikiAiPrompt.MaxCategoryLength);
+            b.Property(x => x.AiModel).HasMaxLength(WikiAiPrompt.MaxAiModelLength);
+            b.Property(x => x.InputScope).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
+            b.Property(x => x.OutputType).HasConversion<string>().HasMaxLength(30).IsUnicode(false);
+            b.Property(x => x.AccessLevel).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
+            b.Property(x => x.Revision).IsConcurrencyToken();
+            b.HasIndex(x => new { x.TenantId, x.IsEnabled, x.SortOrder });
         });
 
         modelBuilder.ConfigureOutbox("content");
