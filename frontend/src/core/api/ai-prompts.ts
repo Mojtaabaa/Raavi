@@ -53,6 +53,25 @@ export interface AiPromptWriteRequest {
   sortOrder: number
 }
 
+export interface AiPromptExecutionDto {
+  userId: string
+  inputScope: string
+  pageId: string | null
+  inputLength: number
+  outputLength: number
+  promptTokens: number
+  completionTokens: number
+  executedAt: string
+}
+
+export interface AiPromptStatsDto {
+  promptId: string
+  promptName: string
+  totalRuns: number
+  totalTokens: number
+  recentRuns: AiPromptExecutionDto[]
+}
+
 const enc = encodeURIComponent
 
 export const aiPromptApi = {
@@ -79,6 +98,7 @@ export const aiPromptApi = {
   adminEnable: (id: string) => api<AiPrompt>('POST', `/admin/ai-prompts/${enc(id)}/enable`, {}),
   adminDisable: (id: string) => api<AiPrompt>('POST', `/admin/ai-prompts/${enc(id)}/disable`, {}),
   adminDelete: (id: string) => api<void>('DELETE', `/admin/ai-prompts/${enc(id)}`),
+  adminStats: (id: string) => api<AiPromptStatsDto>('GET', `/admin/ai-prompts/${enc(id)}/stats`),
 
   async *runStream(promptId: string, req: AiPromptRunRequest): AsyncGenerator<string> {
     const response = await apiStream(`/ai-prompts/${enc(promptId)}/run`, req)

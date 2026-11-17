@@ -3433,6 +3433,18 @@
                                    "Editors":  "Editors",
                                    "Admins":  "Admins only"
                                },
+                     "stats":  {
+                                  "title":  "Execution Stats",
+                                  "view":  "View stats",
+                                  "totalRuns":  "Runs (30d)",
+                                  "totalTokens":  "Tokens (30d)",
+                                  "recentRuns":  "Recent executions",
+                                  "scope":  "Scope",
+                                  "inputLen":  "Input chars",
+                                  "outputLen":  "Output chars",
+                                  "executedAt":  "Executed at",
+                                  "noRuns":  "No executions in the last 30 days."
+                              },
                      "run":  {
                                 "consent":  "I confirm that this content may be sent to the AI service.",
                                 "generate":  "Generate",

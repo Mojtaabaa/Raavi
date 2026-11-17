@@ -10,7 +10,7 @@ import Select from 'primevue/select'
 import InputNumber from 'primevue/inputnumber'
 import ToggleSwitch from 'primevue/toggleswitch'
 import { errorMessage } from '@/core/api/errors'
-import { aiPromptApi, type AiPrompt, type AiPromptWriteRequest, type AiPromptInputScope, type AiPromptOutputType, type AiPromptAccessLevel } from '@/core/api/ai-prompts'
+import { aiPromptApi, type AiPrompt, type AiPromptWriteRequest, type AiPromptInputScope, type AiPromptOutputType, type AiPromptAccessLevel, type AiPromptStatsDto } from '@/core/api/ai-prompts'
 
 const { t, te } = useI18n()
 const toast = useToast()
@@ -21,6 +21,9 @@ const q = ref('')
 const showEdit = ref(false)
 const editing = ref<AiPrompt | 'new' | null>(null)
 const saving = ref(false)
+const showStats = ref(false)
+const statsLoading = ref(false)
+const stats = ref<AiPromptStatsDto | null>(null)
 
 const blankForm = (): AiPromptWriteRequest => ({
   name: '',
@@ -140,6 +143,20 @@ async function remove(row: AiPrompt) {
   }
 }
 
+async function openStats(row: AiPrompt) {
+  stats.value = null
+  showStats.value = true
+  statsLoading.value = true
+  try {
+    stats.value = await aiPromptApi.adminStats(row.id)
+  } catch (e) {
+    toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 5000 })
+    showStats.value = false
+  } finally {
+    statsLoading.value = false
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -168,6 +185,7 @@ onMounted(load)
           <th>{{ t('aiPrompts.fields.accessLevel') }}</th>
           <th>{{ t('aiPrompts.fields.sortOrder') }}</th>
           <th>{{ t('aiPrompts.fields.enabled') }}</th>
+          <th>{{ t('aiPrompts.stats.title') }}</th>
           <th></th>
         </tr>
       </thead>
@@ -185,16 +203,59 @@ onMounted(load)
           <td>
             <ToggleSwitch :modelValue="row.isEnabled" @update:modelValue="toggleEnabled(row)" />
           </td>
+          <td class="stats-cell">
+            <Button icon="pi pi-chart-bar" text size="small" @click="openStats(row)" :title="t('aiPrompts.stats.view')" />
+          </td>
           <td class="row-actions">
             <Button icon="pi pi-pencil" text size="small" @click="openEdit(row)" :title="t('common.edit')" />
             <Button icon="pi pi-trash" text size="small" severity="danger" @click="remove(row)" :title="t('common.delete')" />
           </td>
         </tr>
         <tr v-if="rows.length === 0">
-          <td colspan="8" class="empty">{{ t('aiPrompts.empty') }}</td>
+          <td colspan="9" class="empty">{{ t('aiPrompts.empty') }}</td>
         </tr>
       </tbody>
     </table>
+
+    <!-- Stats dialog -->
+    <Dialog v-model:visible="showStats" modal :header="stats?.promptName ?? t('aiPrompts.stats.title')" :style="{ width: '700px' }">
+      <div v-if="statsLoading" class="loading"><i class="pi pi-spin pi-spinner" /> {{ t('common.loading') }}</div>
+      <div v-else-if="stats" class="stats-content">
+        <div class="stats-summary">
+          <div class="stat-card">
+            <div class="stat-value">{{ stats.totalRuns }}</div>
+            <div class="stat-label">{{ t('aiPrompts.stats.totalRuns') }}</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value">{{ stats.totalTokens.toLocaleString() }}</div>
+            <div class="stat-label">{{ t('aiPrompts.stats.totalTokens') }}</div>
+          </div>
+        </div>
+        <h4>{{ t('aiPrompts.stats.recentRuns') }}</h4>
+        <table v-if="stats.recentRuns.length > 0" class="data-table stats-table">
+          <thead>
+            <tr>
+              <th>{{ t('aiPrompts.stats.scope') }}</th>
+              <th>{{ t('aiPrompts.stats.inputLen') }}</th>
+              <th>{{ t('aiPrompts.stats.outputLen') }}</th>
+              <th>{{ t('aiPrompts.stats.executedAt') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(run, i) in stats.recentRuns" :key="i">
+              <td>{{ run.inputScope }}</td>
+              <td>{{ run.inputLength.toLocaleString() }}</td>
+              <td>{{ run.outputLength.toLocaleString() }}</td>
+              <td>{{ new Date(run.executedAt).toLocaleString() }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-else class="empty">{{ t('aiPrompts.stats.noRuns') }}</p>
+      </div>
+      <template #footer>
+        <Button :label="t('common.close')" @click="showStats = false" />
+      </template>
+    </Dialog>
 
     <!-- Edit dialog -->
     <Dialog v-model:visible="showEdit" modal :header="editing === 'new' ? t('aiPrompts.newPrompt') : t('aiPrompts.editPrompt')" :style="{ width: '700px' }">
@@ -303,4 +364,11 @@ onMounted(load)
 .flags { align-items: center; flex-wrap: wrap; }
 .flag-item { display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; cursor: pointer; }
 .w-full { width: 100%; }
+.stats-cell { text-align: center; }
+.stats-content { display: flex; flex-direction: column; gap: 1rem; }
+.stats-summary { display: flex; gap: 1.5rem; }
+.stat-card { background: var(--surface-ground); border: 1px solid var(--surface-border); border-radius: 8px; padding: 1rem 1.5rem; text-align: center; min-width: 120px; }
+.stat-value { font-size: 1.8rem; font-weight: 700; color: var(--primary-color); }
+.stat-label { font-size: 0.8rem; color: var(--raavi-text-muted); margin-top: 0.25rem; }
+.stats-table { font-size: 0.85rem; }
 </style>

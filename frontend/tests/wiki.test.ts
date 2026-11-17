@@ -151,7 +151,7 @@ describe('wiki views', () => {
       'GET /api/v1/editor/link-rewrites': () => json([{ prefix: 'vianna', baseUrl: 'https://svn.viannacloud.ir' }]),
     })
     await new Promise((r) => setTimeout(r, 400)) // the editor's initial normalisation is not a user change
-    const editor = wrapper.findComponent(RaaviEditor).vm.editor as Editor
+    const editor = wrapper.findComponent(RaaviEditor).vm.editor as unknown as Editor
     expect(editor.isEditable).toBe(true)
     editor.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'changed text' }] }] }, { emitUpdate: true })
     await new Promise((r) => setTimeout(r, 1700)) // autosave debounce
