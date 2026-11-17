@@ -526,6 +526,11 @@ export const wikiApi = {
     return api<WikiSearchPage>('GET', `/search?${p}`)
   },
   attachmentQuota: () => api<AttachmentQuota>('GET', '/attachments/quota'),
+  pushKey: () => api<{ publicKey: string }>('GET', '/notifications/push/key'),
+  pushSubscribe: (body: { endpoint: string; p256dh: string; auth: string }) =>
+    api<void>('POST', '/notifications/push/subscribe', body),
+  pushUnsubscribe: (body: { endpoint: string }) =>
+    api<void>('DELETE', '/notifications/push/subscribe', body),
 }
 
 export interface Shortcut {

@@ -79,6 +79,8 @@ const providers = ref<ProviderSummary[]>([])
 const notice = ref<{ severity: 'success' | 'error'; text: string } | null>(null)
 const emailEnabled = ref(true)
 const emailAvailable = ref(false)
+const browserPushEnabled = ref(true)
+const browserPushAvailable = ref(false)
 const prefsLoaded = ref(false)
 
 async function loadPreferences() {
@@ -86,6 +88,8 @@ async function loadPreferences() {
     const p = await notificationsApi.preferences()
     emailEnabled.value = p.emailEnabled
     emailAvailable.value = p.emailAvailable
+    browserPushEnabled.value = p.browserPushEnabled
+    browserPushAvailable.value = p.browserPushAvailable
     prefsLoaded.value = true
   } catch {
     prefsLoaded.value = false
@@ -94,7 +98,23 @@ async function loadPreferences() {
 
 async function setEmail(value: boolean) {
   try {
-    emailEnabled.value = (await notificationsApi.setPreferences(value)).emailEnabled
+    emailEnabled.value = (await notificationsApi.setPreferences(value, browserPushEnabled.value)).emailEnabled
+    toast.add({ severity: 'success', summary: t('profile.notifications.saved'), life: 3000 })
+  } catch (e) {
+    toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 5000 })
+  }
+}
+
+async function setBrowserPush(value: boolean) {
+  try {
+    const { subscribePush, unsubscribePush } = await import('@/core/notifications/webPush')
+    if (value) {
+      const ok = await subscribePush()
+      if (!ok) return
+    } else {
+      await unsubscribePush()
+    }
+    browserPushEnabled.value = (await notificationsApi.setPreferences(emailEnabled.value, value)).browserPushEnabled
     toast.add({ severity: 'success', summary: t('profile.notifications.saved'), life: 3000 })
   } catch (e) {
     toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 5000 })
@@ -190,6 +210,11 @@ onMounted(async () => {
       </div>
       <p v-if="!emailAvailable" class="muted small">{{ t('profile.notifications.emailUnavailable') }}</p>
       <p v-else class="muted small">{{ t('profile.notifications.emailHelp') }}</p>
+      <div v-if="browserPushAvailable" class="pref">
+        <Checkbox :model-value="browserPushEnabled" binary input-id="pref-push" data-testid="pref-push" @update:model-value="setBrowserPush" />
+        <label for="pref-push">{{ t('profile.notifications.browserPush', 'Browser push notifications') }}</label>
+      </div>
+      <p v-if="browserPushAvailable" class="muted small">{{ t('profile.notifications.browserPushHelp', 'Receive OS-level notifications even when this tab is in the background.') }}</p>
     </template>
     <PictureCropDialog :file="cropFile" round @cancel="cropFile = null" @confirm="savePicture" />
   </section>

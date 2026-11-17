@@ -39,3 +39,6 @@ app.config.errorHandler = (err, _instance, info) => {
   reportClientError(err, info)
 }
 app.mount('#app')
+
+// Register service worker for Web Push (non-blocking, Phase 7b)
+import('@/core/notifications/webPush').then(m => m.initServiceWorker()).catch(() => { /* optional */ })

@@ -41,9 +41,10 @@ Baseline: Confluence Cloud. Status values as in `docs/IMPLEMENTATION_STATUS.md`.
 | Collaboration | Offline edits | limited | 6 | Implemented (y-indexeddb; not browser-verified) |
 | Comments | Page + inline comments, reactions, resolve | yes | 7a | Tested |
 | Mentions, watching, in-app notifications (push) and e-mail | | yes | 7a | Tested |
-| Notifications | In-app, e-mail, mentions, watch | yes | 7 | Planned |
-| Media | Attachments, versions, previews, quotas | yes | 7 | Planned |
-| Search | Full text, filters, suggestions, Persian normalization | yes (no Persian tuning) | 7 | In Progress (normalizer done) |
+| Notifications | In-app, e-mail, mentions, watch | yes | 7a | Tested |
+| Notifications | Browser Web Push (OS-level, VAPID + RFC 8291) | yes | 7b | Tested |
+| Media | Attachments (S3/local), versions, previews, quotas | yes | 7b | Tested |
+| Search | Full text, filters, suggestions, Persian normalization | yes (no Persian tuning) | 7c | Tested (EF LIKE fallback; OpenSearch optional) |
 | Migration | Confluence import with full history | n/a | 8 | Planned (contracts done) |
 | Whiteboards | Infinite canvas, collaboration, export | yes | 9e | Tested (Konva canvas: shapes including rounded rectangle, star, table, image and connector, sticky notes, arrows, pen, highlighter, eraser, transform, align/group, undo/redo, PNG + SVG + JSON export; live co-editing with Yjs, peer cursors and selection; archive, favourite, templates) |
 | Databases | Metadata-driven databases, views | yes | 9c | Tested (table view only; saved views later) |

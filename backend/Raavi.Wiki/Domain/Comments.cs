@@ -466,6 +466,8 @@ public sealed class NotificationPreference : Entity, ITenantOwned
 
     public bool EmailEnabled { get; private set; } = true;
 
+    public bool BrowserPushEnabled { get; private set; } = true;
+
     public DateTimeOffset UpdatedAt { get; private set; }
 
     public static NotificationPreference Create(Guid userId, DateTimeOffset now) => new() { UserId = userId, UpdatedAt = now };
@@ -475,4 +477,41 @@ public sealed class NotificationPreference : Entity, ITenantOwned
         EmailEnabled = enabled;
         UpdatedAt = now;
     }
+
+    public void SetBrowserPush(bool enabled, DateTimeOffset now)
+    {
+        BrowserPushEnabled = enabled;
+        UpdatedAt = now;
+    }
+}
+
+/// <summary>
+/// A Web Push subscription (RFC 8030) stored for one browser session.
+/// Identified by endpoint (unique per push service registration); p256dh + auth are the browser's encryption keys.
+/// Deleted automatically on 410 Gone from the push service.
+/// </summary>
+public sealed class PushSubscription : Entity, ITenantOwned
+{
+    public const int MaxEndpointLength = 2048;
+    public const int MaxKeyLength = 512;
+
+    private PushSubscription() { }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid UserId { get; private set; }
+
+    /// <summary>Push service URL given by the browser.</summary>
+    public string Endpoint { get; private set; } = string.Empty;
+
+    /// <summary>Browser's ECDH public key (base64url, uncompressed P-256 point).</summary>
+    public string P256dh { get; private set; } = string.Empty;
+
+    /// <summary>Shared auth secret (base64url, 16 bytes).</summary>
+    public string Auth { get; private set; } = string.Empty;
+
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public static PushSubscription Create(Guid userId, string endpoint, string p256dh, string auth, DateTimeOffset now) =>
+        new() { Id = Guid.NewGuid(), UserId = userId, Endpoint = endpoint, P256dh = p256dh, Auth = auth, CreatedAt = now };
 }

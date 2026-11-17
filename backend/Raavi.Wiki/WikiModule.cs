@@ -3,9 +3,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Calendar;
 using Raavi.Application.Abstractions.Content;
+using Raavi.Application.Abstractions.Notifications;
 using Raavi.Application.Abstractions.Search;
 using Raavi.Application.Abstractions.Storage;
 using Raavi.Infrastructure.Messaging;
+using Raavi.Infrastructure.Notifications;
 using Raavi.Infrastructure.Persistence;
 using Raavi.Infrastructure.Storage;
 using Raavi.Wiki.Application;
@@ -95,6 +97,15 @@ public static class WikiModule
         services.AddSingleton<Raavi.Wiki.Editor.DocumentHtmlRenderer>();
         services.AddScoped<IOutboxHandler, ActivityProjection>();
         services.AddScoped<Raavi.Application.Abstractions.Content.IContentImporter, ContentImporter>();
+
+        // Web Push sender (optional — push is disabled when VAPID keys are not configured).
+        services.AddHttpClient("webpush").ConfigureHttpClient(c =>
+        {
+            c.Timeout = TimeSpan.FromSeconds(15);
+            c.DefaultRequestHeaders.Add("User-Agent", "Raavi/1.0 (+webpush)");
+        });
+        services.AddSingleton<WebPushSender>();
+        services.AddSingleton<IWebPushSender>(sp => sp.GetRequiredService<WebPushSender>());
 
         // Comments, watching and notifications (Phase 7a). Push delivery (SignalR) is added by the API host: AddWikiRealtime().
         services.AddScoped<CommentService>();

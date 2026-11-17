@@ -148,6 +148,8 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
 
     public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
 
+    public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
+
     public DbSet<SpaceShortcut> SpaceShortcuts => Set<SpaceShortcut>();
 
     public DbSet<BlogMeta> BlogMeta => Set<BlogMeta>();
@@ -965,6 +967,16 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.ToTable("NotificationPreferences", "content");
             Keys(b);
             b.HasIndex(x => new { x.TenantId, x.UserId }).IsUnique();
+        });
+
+        modelBuilder.Entity<PushSubscription>(b =>
+        {
+            b.ToTable("PushSubscriptions", "content");
+            Keys(b);
+            b.Property(x => x.Endpoint).HasMaxLength(PushSubscription.MaxEndpointLength).IsUnicode(false);
+            b.Property(x => x.P256dh).HasMaxLength(PushSubscription.MaxKeyLength).IsUnicode(false);
+            b.Property(x => x.Auth).HasMaxLength(PushSubscription.MaxKeyLength).IsUnicode(false);
+            b.HasIndex(x => new { x.TenantId, x.UserId, x.Endpoint }).IsUnique();
         });
 
         modelBuilder.Entity<SpaceShortcut>(b =>

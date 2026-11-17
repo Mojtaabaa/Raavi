@@ -1,6 +1,18 @@
 # Implementation Status
 
-**Last updated:** 2026-11-15 (tenant presentation, embeds, installation secrets template)
+**Last updated:** 2026-11-17 (Phase 7b attachments S3, 7c full-text search, browser Web Push)
+
+### Phase 7b — S3 object storage + attachments (2026-11-17, complete)
+
+`IObjectStorage` → `S3ObjectStorage` (AWS SDK) / `LocalObjectStorage` fallback; `Attachment.StorageKey`; migration `AttachmentsS3`; `AttachmentService` persists to object storage. Frontend: attachment quota display, `attachmentQuota()` API.
+
+### Phase 7c — Full-text search (2026-11-17, complete)
+
+`IFullTextIndex` wired into `PublishingService` (index on publish, remove on trash/purge, re-index on restore); `WikiSearchService` routes to OpenSearch / EF LIKE fallback with ACL post-filter; `SearchView.vue` at `/wiki/search`; `CommandPalette.vue` full-text entry. API: `GET /search`.
+
+### Phase 7b — Browser Web Push notifications (2026-11-17, complete)
+
+VAPID (RFC 8292) + aes128gcm message encryption (RFC 8291) using native .NET 10 crypto (no external NuGet). `PushSubscription` entity + migration `PushSubscriptions`; `NotificationFanOut` sends push after in-app fan-out; `GET /notifications/push/key`, `POST/DELETE /notifications/push/subscribe`; service worker `public/sw.js`; `webPush.ts`; profile page browser-push toggle. Configure: `Raavi:Notifications:WebPush:VapidSubject/PublicKey/PrivateKey`.
 
 ### Tenant page presentation + media embeds (2026-11-15, complete)
 

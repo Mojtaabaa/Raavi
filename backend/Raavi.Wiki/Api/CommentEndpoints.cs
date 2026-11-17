@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Raavi.Application.Abstractions.Authorization;
+using Raavi.Application.Abstractions.Notifications;
 using Raavi.Infrastructure.Http;
 using Raavi.Wiki.Application;
 
@@ -79,5 +80,23 @@ public static class CommentEndpoints
 
         g.MapPut("/notifications/preferences", async (UpdateNotificationPreferencesRequest body, NotificationService svc, CancellationToken ct) =>
             Results.Ok(await svc.SetPreferencesAsync(body, ct).ConfigureAwait(false)));
+
+        // Web Push subscription endpoints (Phase 7b)
+        g.MapGet("/notifications/push/key", (IWebPushSender? push) =>
+            push is { IsEnabled: true }
+                ? Results.Ok(new { publicKey = push.PublicKey })
+                : Results.NotFound());
+
+        g.MapPost("/notifications/push/subscribe", async (PushSubscribeRequest body, NotificationService svc, CancellationToken ct) =>
+        {
+            await svc.SubscribePushAsync(body, ct).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        g.MapDelete("/notifications/push/subscribe", async (PushUnsubscribeRequest body, NotificationService svc, CancellationToken ct) =>
+        {
+            await svc.UnsubscribePushAsync(body, ct).ConfigureAwait(false);
+            return Results.NoContent();
+        });
     }
 }

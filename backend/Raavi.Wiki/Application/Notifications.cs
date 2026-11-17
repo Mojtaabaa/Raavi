@@ -3,6 +3,7 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Raavi.Application.Abstractions.Email;
 using Raavi.Application.Abstractions.Identity;
+using Raavi.Application.Abstractions.Notifications;
 using Raavi.Application.Abstractions.Tenancy;
 using Raavi.Application.Abstractions.Time;
 using Raavi.Application.Common;
@@ -20,9 +21,13 @@ public sealed record NotificationDto(
 
 public sealed record NotificationListDto(IReadOnlyList<NotificationDto> Items, int UnreadCount);
 
-public sealed record NotificationPreferencesDto(bool EmailEnabled, bool EmailAvailable);
+public sealed record NotificationPreferencesDto(bool EmailEnabled, bool EmailAvailable, bool BrowserPushEnabled, bool BrowserPushAvailable);
 
-public sealed record UpdateNotificationPreferencesRequest(bool EmailEnabled);
+public sealed record UpdateNotificationPreferencesRequest(bool EmailEnabled, bool BrowserPushEnabled = true);
+
+public sealed record PushSubscribeRequest(string Endpoint, string P256dh, string Auth);
+
+public sealed record PushUnsubscribeRequest(string Endpoint);
 
 /// <summary>Payload of the e-mail step: the notifications of one source event that still need an e-mail.</summary>
 public sealed record NotificationEmailEvent(Guid SourceEventId);
@@ -44,7 +49,8 @@ public sealed class NotificationFanOut(
     IPrincipalDirectory directory,
     ContentProviderRegistry providers,
     IEmailSender email,
-    IClock clock) : IOutboxHandler
+    IClock clock,
+    IWebPushSender? webPush = null) : IOutboxHandler
 {
     public const int MaxRecipients = 500;
 
@@ -177,6 +183,59 @@ public sealed class NotificationFanOut(
         }
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        if (webPush is { IsEnabled: true })
+        {
+            var pageUrl = $"/spaces/{space.Key}/pages/{node.Id}";
+            await SendBrowserPushAsync(candidates, recipients, node.Title, excerpt, pageUrl, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task SendBrowserPushAsync(List<Guid> userIds, Dictionary<Guid, string> kindMap, string title, string excerpt, string url, CancellationToken ct)
+    {
+        if (webPush is null || !webPush.IsEnabled)
+        {
+            return;
+        }
+
+        var pushPrefs = await db.NotificationPreferences.AsNoTracking()
+            .Where(p => userIds.Contains(p.UserId) && p.BrowserPushEnabled)
+            .Select(p => p.UserId)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        // users with no preference row default to push enabled
+        var pushEnabled = userIds.Where(id => !db.NotificationPreferences.Local.Any(p => p.UserId == id) || pushPrefs.Contains(id)).ToList();
+
+        if (pushEnabled.Count == 0)
+        {
+            return;
+        }
+
+        var subs = await db.PushSubscriptions.AsNoTracking()
+            .Where(s => pushEnabled.Contains(s.UserId))
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var staleEndpoints = new List<Guid>();
+        foreach (var sub in subs)
+        {
+            try
+            {
+                var ok = await webPush.SendAsync(sub.Endpoint, sub.P256dh, sub.Auth, title, excerpt, url, ct).ConfigureAwait(false);
+                if (!ok)
+                {
+                    staleEndpoints.Add(sub.Id);
+                }
+            }
+            catch
+            {
+                // push delivery is best-effort
+            }
+        }
+
+        if (staleEndpoints.Count > 0)
+        {
+            await db.PushSubscriptions.Where(s => staleEndpoints.Contains(s.Id)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -396,7 +455,7 @@ public static class NotificationEmailTemplate
 }
 
 /// <summary>The signed-in user's notification inbox and preferences (current tenant only).</summary>
-public sealed class NotificationService(WikiDbContext db, WikiAuthorizer authz, IPrincipalDirectory directory, IEmailSender email, ICurrentUser current, IClock clock)
+public sealed class NotificationService(WikiDbContext db, WikiAuthorizer authz, IPrincipalDirectory directory, IEmailSender email, ICurrentUser current, IClock clock, IWebPushSender? webPush = null)
 {
     public const int PageSize = 30;
     public const int MaxUnreadCounted = 99;
@@ -469,7 +528,7 @@ public sealed class NotificationService(WikiDbContext db, WikiAuthorizer authz, 
     {
         var me = current.UserId;
         var pref = await db.NotificationPreferences.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == me, ct).ConfigureAwait(false);
-        return new NotificationPreferencesDto(pref?.EmailEnabled ?? true, email.IsEnabled);
+        return new NotificationPreferencesDto(pref?.EmailEnabled ?? true, email.IsEnabled, pref?.BrowserPushEnabled ?? true, webPush?.IsEnabled ?? false);
     }
 
     public async Task<NotificationPreferencesDto> SetPreferencesAsync(UpdateNotificationPreferencesRequest request, CancellationToken ct)
@@ -484,7 +543,30 @@ public sealed class NotificationService(WikiDbContext db, WikiAuthorizer authz, 
         }
 
         pref.SetEmail(request.EmailEnabled, clock.UtcNow);
+        pref.SetBrowserPush(request.BrowserPushEnabled, clock.UtcNow);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return new NotificationPreferencesDto(pref.EmailEnabled, email.IsEnabled);
+        return new NotificationPreferencesDto(pref.EmailEnabled, email.IsEnabled, pref.BrowserPushEnabled, webPush?.IsEnabled ?? false);
+    }
+
+    public async Task SubscribePushAsync(PushSubscribeRequest req, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(req);
+        var me = current.UserId;
+        var tenantId = db.CurrentTenantId;
+        var existing = await db.PushSubscriptions.FirstOrDefaultAsync(s => s.UserId == me && s.Endpoint == req.Endpoint, ct).ConfigureAwait(false);
+        if (existing is not null)
+        {
+            return;
+        }
+
+        db.PushSubscriptions.Add(PushSubscription.Create(me, req.Endpoint, req.P256dh, req.Auth, clock.UtcNow));
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task UnsubscribePushAsync(PushUnsubscribeRequest req, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(req);
+        var me = current.UserId;
+        await db.PushSubscriptions.Where(s => s.UserId == me && s.Endpoint == req.Endpoint).ExecuteDeleteAsync(ct).ConfigureAwait(false);
     }
 }
