@@ -38,6 +38,10 @@ import ColumnView from './views/ColumnView.vue'
 import RecentlyUpdatedView from './views/RecentlyUpdatedView.vue'
 import RoadmapView from './views/RoadmapView.vue'
 import ExcerptIncludeView from './views/ExcerptIncludeView.vue'
+import TabsView from './views/TabsView.vue'
+import TabView from './views/TabView.vue'
+import CountdownView from './views/CountdownView.vue'
+import PagePropsView from './views/PagePropsView.vue'
 import { isConfiguredPathHref } from './pathRewrites'
 
 /** Same allow-list as the server (`EditorSchema.IsSafeHref`), including configured path-prefix rewrites. */
@@ -220,6 +224,12 @@ export function createEditorRegistry(env?: EditorEnvironment): EditorRegistry {
   r.register(custom('raavi.image', ImageView, [{ labelKey: 'editor.slash.image', icon: 'pi pi-image', keywords: ['image', 'picture', 'تصویر', 'عکس'], needsContent: true, run: ({ editor, range, upload }) => { del(editor, range).run(); upload?.('image') } }]))
   r.register(custom('raavi.attachment', AttachmentView, [{ labelKey: 'editor.slash.file', icon: 'pi pi-paperclip', keywords: ['file', 'attachment', 'پیوست', 'فایل'], needsContent: true, run: ({ editor, range, upload }) => { del(editor, range).run(); upload?.('file') } }]))
   r.register(custom('raavi.unsupported', UnsupportedView))
+
+  // ── Advanced macros v2 ────────────────────────────────────────────────────────────────────────
+  r.register(custom('raavi.tabs', TabsView, [{ labelKey: 'editor.slash.tabs', icon: 'pi pi-window-maximize', keywords: ['tabs', 'tabbed', 'tab panel', 'سربرگ', 'تب'], run: ({ editor, range }: { editor: Editor; range: Range }) => del(editor, range).insertContent({ type: 'tabs', attrs: { activeTab: 0 }, content: [{ type: 'tab', attrs: { label: 'Tab 1' }, content: [{ type: 'paragraph' }] }, { type: 'tab', attrs: { label: 'Tab 2' }, content: [{ type: 'paragraph' }] }] }).run() }]))
+  r.register(custom('raavi.tab', TabView))
+  r.register(custom('raavi.countdown', CountdownView, [{ labelKey: 'editor.slash.countdown', icon: 'pi pi-clock', keywords: ['countdown', 'timer', 'deadline', 'deadline counter', 'شمارش معکوس', 'مهلت'], run: insert('countdown', { label: '', targetDate: '' }) }]))
+  r.register(custom('raavi.pageProps', PagePropsView, [{ labelKey: 'editor.slash.pageProps', icon: 'pi pi-list', keywords: ['page properties', 'metadata', 'props', 'key value', 'ویژگی صفحه', 'خصوصیات'], run: insert('pageProps', { props: '[]' }) }]))
 
   // Mentions: atom node from Tiptap with the user picker (tenant-scoped directory search).
   const mentionBase = Mention.configure({

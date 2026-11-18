@@ -53,6 +53,7 @@ const etag = ref<string | null>(null)
 const children = ref<TreeNode[]>([])
 const notFound = ref(false)
 const loading = ref(true)
+const showLineNums = ref(false)
 const jiraLocateQuote = ref<AnchorHighlight | null>(null)
 const moveOpen = ref(false)
 const restrictOpen = ref(false)
@@ -388,6 +389,7 @@ function onMoved(p: Page, newEtag: string | null) {
           severity="secondary"
         />
         <Button v-if="page.contentType === 'page'" icon="pi pi-bookmark" :label="t('prompts.page.button')" size="small" severity="secondary" outlined data-testid="page-prompts-button" @click="promptsOpen = true" />
+        <Button v-if="page.contentType === 'page'" :icon="showLineNums ? 'pi pi-list-check' : 'pi pi-list'" :title="t('wiki.page.toggleLineNums')" size="small" severity="secondary" outlined :aria-pressed="showLineNums" @click="showLineNums = !showLineNums" />
         <template v-if="actions.length">
           <Button icon="pi pi-ellipsis-h" text rounded size="small" :aria-label="t('wiki.page.more')" aria-haspopup="true" aria-controls="page-actions" @click="(e) => menu?.toggle(e)" />
           <Menu id="page-actions" ref="menu" :model="actions" popup />
@@ -421,6 +423,7 @@ function onMoved(p: Page, newEtag: string | null) {
       :doc="page.body"
       :anchors="discussable ? bodyAnchors : null"
       :active-anchor="bodyActiveAnchor"
+      :show-line-numbers="showLineNums"
       @quote="onQuote"
       @activate="(id) => (activeThread = id === JIRA_LOCATE_ID ? null : id)"
       @located="(ids) => (located = ids)"

@@ -76,7 +76,7 @@ watch(() => route.params.key, reloadSpace, { immediate: true })
 
 // Trail for the views of the space that do not set their own (overview and the section pages).
 const crumbs = useCrumbsStore()
-const SECTIONS: Record<string, string> = { 'space-blog': 'wiki.blog.nav', 'space-workflows': 'workflows.nav', 'space-whiteboards': 'whiteboards.nav', 'space-slides': 'slides.nav', 'space-databases': 'databases.nav', 'space-calendar': 'calendar.nav', 'space-tasks': 'tasks.nav', 'space-settings': 'wiki.space.settings' }
+const SECTIONS: Record<string, string> = { 'space-blog': 'wiki.blog.nav', 'space-workflows': 'workflows.nav', 'space-whiteboards': 'whiteboards.nav', 'space-slides': 'slides.nav', 'space-databases': 'databases.nav', 'space-calendar': 'calendar.nav', 'space-tasks': 'tasks.nav', 'space-analytics': 'wiki.analytics.nav', 'space-settings': 'wiki.space.settings' }
 watch(
   () => [space.value?.key, space.value?.name, route.name] as const,
   () => {
@@ -114,6 +114,7 @@ function open(node: TreeNode) {
         <RouterLink v-if="features.on('Calendar')" :to="{ name: 'space-calendar', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-calendar-link"><i class="pi pi-calendar" aria-hidden="true" /> {{ t('calendar.nav') }}</RouterLink>
         <RouterLink v-if="features.on('Tasks')" :to="{ name: 'space-tasks', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-tasks-link"><i class="pi pi-check-square" aria-hidden="true" /> {{ t('tasks.nav') }}</RouterLink>
         <RouterLink v-if="features.on('Workflows') && space.rights.canAdminister" :to="{ name: 'space-workflows', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-workflows-link"><i class="pi pi-bolt" aria-hidden="true" /> {{ t('workflows.nav') }}</RouterLink>
+        <RouterLink :to="{ name: 'space-analytics', params: { key: space.key } }" class="menu-link" active-class="active"><i class="pi pi-chart-bar" aria-hidden="true" /> {{ t('wiki.analytics.nav') }}</RouterLink>
         <RouterLink v-if="space.rights.canAdminister" :to="{ name: 'space-settings', params: { key: space.key } }" class="menu-link" active-class="active"><i class="pi pi-cog" aria-hidden="true" /> {{ t('wiki.space.settings') }}</RouterLink>
       </nav>
       <Button v-if="space.rights.canCreate" as="router-link" :to="{ name: 'page-create', params: { key: space.key } }" size="small" icon="pi pi-plus" :label="t('wiki.page.create')" class="create" data-testid="create-page" />
@@ -121,7 +122,7 @@ function open(node: TreeNode) {
     <div class="space-layout" :class="{ collapsed: !sidebarOpen }">
     <aside class="sidebar" :aria-label="t('wiki.space.sidebar')">
       <h2 class="side-title">{{ t('wiki.tree.title') }}</h2>
-      <PageTree v-if="space.rights.canView" :space-key="space.key" :version="treeVersion" :expand-path="activePath" :selected-id="String(route.params.id ?? '')" @select="open" />
+      <PageTree v-if="space.rights.canView" :space-key="space.key" :version="treeVersion" :expand-path="activePath" :selected-id="String(route.params.id ?? '')" :reorderable="space.rights.canAdminister" @select="open" />
       <SpaceShortcuts :space-key="space.key" :can-administer="space.rights.canAdminister" />
     </aside>
     <Button

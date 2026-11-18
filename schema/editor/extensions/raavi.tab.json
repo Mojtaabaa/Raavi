@@ -1,0 +1,17 @@
+{
+  "id": "raavi.tab",
+  "name": "tab",
+  "version": 1,
+  "kind": "node",
+  "group": "tab",
+  "content": "block+",
+  "attributes": {
+    "label": {
+      "type": "string",
+      "default": "Tab",
+      "maxLength": 80
+    }
+  },
+  "search": "text",
+  "insertable": false
+}

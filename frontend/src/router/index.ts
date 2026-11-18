@@ -50,6 +50,7 @@ export const routes: RouteRecordRaw[] = [
       { path: 'tasks', name: 'space-tasks', component: () => import('@/modules/tasks/TasksView.vue'), meta: { feature: 'Tasks' } },
       { path: 'blog', name: 'space-blog', component: () => import('@/modules/wiki/views/BlogListView.vue') },
       { path: 'blog/:id', name: 'blog-post', component: () => import('@/modules/wiki/views/BlogPostView.vue') },
+      { path: 'analytics', name: 'space-analytics', component: () => import('@/modules/wiki/views/SpaceAnalyticsView.vue') },
       { path: 'settings', name: 'space-settings', component: () => import('@/modules/wiki/views/SpaceSettingsView.vue') },
       { path: 'create', name: 'page-create', component: () => import('@/modules/wiki/views/PageEditView.vue') },
       { path: 'pages/:id/edit', name: 'page-edit', component: () => import('@/modules/wiki/views/PageEditView.vue') },

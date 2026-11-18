@@ -622,6 +622,7 @@
                   },
     "wiki":  {
                  "unknownUser":  "Former member",
+                 "unknownPage":  "Untitled page",
                  "home":  {
                               "greeting":  "Welcome, {name}",
                               "spaces":  "Your spaces",
@@ -691,8 +692,17 @@
                               "title":  "Pages",
                               "label":  "Page tree",
                               "empty":  "No pages yet.",
-                              "failed":  "The page tree could not be loaded."
+                              "failed":  "The page tree could not be loaded.",
+                              "moveFailed":  "Could not move the page. Please try again."
                           },
+                 "analytics":  {
+                                   "nav":  "Analytics",
+                                   "period":  "Period:",
+                                   "popularPages":  "Popular pages (last {days} days)",
+                                   "page":  "Page",
+                                   "views":  "Views",
+                                   "empty":  "No page view data yet for this space."
+                               },
                  "page":  {
                               "create":  "Create",
                               "createChild":  "Child page",
@@ -721,7 +731,8 @@
                               "typePage":  "Page",
                               "typeFolder":  "Folder",
                               "titleLabel":  "Title",
-                              "title":  "Page title"
+                              "title":  "Page title",
+                              "toggleLineNums":  "Toggle line numbers"
                           },
                  "edit":  {
                               "createTitle":  "Create content",
@@ -1199,7 +1210,12 @@
                                  "columns3":  "3-column layout",
                                  "recentlyUpdated":  "Recently updated pages",
                                  "roadmap":  "Roadmap",
-                                 "excerptInclude":  "Include excerpt"
+                                 "excerptInclude":  "Include excerpt",
+                                 "tabs":  "Tabbed content",
+                                 "countdown":  "Countdown timer",
+                                 "pageProps":  "Page properties",
+                                 "smartLink":  "Smart link / card",
+                                 "chart":  "Chart (bar, pie, line)"
                              },
                    "embed":  {
                                  "provider":  "Provider",
@@ -1321,6 +1337,26 @@
                    "unsupported":  {
                                        "title":  "Unsupported content ({type})"
                                    },
+                   "tabs":  {
+                                "defaultTab":  "Tab",
+                                "add":  "Add tab",
+                                "rename":  "Rename tab"
+                            },
+                   "countdown":  {
+                                     "noDate":  "No date set — double-click to configure",
+                                     "passed":  "Deadline passed",
+                                     "dhm":  "{d}d {h}h {m}m remaining",
+                                     "hms":  "{h}h {m}m {s}s remaining",
+                                     "labelPlaceholder":  "Label (e.g. Launch deadline)",
+                                     "targetDate":  "Target date"
+                                 },
+                   "pageProps":  {
+                                     "empty":  "No properties — click Edit to add",
+                                     "edit":  "Edit properties",
+                                     "key":  "Property name",
+                                     "value":  "Value",
+                                     "addRow":  "Add row"
+                                 },
                    "live":  {
                                 "connecting":  "Connecting…",
                                 "live":  "Live",

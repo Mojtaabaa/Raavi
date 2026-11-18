@@ -1,6 +1,6 @@
 {
   "schema": "raavi.doc",
-  "schemaVersion": 7,
+  "schemaVersion": 8,
   "maxBytes": 5242880,
   "maxDepth": 48,
   "history": [
@@ -31,6 +31,10 @@
     {
       "version": 7,
       "description": "Advanced macros: multi-column layout (raavi.columns / raavi.column), recently-updated list (raavi.recentlyUpdated), roadmap (raavi.roadmap), excerpt include (raavi.excerptInclude). v6 documents remain valid."
+    },
+    {
+      "version": 8,
+      "description": "Advanced macros v2: tabbed content (raavi.tabs / raavi.tab), countdown timer (raavi.countdown), page properties table (raavi.pageProps). v7 documents remain valid."
     }
   ]
 }
