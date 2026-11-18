@@ -2499,6 +2499,9 @@
                "verify":  "واقعیت‌های مهم را بررسی کنید",
                "embeddingModel":  "مدل embedding (جست‌وجوی هوشمند، اختیاری)",
                "embeddingHelp":  "برای جست‌وجوی فقط با کلمه خالی بگذارید. با یک مدل (مثلاً text-embedding-3-small) صفحه‌ها با معنی هم پیدا می‌شوند؛ برای محاسبهٔ بردارها متن صفحه‌ها به ارائه‌دهنده فرستاده می‌شود.",
+               "test":  "تست اتصال",
+               "testOk":  "متصل شد — {model} در {ms} میلی‌ثانیه پاسخ داد",
+               "noHostsHelp":  "نام میزبان ارائه‌دهنده هوش مصنوعی را در فایل پیکربندی نصب (appsettings.json یا appsettings.Production.json) زیر Raavi:Ai:AllowedHosts اضافه کنید:",
                "wikiAsk":  {
                                "open":  "پرسش از ویکی",
                                "close":  "بستن",

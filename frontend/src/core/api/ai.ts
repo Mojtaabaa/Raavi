@@ -215,4 +215,5 @@ export const aiApi = {
     api<TaskAiFromPageResponse>('POST', `/ai/pages/${enc(pageId)}/tasks/extract`, body),
   taskExtractFromMeeting: (eventId: string, body: { confirmed?: boolean; spaceKey?: string | null }) =>
     api<TaskAiMeetingExtractResponse>('POST', `/ai/meetings/${enc(eventId)}/tasks/extract`, body),
+  test: () => api<{ success: boolean; model: string; latencyMs: number; reply: string | null; error: string | null }>('POST', '/ai/test', {}),
 }

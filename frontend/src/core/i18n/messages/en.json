@@ -2520,6 +2520,9 @@
                "verify":  "check important facts",
                "embeddingModel":  "Embedding model (smart search, optional)",
                "embeddingHelp":  "Leave empty for keyword search only. With a model (for example text-embedding-3-small) pages are also found by meaning; page text is sent to the provider to compute vectors.",
+               "test":  "Test connection",
+               "testOk":  "Connected — {model} replied in {ms} ms",
+               "noHostsHelp":  "Add the AI provider's hostname to the installation configuration file (appsettings.json or appsettings.Production.json) under Raavi:Ai:AllowedHosts:",
                "wikiAsk":  {
                                "open":  "Ask the wiki",
                                "close":  "Close",

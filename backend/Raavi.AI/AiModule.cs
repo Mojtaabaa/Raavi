@@ -131,5 +131,6 @@ public static class AiModule
                 : expected.Error!.ToProblem();
         });
         admin.MapGet("/usage", async (AiService svc, CancellationToken ct) => Results.Ok(await svc.UsageAsync(ct).ConfigureAwait(false)));
+        admin.MapPost("/test", async (AiService svc, CancellationToken ct) => (await svc.TestConnectionAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
     }
 }

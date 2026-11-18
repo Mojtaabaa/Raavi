@@ -34,6 +34,8 @@ public sealed record AiUserUsageDto(Guid UserId, string? Name, int Requests, int
 
 public sealed record AiUsageDto(int TokensThisMonth, int RequestsThisMonth, int FailedThisMonth, int MonthlyTokenCap, IReadOnlyList<AiFeatureUsageDto> ByFeature, IReadOnlyList<AiUserUsageDto> TopUsers);
 
+public sealed record AiTestDto(bool Success, string Model, int LatencyMs, string? Reply, string? Error);
+
 /// <summary>
 /// AI assistance on pages (Phase 11a, ADR-034): per-tenant OpenAI-compatible provider, summarise / ask about <b>one page the user can read</b>,
 /// usage accounting, a monthly token cap and a per-user hourly request limit. Page text arrives only through <see cref="IPageTextReader"/>
@@ -386,6 +388,55 @@ public sealed class AiService(
             db.Usage.Add(AiUsage.Record(current.UserId, feature, settings.Model, 0, 0, AiOutcome.Failed, ex.Code, now));
             await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
             return Result<AiCompletion>.Failure(new Error(ex.Code, ex.Message, ErrorKind.Unavailable));
+        }
+    }
+
+    /// <summary>Minimal connectivity test (admin only): one-token ping to the configured provider. Never stored in usage.</summary>
+    public async Task<Result<AiTestDto>> TestConnectionAsync(CancellationToken ct)
+    {
+        var settings = await db.Settings.AsNoTracking().FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (settings is null)
+        {
+            return Result<AiTestDto>.Failure(NotConfigured);
+        }
+
+        if (!hosts.IsConfigured)
+        {
+            return Result<AiTestDto>.Failure(new Error("ai.host_policy_empty", "No AI hosts are configured by the installation administrator.", ErrorKind.Conflict));
+        }
+
+        var baseUrl = hosts.TryValidate(settings.BaseUrl, out var code);
+        if (baseUrl is null)
+        {
+            return Result<AiTestDto>.Failure(new Error(code!, code switch
+            {
+                "ai.host_not_allowed" => "This host is not in the AI hosts allowed by the installation administrator.",
+                _ => "The base URL is not valid or is a forbidden address.",
+            }, ErrorKind.Validation));
+        }
+
+        string apiKey;
+        try { apiKey = Protector.Unprotect(settings.ProtectedApiKey!); }
+        catch { return Result<AiTestDto>.Failure(new Error("ai.key_unreadable", "The stored API key cannot be read; enter it again.", ErrorKind.Conflict)); }
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(options.Value.RequestTimeoutSeconds));
+            var result = await chat.CompleteAsync(new AiEndpoint(baseUrl, settings.Model, apiKey),
+                [new("user", "Reply with just the word OK.")], 5, cts.Token).ConfigureAwait(false);
+            sw.Stop();
+            return Result<AiTestDto>.Success(new AiTestDto(true, settings.Model, (int)sw.ElapsedMilliseconds, result.Text.Trim(), null));
+        }
+        catch (AiProviderException ex)
+        {
+            sw.Stop();
+            return Result<AiTestDto>.Success(new AiTestDto(false, settings.Model, (int)sw.ElapsedMilliseconds, null, ex.Message));
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            return Result<AiTestDto>.Success(new AiTestDto(false, settings.Model, (int)sw.ElapsedMilliseconds, null, ex.Message));
         }
     }
 
