@@ -16,7 +16,8 @@
 .raavi-doc :not(pre) > code { background: rgba(127, 127, 127, 0.15); padding: 0.1em 0.3em; border-radius: 3px; font-size: 0.9em; }
 .raavi-doc hr { border: 0; border-block-start: 1px solid var(--raavi-border); margin-block: 1.2em; }
 .raavi-doc a { color: var(--p-primary-color); }
-.raavi-doc mark { padding: 0 0.1em; border-radius: 2px; }
+.raavi-doc mark { padding: 0 0.1em; border-radius: 2px; background: #fde68a; color: #1a0f00; }
+html.raavi-dark .raavi-doc mark { background: color-mix(in srgb, #fde68a 25%, transparent); color: var(--raavi-text); }
 .raavi-doc ul[data-type='taskList'] { list-style: none; padding-inline-start: 0.2em; }
 .raavi-doc ul[data-type='taskList'] li { display: flex; gap: 0.5em; align-items: flex-start; }
 .raavi-doc ul[data-type='taskList'] li > label { margin-block-start: 0.3em; }

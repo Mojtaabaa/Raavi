@@ -70,15 +70,15 @@ function save() {
 .props-view { border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); overflow: hidden; }
 .props-table { width: 100%; border-collapse: collapse; }
 .props-table th, .props-table td { padding: 0.4em 0.75em; text-align: start; border-block-end: 1px solid var(--raavi-border); }
-.props-table th { background: var(--raavi-surface-raised); font-weight: 600; inline-size: 30%; color: var(--raavi-text-secondary); font-size: 0.88rem; }
+.props-table th { background: var(--raavi-surface-raised); font-weight: 600; inline-size: 30%; color: var(--raavi-text-muted); font-size: 0.88rem; }
 .props-table tr:last-child th, .props-table tr:last-child td { border-block-end: 0; }
 .edit-btn { background: none; border: 0; cursor: pointer; font-size: 0.8rem; color: var(--raavi-text-muted); padding: 0.4em 0.6em; }
 .edit-btn:hover { color: var(--p-primary-color); }
-.props-editor { border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); padding: var(--raavi-space-2); display: grid; gap: var(--raavi-space-1); }
+.props-editor { border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); padding: var(--raavi-space-2); display: grid; gap: var(--raavi-space-1); background: var(--raavi-surface); }
 .prop-row { display: grid; grid-template-columns: 1fr 2fr auto; gap: var(--raavi-space-1); }
-.prop-row input { padding: 4px 6px; border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); font-size: 0.88rem; }
-.remove-row { background: none; border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); cursor: pointer; padding: 2px 6px; }
+.prop-row input { padding: 4px 6px; border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); font-size: 0.88rem; background: var(--raavi-surface); color: var(--raavi-text); }
+.remove-row { background: var(--raavi-surface); color: var(--raavi-text); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); cursor: pointer; padding: 2px 6px; }
 .editor-actions { display: flex; gap: var(--raavi-space-2); padding-block-start: var(--raavi-space-1); }
-.editor-actions button { padding: 4px 12px; border-radius: var(--raavi-radius-sm); border: 1px solid var(--raavi-border); cursor: pointer; font-size: 0.88rem; }
+.editor-actions button { padding: 4px 12px; border-radius: var(--raavi-radius-sm); border: 1px solid var(--raavi-border); cursor: pointer; font-size: 0.88rem; background: var(--raavi-surface); color: var(--raavi-text); }
 .editor-actions button.primary { background: var(--p-primary-color); color: #fff; border-color: var(--p-primary-color); }
 </style>

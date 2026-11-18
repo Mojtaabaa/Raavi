@@ -737,6 +737,7 @@
                  "edit":  {
                               "createTitle":  "Create content",
                               "editTitle":  "Edit page",
+                              "editParent":  "Edit parent page",
                               "body":  "Content",
                               "changeSummary":  "What changed? (optional)",
                               "conflict":  "Someone else changed this page while you were editing. Copy your text, reload the page and apply your changes again.",

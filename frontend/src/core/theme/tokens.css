@@ -21,6 +21,8 @@
 
   --raavi-bg: #f7f8fa;
   --raavi-surface: #ffffff;
+  --raavi-surface-raised: color-mix(in srgb, var(--raavi-text) 4%, var(--raavi-surface));
+  --raavi-hover: color-mix(in srgb, var(--raavi-text) 6%, var(--raavi-bg));
   --raavi-border: #e3e6eb;
   --raavi-text: #1b2230;
   --raavi-text-muted: #5b6475;

@@ -68,15 +68,15 @@ const urgency = computed(() => {
 
 <style scoped>
 .raavi-countdown-wrapper { margin-block: var(--raavi-space-2); }
-.raavi-countdown { display: inline-flex; align-items: center; gap: var(--raavi-space-2); padding: var(--raavi-space-2) var(--raavi-space-3); border-radius: var(--raavi-radius-md); border: 1px solid var(--raavi-border); background: var(--raavi-surface-raised); font-size: 0.95rem; cursor: default; }
-.raavi-countdown-ok { border-color: #86efac; background: #f0fdf4; }
-.raavi-countdown-soon { border-color: #fde68a; background: #fffbeb; }
-.raavi-countdown-urgent { border-color: #fca5a5; background: #fef2f2; }
+.raavi-countdown { display: inline-flex; align-items: center; gap: var(--raavi-space-2); padding: var(--raavi-space-2) var(--raavi-space-3); border-radius: var(--raavi-radius-md); border: 1px solid var(--raavi-border); background: var(--raavi-surface-raised); color: var(--raavi-text); font-size: 0.95rem; cursor: default; }
+.raavi-countdown-ok { border-color: color-mix(in srgb, #22c55e 50%, var(--raavi-border)); background: color-mix(in srgb, #22c55e 10%, var(--raavi-surface)); }
+.raavi-countdown-soon { border-color: color-mix(in srgb, #f59e0b 50%, var(--raavi-border)); background: color-mix(in srgb, #f59e0b 10%, var(--raavi-surface)); }
+.raavi-countdown-urgent { border-color: color-mix(in srgb, #ef4444 50%, var(--raavi-border)); background: color-mix(in srgb, #ef4444 10%, var(--raavi-surface)); }
 .raavi-countdown-past { border-color: var(--raavi-border); opacity: 0.7; }
 .countdown-label { font-weight: 600; }
 .countdown-value { font-variant-numeric: tabular-nums; font-weight: 700; }
 .countdown-date { font-size: 0.8rem; }
 .countdown-editor { display: flex; gap: var(--raavi-space-2); align-items: center; flex-wrap: wrap; padding: var(--raavi-space-2); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); background: var(--raavi-surface-raised); }
-.countdown-editor input[type="text"] { flex: 1; min-width: 8rem; padding: 4px 6px; border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); }
-.countdown-editor button { padding: 4px 10px; border-radius: var(--raavi-radius-sm); border: 1px solid var(--raavi-border); cursor: pointer; }
+.countdown-editor input[type="text"] { flex: 1; min-width: 8rem; padding: 4px 6px; border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); background: var(--raavi-surface); color: var(--raavi-text); }
+.countdown-editor button { padding: 4px 10px; border-radius: var(--raavi-radius-sm); border: 1px solid var(--raavi-border); cursor: pointer; background: var(--raavi-surface); color: var(--raavi-text); }
 </style>

@@ -523,7 +523,18 @@ function close() {
   <!-- ── Draft editor ── -->
   <div v-else-if="loaded && draft" class="editor-page" :style="{ '--raavi-editor-top': `calc(var(--raavi-header-offset) + ${barHeight}px)` }">
     <header ref="barEl" class="bar">
-      <InputText id="page-title" v-model="title" required maxlength="255" dir="auto" class="title grow" :aria-label="t('wiki.page.titleLabel')" />
+      <div class="title-row grow">
+        <RouterLink
+          v-if="page && page.breadcrumbs.length > 0 && page.breadcrumbs[page.breadcrumbs.length - 1]"
+          :to="{ name: 'page-edit', params: { key: page.spaceKey, id: page.breadcrumbs[page.breadcrumbs.length - 1]!.id } }"
+          class="parent-link"
+          :title="t('wiki.edit.editParent')"
+        >
+          <i class="pi pi-angle-up" aria-hidden="true" />
+          {{ page.breadcrumbs[page.breadcrumbs.length - 1]!.title }}
+        </RouterLink>
+        <InputText id="page-title" v-model="title" required maxlength="255" dir="auto" class="title" :aria-label="t('wiki.page.titleLabel')" />
+      </div>
       <span class="save-state" :class="saveState" role="status" data-testid="save-state">{{ saveLabel }}</span>
       <Button text :label="t('wiki.draft.preview')" icon="pi pi-eye" @click="previewOpen = true" />
       <Button text severity="danger" :label="t('wiki.draft.discard')" icon="pi pi-trash" :disabled="!draft.exists && page?.status !== 'Draft'" @click="discard" />
@@ -673,11 +684,14 @@ function close() {
 .editor-page { display: grid; gap: var(--raavi-space-2); max-inline-size: 64rem; }
 .editor-page.narrow { max-inline-size: 40rem; }
 h1 { margin: 0 0 var(--raavi-space-2); font-size: 1.4rem; }
-.title { font-size: 1.3rem; }
-.bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--raavi-space-2); position: sticky; inset-block-start: var(--raavi-header-offset, var(--raavi-header-height)); z-index: 6; background: var(--raavi-bg, #f8fafc); padding-block: var(--raavi-space-2); }
-.grow { flex: 1 1 16rem; }
+.title { font-size: 1.3rem; width: 100%; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--raavi-space-2); position: sticky; inset-block-start: var(--raavi-header-offset, var(--raavi-header-height)); z-index: 6; background: var(--raavi-bg); padding-block: var(--raavi-space-2); }
+.grow { flex: 1 1 16rem; min-inline-size: 0; }
+.title-row { display: grid; gap: 2px; }
+.parent-link { font-size: 0.78rem; color: var(--raavi-text-muted); text-decoration: none; display: inline-flex; align-items: center; gap: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.parent-link:hover { color: var(--p-primary-color); text-decoration: underline; }
 .save-state { font-size: 0.85rem; color: var(--raavi-text-muted); white-space: nowrap; }
-.save-state.conflict, .save-state.error { color: #b91c1c; }
+.save-state.conflict, .save-state.error { color: var(--raavi-danger); }
 .row { display: flex; align-items: center; gap: var(--raavi-space-2); }
 .actions { display: flex; gap: var(--raavi-space-2); margin-block-start: var(--raavi-space-2); }
 .form { display: grid; gap: var(--raavi-space-2); }
@@ -686,5 +700,5 @@ h1 { margin: 0 0 var(--raavi-space-2); font-size: 1.4rem; }
 .preview-title { font-size: 1.8rem; }
 .ai-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--raavi-space-2); padding: var(--raavi-space-2); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); background: var(--raavi-surface); }
 .tpl-vars-form { display: grid; gap: var(--raavi-space-2); }
-.req { color: #b91c1c; }
+.req { color: var(--raavi-danger); }
 </style>
