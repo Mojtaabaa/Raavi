@@ -6,6 +6,7 @@ import UserAvatar from '@/app/UserAvatar.vue'
 import { tasksApi, type TaskWorkload, type TaskWorkloadBucket } from '@/core/api/tasks'
 import { addDays, toIso } from '@/modules/calendar/calendarMath'
 import { formatDuration } from '@/modules/tasks/duration'
+import CalendarDateInput from '@/app/CalendarDateInput.vue'
 
 const props = defineProps<{
   spaceKey: string
@@ -70,11 +71,11 @@ function selectCell(userId: string, bucket: TaskWorkloadBucket) {
       <SelectButton v-model="bucketMode" :options="bucketOptions" option-label="label" option-value="value" :allow-empty="false" />
       <label class="range">
         <span class="sr-only">{{ t('tasks.workloadFrom') }}</span>
-        <input v-model="windowFrom" type="date" data-testid="workload-from" />
+        <CalendarDateInput v-model="windowFrom" data-testid="workload-from" />
       </label>
       <label class="range">
         <span class="sr-only">{{ t('tasks.workloadTo') }}</span>
-        <input v-model="windowTo" type="date" data-testid="workload-to" />
+        <CalendarDateInput v-model="windowTo" data-testid="workload-to" />
       </label>
     </div>
 

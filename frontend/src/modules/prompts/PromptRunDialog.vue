@@ -16,6 +16,7 @@ import { wikiApi, type SpaceSummary } from '@/core/api/wiki'
 import { ApiError } from '@/core/api/http'
 import { errorMessage } from '@/core/api/errors'
 import { useLocaleStore } from '@/stores/locale'
+import CalendarDateInput from '@/app/CalendarDateInput.vue'
 
 /**
  * Use a prompt: pick/enter the context, fill the author's inputs, see the exact text that would be used (preview — records nothing), then copy it
@@ -204,7 +205,7 @@ const askTruncate = computed(() => errorCode.value === 'prompt.context_too_large
           <Select v-if="d.type === 'select'" v-model="inputs[d.name]" :input-id="`in-${d.name}`" :options="d.options ?? []" show-clear />
           <MultiSelect v-else-if="d.type === 'multiselect'" v-model="inputs[d.name] as string[]" :input-id="`in-${d.name}`" :options="d.options ?? []" display="chip" />
           <input v-else-if="d.type === 'boolean'" :id="`in-${d.name}`" v-model="inputs[d.name]" type="checkbox" />
-          <input v-else-if="d.type === 'date'" :id="`in-${d.name}`" v-model="inputs[d.name]" type="date" class="native" />
+          <CalendarDateInput v-else-if="d.type === 'date'" :id="`in-${d.name}`" v-model="inputs[d.name] as string" />
           <InputText v-else :id="`in-${d.name}`" v-model="inputs[d.name] as string" :type="d.type === 'number' ? 'number' : 'text'" :data-testid="`input-${d.name}`" />
           <small v-if="d.description" class="muted">{{ d.description }}</small>
         </div>

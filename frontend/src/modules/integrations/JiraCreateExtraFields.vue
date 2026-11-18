@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import { jiraLinksApi, type JiraFieldMeta } from '@/core/api/integrations'
+import CalendarDateInput from '@/app/CalendarDateInput.vue'
 
 const props = defineProps<{
   connectorId: string | null
@@ -79,11 +80,9 @@ defineExpose({ reload: loadMeta })
           :placeholder="t('jiraLinks.extraFieldsLabelsHint')"
           @update:model-value="(v) => setField(f.fieldId, v)"
         />
-        <InputText
+        <CalendarDateInput
           v-else-if="f.fieldId === 'duedate'"
           :model-value="(values[f.fieldId] as string) ?? ''"
-          type="date"
-          class="w-full"
           @update:model-value="(v) => setField(f.fieldId, v)"
         />
         <InputText
