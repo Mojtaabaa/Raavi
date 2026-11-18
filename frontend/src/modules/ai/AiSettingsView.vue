@@ -133,7 +133,7 @@ async function save() {
 
       <div class="btn-row">
         <Button type="submit" :label="t('common.save')" :loading="saving" :disabled="!valid" data-testid="ai-save" />
-        <Button type="button" outlined :label="t('ai.test')" icon="pi pi-bolt" :loading="testing" :disabled="!current.hasApiKey && !form.apiKey" data-testid="ai-test" @click="testConnection" />
+        <Button type="button" outlined :label="t('ai.test')" icon="pi pi-bolt" :loading="testing" :disabled="!current?.hasApiKey && !form.apiKey" data-testid="ai-test" @click="testConnection" />
       </div>
       <div v-if="testResult" :class="['test-result', testResult.success ? 'ok' : 'fail']" data-testid="ai-test-result">
         <i :class="testResult.success ? 'pi pi-check-circle' : 'pi pi-times-circle'" aria-hidden="true" />
