@@ -632,6 +632,45 @@ public sealed class ContentLabel : ITenantOwned
 }
 
 /// <summary>A page template of one space, or of the whole tenant when <see cref="SpaceId"/> is null.</summary>
+/// <summary>A variable placeholder in a template (Confluence Blueprint style). Stored as JSON on the template.</summary>
+/// <param name="Key">Token in the document, e.g. <c>{{project_name}}</c>.</param>
+/// <param name="Label">Human-readable prompt shown in the fill-in form.</param>
+/// <param name="Kind">Input type: <c>text</c>, <c>number</c>, <c>date</c>, <c>multiline</c>.</param>
+/// <param name="Required">Whether the field must be filled before creating the page.</param>
+/// <param name="DefaultValue">Pre-filled default.</param>
+public sealed record TemplateVariable(string Key, string Label, string Kind, bool Required, string? DefaultValue)
+{
+    public const string KindText = "text";
+    public const string KindMultiline = "multiline";
+    public const string KindNumber = "number";
+    public const string KindDate = "date";
+
+    private static readonly HashSet<string> ValidKinds = new(StringComparer.Ordinal) { KindText, KindMultiline, KindNumber, KindDate };
+
+    public static TemplateVariable Validate(string? key, string? label, string? kind, bool required, string? defaultValue)
+    {
+        var k = (key ?? string.Empty).Trim();
+        if (k.Length is 0 or > 100 || !System.Text.RegularExpressions.Regex.IsMatch(k, @"^[a-z][a-z0-9_]*$"))
+        {
+            throw new DomainException("template_variable.key_invalid", "Variable key must be lowercase letters, digits and underscores, starting with a letter (max 100 chars).");
+        }
+
+        var l = (label ?? string.Empty).Trim();
+        if (l.Length is 0 or > 200)
+        {
+            throw new DomainException("template_variable.label_invalid", "Variable label is required (max 200 chars).");
+        }
+
+        var t = (kind ?? KindText).Trim().ToLowerInvariant();
+        if (!ValidKinds.Contains(t))
+        {
+            throw new DomainException("template_variable.kind_invalid", $"Variable kind must be one of: {string.Join(", ", ValidKinds)}.");
+        }
+
+        return new TemplateVariable(k, l, t, required, string.IsNullOrWhiteSpace(defaultValue) ? null : defaultValue.Trim());
+    }
+}
+
 public sealed class Template : Entity, ITenantOwned
 {
     public const int MaxNameLength = 200;
@@ -650,6 +689,9 @@ public sealed class Template : Entity, ITenantOwned
 
     public int SchemaVersion { get; private set; }
 
+    /// <summary>Variable definitions stored as JSON. Null means no variables.</summary>
+    public string? VariablesJson { get; private set; }
+
     public Guid CreatedBy { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
@@ -660,15 +702,39 @@ public sealed class Template : Entity, ITenantOwned
 
     public int Revision { get; private set; } = 1;
 
-    public static Template Create(Guid? spaceId, string name, string? description, RaaviDocument body, Guid userId, DateTimeOffset now)
+    public IReadOnlyList<TemplateVariable> GetVariables()
+    {
+        if (string.IsNullOrWhiteSpace(VariablesJson))
+        {
+            return [];
+        }
+
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<List<TemplateVariable>>(VariablesJson) ?? [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    public void SetVariables(IReadOnlyList<TemplateVariable>? variables)
+    {
+        VariablesJson = variables is { Count: > 0 }
+            ? System.Text.Json.JsonSerializer.Serialize(variables)
+            : null;
+    }
+
+    public static Template Create(Guid? spaceId, string name, string? description, RaaviDocument body, Guid userId, DateTimeOffset now, IReadOnlyList<TemplateVariable>? variables = null)
     {
         var t = new Template { SpaceId = spaceId, CreatedBy = userId, CreatedAt = now };
-        t.Update(name, description, body, userId, now);
+        t.Update(name, description, body, userId, now, variables);
         t.Revision = 1;
         return t;
     }
 
-    public void Update(string name, string? description, RaaviDocument body, Guid userId, DateTimeOffset now)
+    public void Update(string name, string? description, RaaviDocument body, Guid userId, DateTimeOffset now, IReadOnlyList<TemplateVariable>? variables = null)
     {
         ArgumentNullException.ThrowIfNull(body);
         var n = (name ?? string.Empty).Trim();
@@ -687,6 +753,7 @@ public sealed class Template : Entity, ITenantOwned
         Description = string.IsNullOrEmpty(d) ? null : d;
         ContentJson = body.Json;
         SchemaVersion = body.SchemaVersion;
+        SetVariables(variables);
         UpdatedBy = userId;
         UpdatedAt = now;
         Revision++;
@@ -723,4 +790,35 @@ public sealed class ActivityEntry : ITenantOwned
 
     public static ActivityEntry Create(Guid id, Guid spaceId, Guid? contentId, Guid actorId, string kind, string title, int? version, DateTimeOffset at, Guid? taskId = null) =>
         new() { Id = id, SpaceId = spaceId, ContentId = contentId, TaskId = taskId, ActorId = actorId, Kind = kind, Title = title, VersionNumber = version, OccurredAt = at };
+}
+
+/// <summary>
+/// One anonymous page-view event (ADR-051). Stored with 1-hour granularity buckets
+/// to avoid high-cardinality rows; the same viewer only increments the bucket once per hour.
+/// </summary>
+public sealed class PageViewBucket : ITenantOwned
+{
+    private PageViewBucket() { }
+
+    public Guid Id { get; private set; }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid ContentId { get; private set; }
+
+    /// <summary>UTC hour the bucket belongs to (minutes/seconds zeroed).</summary>
+    public DateTimeOffset BucketHour { get; private set; }
+
+    public int Views { get; private set; }
+
+    public void Increment() => Views++;
+
+    public static PageViewBucket Create(Guid contentId, Guid tenantId, DateTimeOffset bucketHour) => new()
+    {
+        Id = Guid.NewGuid(),
+        ContentId = contentId,
+        TenantId = tenantId,
+        BucketHour = bucketHour,
+        Views = 1,
+    };
 }

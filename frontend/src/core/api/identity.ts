@@ -176,6 +176,26 @@ export const identityApi = {
   discover: (code: string) => api<{ url: string }>('GET', `/discovery/tenants/${encodeURIComponent(code)}`),
 }
 
+// ── Personal Access Tokens ────────────────────────────────────────────────────
+export interface PersonalAccessToken {
+  id: string
+  name: string
+  createdAt: string
+  expiresAt: string | null
+  lastUsedAt: string | null
+}
+
+export interface PersonalAccessTokenCreated extends PersonalAccessToken {
+  token: string
+}
+
+export const patApi = {
+  list: () => api<PersonalAccessToken[]>('GET', '/account/tokens/'),
+  create: (name: string, expiresAt?: string | null) =>
+    api<PersonalAccessTokenCreated>('POST', '/account/tokens/', { name, expiresAt: expiresAt ?? null }),
+  revoke: (id: string) => api<void>('DELETE', `/account/tokens/${encodeURIComponent(id)}`),
+}
+
 /** Provider redirect URLs come from our own API; only http(s) targets are ever followed. */
 export function safeExternalUrl(value: string): string | null {
   try {

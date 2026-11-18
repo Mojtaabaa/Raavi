@@ -66,6 +66,7 @@ const anchors = ref<AnchorHighlight[]>([])
 const located = ref<string[]>([])
 const activeThread = ref<string | null>(null)
 const selection = ref<TextQuote | null>(null)
+const selectionRect = ref<{ top: number; left: number } | null>(null)
 const pendingQuote = ref<TextQuote | null>(null)
 const watching = ref(false)
 const watchBusy = ref(false)
@@ -78,6 +79,15 @@ const bodyActiveAnchor = computed(() => activeThread.value ?? (jiraLocateQuote.v
 
 function onQuote(q: TextQuote | null) {
   selection.value = q
+  if (q) {
+    const sel = window.getSelection()
+    if (sel && sel.rangeCount > 0) {
+      const rect = sel.getRangeAt(0).getBoundingClientRect()
+      selectionRect.value = { top: rect.bottom + window.scrollY + 8, left: Math.max(8, rect.left + window.scrollX) }
+    }
+  } else {
+    selectionRect.value = null
+  }
 }
 const promptsOpen = ref(false)
 const jiraPanel = ref<InstanceType<typeof LinkedJiraPanel> | null>(null)
@@ -416,7 +426,7 @@ function onMoved(p: Page, newEtag: string | null) {
       @located="(ids) => (located = ids)"
     />
     <PagePromptsDialog v-if="page.contentType === 'page'" v-model:visible="promptsOpen" :page-id="page.id" :space-key="page.spaceKey" :selected-text="selection?.exact ?? null" @insert="insertIntoPage" />
-    <div v-if="selection && discussable && (page.rights.canComment || page.rights.canEdit)" class="selection-bar" role="region" :aria-label="t('comments.selection')">
+    <div v-if="selection && discussable && (page.rights.canComment || page.rights.canEdit)" class="selection-bar" role="region" :aria-label="t('comments.selection')" :style="selectionRect ? { position: 'absolute', top: selectionRect.top + 'px', left: selectionRect.left + 'px', insetBlockEnd: 'unset' } : {}">
       <Button v-if="page.rights.canComment" size="small" icon="pi pi-comment" :label="t('comments.commentOnSelection')" data-testid="comment-selection" @click="commentOnSelection" />
       <Button v-if="page.rights.canEdit" size="small" icon="pi pi-ticket" :label="t('jiraLinks.create')" data-testid="jira-selection-create" @click="createJiraFromSelection" />
       <Button v-if="page.rights.canEdit" size="small" text icon="pi pi-link" :label="t('jiraLinks.linkExisting')" data-testid="jira-selection-link" @click="linkJiraFromSelection" />
@@ -504,7 +514,7 @@ function onMoved(p: Page, newEtag: string | null) {
 </template>
 
 <style scoped>
-.page { display: grid; gap: var(--raavi-space-3); max-inline-size: 60rem; }
+.page { display: grid; gap: var(--raavi-space-3); max-inline-size: 60rem; position: relative; }
 .crumbs ol { list-style: none; display: flex; flex-wrap: wrap; gap: var(--raavi-space-1); margin: 0; padding: 0; font-size: 0.9rem; }
 .crumbs li + li::before { content: '/'; margin-inline-end: var(--raavi-space-1); color: var(--raavi-text-muted); }
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--raavi-space-3); flex-wrap: wrap; }
@@ -522,7 +532,7 @@ h1 { margin: 0; font-size: 1.8rem; overflow-wrap: anywhere; }
 .suggestions :deep(.ai-badge) { margin-inline-start: var(--raavi-space-1); font-size: 0.7rem; }
 .history { padding-inline-start: var(--raavi-space-4); display: grid; gap: var(--raavi-space-2); }
 .history li { display: grid; }
-.selection-bar { position: sticky; inset-block-end: var(--raavi-space-3); z-index: 6; display: flex; gap: var(--raavi-space-2); align-items: center; padding: var(--raavi-space-2); background: var(--raavi-surface, #fff); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); box-shadow: 0 4px 16px rgb(0 0 0 / 0.12); overflow: hidden; }
+.selection-bar { position: sticky; inset-block-end: var(--raavi-space-3); z-index: 100; display: flex; gap: var(--raavi-space-2); align-items: center; padding: var(--raavi-space-2); background: var(--raavi-surface, #fff); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); box-shadow: 0 4px 16px rgb(0 0 0 / 0.12); overflow: hidden; max-inline-size: min(90vw, 640px); }
 .selection-bar .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .missing { display: grid; gap: var(--raavi-space-2); }
 .sr-only { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

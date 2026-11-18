@@ -40,5 +40,7 @@ app.config.errorHandler = (err, _instance, info) => {
 }
 app.mount('#app')
 
-// Register service worker for Web Push (non-blocking, Phase 7b)
-import('@/core/notifications/webPush').then(m => m.initServiceWorker()).catch(() => { /* optional */ })
+// Register service worker: offline caching + Web Push (non-blocking)
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => { /* optional */ })
+}

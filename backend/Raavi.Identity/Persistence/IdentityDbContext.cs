@@ -47,6 +47,8 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
     public DbSet<UserTenantMembership> MembershipIndex => Set<UserTenantMembership>();
 
+    public DbSet<PersonalAccessToken> PersonalAccessTokens => Set<PersonalAccessToken>();
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         SyncMembershipIndex();
@@ -279,6 +281,17 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             b.Property(x => x.Id).ValueGeneratedNever();
             ConfigureEvent(b);
             b.HasIndex(x => new { x.TenantId, x.OccurredAt }).IsClustered();
+        });
+
+        modelBuilder.Entity<PersonalAccessToken>(b =>
+        {
+            b.ToTable("PersonalAccessTokens");
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.TokenHash).HasMaxLength(64).IsUnicode(false);
+            b.Property(x => x.Name).HasMaxLength(PersonalAccessToken.MaxNameLength);
+            b.HasIndex(x => x.TokenHash).IsUnique();
+            b.HasIndex(x => new { x.UserId, x.TenantId });
+            b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         base.OnModelCreating(modelBuilder);

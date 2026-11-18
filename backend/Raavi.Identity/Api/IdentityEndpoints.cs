@@ -239,6 +239,15 @@ public static class IdentityEndpoints
             Results.Ok(await svc.SearchSecurityEventsAsync(q, type, from, to, skip ?? 0, take ?? 50, ct).ConfigureAwait(false)));
         admin.MapGet("/security-events", async (int? take, TenantIdentityAdminService svc, CancellationToken ct) => Results.Ok(await svc.ListSecurityEventsAsync(take ?? 100, ct).ConfigureAwait(false)));
 
+        // ── Personal Access Tokens (tenant host) ───────────────────────────────────────────────
+        var pats = api.MapGroup("/account/tokens").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser);
+        pats.MapGet("/", async (PersonalAccessTokenService svc, CancellationToken ct) =>
+            (await svc.ListAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        pats.MapPost("/", async (CreatePatRequest body, PersonalAccessTokenService svc, CancellationToken ct) =>
+            (await svc.CreateAsync(body, ct).ConfigureAwait(false)).ToHttp(d => Results.Created($"/api/v1/account/tokens/{d.Id}", d)));
+        pats.MapDelete("/{id:guid}", async (Guid id, PersonalAccessTokenService svc, CancellationToken ct) =>
+            (await svc.RevokeAsync(id, ct).ConfigureAwait(false)).ToHttp());
+
         // ── System administration (system host) ────────────────────────────────────────────────
         var system = api.MapGroup("/system").RequireHostKind(RaaviHostKind.System).RequireAuthorization(RaaviPolicies.SystemAdministrator);
 

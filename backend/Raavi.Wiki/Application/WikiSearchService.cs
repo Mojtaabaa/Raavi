@@ -20,6 +20,14 @@ public sealed record WikiSearchResult(
 
 public sealed record WikiSearchPage(IReadOnlyList<WikiSearchResult> Items, int Total, int Page, int PageSize);
 
+/// <summary>Faceted filter options for <see cref="WikiSearchService.SearchAsync"/>.</summary>
+public sealed record SearchFacets(
+    Guid? AuthorId = null,
+    DateTimeOffset? UpdatedAfter = null,
+    DateTimeOffset? UpdatedBefore = null,
+    string? ContentType = null,
+    IReadOnlyList<string>? Labels = null);
+
 /// <summary>
 /// Full-text search with ACL enforcement (ADR-013).
 /// When <see cref="IFullTextIndex"/> is registered (OpenSearch configured), delegates to it;
@@ -32,11 +40,20 @@ public sealed class WikiSearchService(
 {
     private const int MaxTake = 100;
 
+    public Task<WikiSearchPage> SearchAsync(
+        string query,
+        IReadOnlyList<string>? spaceKeys,
+        int page,
+        int pageSize,
+        CancellationToken ct) =>
+        SearchAsync(query, spaceKeys, page, pageSize, null, ct);
+
     public async Task<WikiSearchPage> SearchAsync(
         string query,
         IReadOnlyList<string>? spaceKeys,
         int page,
         int pageSize,
+        SearchFacets? facets,
         CancellationToken ct)
     {
         pageSize = Math.Clamp(pageSize, 1, MaxTake);
@@ -44,12 +61,12 @@ public sealed class WikiSearchService(
         var skip = (page - 1) * pageSize;
         var spaces = spaceKeys ?? [];
 
-        if (index is not null && !string.IsNullOrWhiteSpace(query))
+        if (index is not null && !string.IsNullOrWhiteSpace(query) && facets is null)
         {
             return await IndexSearchAsync(query, spaces, skip, pageSize, page, ct).ConfigureAwait(false);
         }
 
-        return await SqlSearchAsync(query, spaces, skip, pageSize, page, ct).ConfigureAwait(false);
+        return await SqlSearchAsync(query, spaces, skip, pageSize, page, facets, ct).ConfigureAwait(false);
     }
 
     private async Task<WikiSearchPage> IndexSearchAsync(
@@ -93,13 +110,15 @@ public sealed class WikiSearchService(
         int skip,
         int pageSize,
         int page,
+        SearchFacets? facets,
         CancellationToken ct)
     {
         var normalized = PersianTextNormalizer.Normalize(query);
         var pattern = $"%{normalized}%";
 
+        var contentType = facets?.ContentType ?? PageContentProvider.Type;
         var q = db.Nodes.AsNoTracking()
-            .Where(n => n.Status == ContentStatus.Current && n.ContentType == PageContentProvider.Type);
+            .Where(n => n.Status == ContentStatus.Current && n.ContentType == contentType);
 
         if (spaces.Count > 0)
         {
@@ -113,6 +132,36 @@ public sealed class WikiSearchService(
         if (!string.IsNullOrWhiteSpace(normalized))
         {
             q = q.Where(n => EF.Functions.Like(n.Title, pattern));
+        }
+
+        // Facets
+        if (facets is not null)
+        {
+            if (facets.AuthorId.HasValue)
+            {
+                q = q.Where(n => n.CreatedBy == facets.AuthorId.Value);
+            }
+
+            if (facets.UpdatedAfter.HasValue)
+            {
+                q = q.Where(n => n.UpdatedAt >= facets.UpdatedAfter.Value);
+            }
+
+            if (facets.UpdatedBefore.HasValue)
+            {
+                q = q.Where(n => n.UpdatedAt <= facets.UpdatedBefore.Value);
+            }
+
+            if (facets.Labels is { Count: > 0 })
+            {
+                // Filter: content must have ALL of the given label names.
+                foreach (var labelName in facets.Labels)
+                {
+                    var lbl = labelName;
+                    q = q.Where(n => db.ContentLabels
+                        .Any(cl => cl.ContentId == n.Id && db.Labels.Any(l => l.Id == cl.LabelId && l.Name == lbl)));
+                }
+            }
         }
 
         var total = await q.CountAsync(ct).ConfigureAwait(false);

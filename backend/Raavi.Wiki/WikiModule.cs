@@ -91,6 +91,8 @@ public static class WikiModule
 
         services.AddScoped<AttachmentService>();
         services.AddScoped<WikiSearchService>();
+        services.AddScoped<AnalyticsService>();
+        services.AddScoped<PageExportService>();
         services.AddScoped<EditorService>();
         services.AddScoped<PublishingService>();
         services.AddScoped<ScheduledPublishJob>();

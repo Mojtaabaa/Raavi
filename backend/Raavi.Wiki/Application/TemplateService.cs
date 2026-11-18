@@ -65,7 +65,8 @@ public sealed class TemplateService(WikiDbContext db, WikiAuthorizer authz, Spac
         }
 
         var body = request.Body is { } b ? RaaviDocument.Parse(b) : RaaviDocument.Empty;
-        var template = Template.Create(spaceId, request.Name, request.Description, body, current.UserId, clock.UtcNow);
+        var variables = ParseVariables(request.Variables);
+        var template = Template.Create(spaceId, request.Name, request.Description, body, current.UserId, clock.UtcNow, variables);
         db.Templates.Add(template);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Result<TemplateDto>.Success(ToDto(template, true));
@@ -97,7 +98,7 @@ public sealed class TemplateService(WikiDbContext db, WikiAuthorizer authz, Spac
             return Result<TemplateDto>.Failure(ETags.PreconditionFailed);
         }
 
-        template.Update(request.Name, request.Description, request.Body is { } b ? RaaviDocument.Parse(b) : RaaviDocument.Empty, current.UserId, clock.UtcNow);
+        template.Update(request.Name, request.Description, request.Body is { } b ? RaaviDocument.Parse(b) : RaaviDocument.Empty, current.UserId, clock.UtcNow, ParseVariables(request.Variables));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Result<TemplateDto>.Success(ToDto(template, true));
     }
@@ -148,6 +149,25 @@ public sealed class TemplateService(WikiDbContext db, WikiAuthorizer authz, Spac
     {
         using var doc = JsonDocument.Parse(RaaviDocument.Parse(t.ContentJson).Json);
         var systemKey = KnowledgeSystemTemplates.TryParseKey(t.Description);
-        return new TemplateDto(t.Id, t.SpaceId, t.Name, t.Description, doc.RootElement.Clone(), t.UpdatedAt, t.Revision, canManage, systemKey is not null, systemKey);
+        var variables = t.GetVariables().Select(v => new TemplateVariableDto(v.Key, v.Label, v.Kind, v.Required, v.DefaultValue)).ToList();
+        return new TemplateDto(t.Id, t.SpaceId, t.Name, t.Description, doc.RootElement.Clone(), t.UpdatedAt, t.Revision, canManage, systemKey is not null, systemKey, variables.Count > 0 ? variables : null);
+    }
+
+    private static List<TemplateVariable>? ParseVariables(IReadOnlyList<TemplateVariableInput>? inputs)
+    {
+        if (inputs is null || inputs.Count == 0)
+        {
+            return null;
+        }
+
+        var result = new List<TemplateVariable>(inputs.Count);
+        foreach (var v in inputs)
+        {
+            var key = v.Key?.Trim() ?? string.Empty;
+            var label = v.Label?.Trim() ?? key;
+            var kind = v.Kind?.Trim() ?? "text";
+            result.Add(new TemplateVariable(key, label, kind, v.Required, v.DefaultValue?.Trim()));
+        }
+        return result;
     }
 }

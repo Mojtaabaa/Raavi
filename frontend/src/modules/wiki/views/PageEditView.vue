@@ -15,7 +15,7 @@ import Message from 'primevue/message'
 import Dialog from 'primevue/dialog'
 import Checkbox from 'primevue/checkbox'
 import { ApiError } from '@/core/api/http'
-import { wikiApi, type Draft, type Page, type RaaviDoc, type Template } from '@/core/api/wiki'
+import { wikiApi, type Draft, type Page, type RaaviDoc, type Template, type TemplateVariable } from '@/core/api/wiki'
 import { errorMessage, errorSteps } from '@/core/api/errors'
 import ErrorHelp from '@/app/ErrorHelp.vue'
 import { formatDate } from '@/core/i18n/locales'
@@ -156,6 +156,9 @@ const body = ref<RaaviDoc | null>(null)
 const contentType = ref<'page' | 'folder'>('page')
 const templates = ref<Template[]>([])
 const templateId = ref<string | null>(null)
+const tplVarsOpen = ref(false)
+const tplVarValues = ref<Record<string, string>>({})
+const tplVarDefs = ref<TemplateVariable[]>([])
 const confluenceUrl = ref('')
 const confluenceToken = ref('')
 const confluenceConfigured = ref(false)
@@ -345,17 +348,35 @@ async function importConfluence() {
   }
 }
 
+function applyTplVars(body: RaaviDoc, vars: Record<string, string>): RaaviDoc {
+  let json = JSON.stringify(body)
+  for (const [k, v] of Object.entries(vars)) {
+    json = json.replaceAll(`{{${k}}}`, v)
+  }
+  return JSON.parse(json) as RaaviDoc
+}
+
 async function create() {
+  const parentId = typeof route.query.parentId === 'string' ? route.query.parentId : null
+  const tpl = templates.value.find((x) => x.id === templateId.value)
+
+  if (tpl?.variables?.length && !tplVarsOpen.value) {
+    tplVarDefs.value = tpl.variables
+    tplVarValues.value = Object.fromEntries(tpl.variables.map((v) => [v.key, v.defaultValue ?? '']))
+    tplVarsOpen.value = true
+    return
+  }
+
+  tplVarsOpen.value = false
   busy.value = true
   try {
-    const parentId = typeof route.query.parentId === 'string' ? route.query.parentId : null
-    const tpl = templates.value.find((x) => x.id === templateId.value)
+    const tplBody = tpl ? (Object.keys(tplVarValues.value).length ? applyTplVars(tpl.body, tplVarValues.value) : tpl.body) : null
     const created = await wikiApi.createContent(key.value, {
       title: title.value,
       parentId,
       contentType: contentType.value,
       ...(contentType.value === 'page'
-        ? { publish: false, ...(importedBody.value ? { body: importedBody.value } : tpl ? { body: tpl.body } : {}) }
+        ? { publish: false, ...(importedBody.value ? { body: importedBody.value } : tplBody ? { body: tplBody } : {}) }
         : {}),
     })
     leaving = true
@@ -632,6 +653,20 @@ function close() {
       <RaaviEditor v-if="previewOpen" :model-value="body" />
     </Dialog>
   </div>
+
+  <!-- ── Template variable fill-in dialog ── -->
+  <Dialog v-model:visible="tplVarsOpen" modal :header="t('wiki.templates.fillVariables')" :style="{ width: '32rem' }" :closable="true">
+    <div class="tpl-vars-form">
+      <template v-for="v in tplVarDefs" :key="v.key">
+        <label :for="`tplv-${v.key}`">{{ v.label }}<span v-if="v.required" class="req"> *</span></label>
+        <InputText :id="`tplv-${v.key}`" v-model="tplVarValues[v.key]" class="wide" :required="v.required" :placeholder="v.defaultValue ?? ''" />
+      </template>
+    </div>
+    <template #footer>
+      <Button :label="t('wiki.draft.create')" icon="pi pi-check" :loading="busy" @click="create" />
+      <Button text :label="t('common.cancel')" @click="tplVarsOpen = false" />
+    </template>
+  </Dialog>
 </template>
 
 <style scoped>
@@ -650,4 +685,6 @@ h1 { margin: 0 0 var(--raavi-space-2); font-size: 1.4rem; }
 .small { font-size: 0.85rem; margin: 0; }
 .preview-title { font-size: 1.8rem; }
 .ai-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--raavi-space-2); padding: var(--raavi-space-2); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); background: var(--raavi-surface); }
+.tpl-vars-form { display: grid; gap: var(--raavi-space-2); }
+.req { color: #b91c1c; }
 </style>

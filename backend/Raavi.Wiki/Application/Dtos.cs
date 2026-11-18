@@ -103,9 +103,13 @@ public sealed record ContentListItemDto(
 
 public sealed record QuickFindDto(IReadOnlyList<SpaceSummaryDto> Spaces, IReadOnlyList<ContentListItemDto> Content);
 
-public sealed record TemplateDto(Guid Id, Guid? SpaceId, string Name, string? Description, JsonElement Body, DateTimeOffset UpdatedAt, int Revision, bool CanManage, bool IsSystem = false, string? SystemKey = null);
+public sealed record TemplateDto(Guid Id, Guid? SpaceId, string Name, string? Description, JsonElement Body, DateTimeOffset UpdatedAt, int Revision, bool CanManage, bool IsSystem = false, string? SystemKey = null, IReadOnlyList<TemplateVariableDto>? Variables = null);
 
-public sealed record TemplateRequest(string Name, string? Description, JsonElement? Body);
+public sealed record TemplateVariableDto(string Key, string Label, string Kind, bool Required, string? DefaultValue);
+
+public sealed record TemplateRequest(string Name, string? Description, JsonElement? Body, IReadOnlyList<TemplateVariableInput>? Variables = null);
+
+public sealed record TemplateVariableInput(string? Key, string? Label, string? Kind, bool Required, string? DefaultValue);
 
 public sealed record ActivityLogPage(int Total, IReadOnlyList<ActivityDto> Items, IReadOnlyList<string> Kinds);
 

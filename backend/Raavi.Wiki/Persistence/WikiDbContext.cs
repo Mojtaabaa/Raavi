@@ -45,6 +45,8 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
 
     public DbSet<ActivityEntry> Activity => Set<ActivityEntry>();
 
+    public DbSet<PageViewBucket> PageViewBuckets => Set<PageViewBucket>();
+
     public DbSet<PermissionGrant> Grants => Set<PermissionGrant>();
 
     public DbSet<ContentRestriction> Restrictions => Set<ContentRestriction>();
@@ -327,6 +329,7 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             Keys(b);
             b.Property(x => x.Name).HasMaxLength(Template.MaxNameLength);
             b.Property(x => x.Description).HasMaxLength(1000);
+            b.Property(x => x.VariablesJson).HasColumnType("nvarchar(max)");
             b.Property(x => x.Revision).IsConcurrencyToken();
             b.HasIndex(x => new { x.TenantId, x.SpaceId });
             b.HasOne<Space>().WithMany().HasForeignKey(x => new { x.TenantId, x.SpaceId }).HasPrincipalKey(s => new { s.TenantId, s.Id }).OnDelete(DeleteBehavior.Restrict);
@@ -1052,6 +1055,14 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.Property(x => x.LastError).HasMaxLength(500);
             b.HasIndex(x => new { x.TenantId, x.CalendarId });
             b.HasIndex(x => x.NextFetchAt);
+        });
+
+        modelBuilder.Entity<PageViewBucket>(b =>
+        {
+            b.ToTable("PageViewBuckets", "content");
+            Keys(b);
+            b.HasIndex(x => new { x.TenantId, x.ContentId, x.BucketHour }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.BucketHour });
         });
 
         modelBuilder.ConfigureOutbox("content");

@@ -802,6 +802,14 @@
                                    "none":  "No templates in this space yet.",
                                    "use":  "Start from a template",
                                    "blank":  "Blank page",
+                                   "fillVariables":  "Fill in template fields",
+                                   "variables":  "Variables",
+                                   "addVariable":  "Add variable",
+                                   "variableKey":  "Key",
+                                   "variableLabel":  "Label",
+                                   "variableKind":  "Kind",
+                                   "variableRequired":  "Required",
+                                   "variableDefault":  "Default value",
                                    "system":  {
                                                   "decision":  "Decision Record",
                                                   "incident":  "Incident Record"

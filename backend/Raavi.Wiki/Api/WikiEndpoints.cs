@@ -100,8 +100,24 @@ public static class WikiEndpoints
             Results.Ok(await svc.UnfurlAsync(url, ct).ConfigureAwait(false)));
 
         // ── Content ────────────────────────────────────────────────────────────────────────────
-        g.MapGet("/content/{id:guid}", async (Guid id, PageService svc, HttpContext http, CancellationToken ct) =>
-            (await svc.GetAsync(id, ct).ConfigureAwait(false)).ToHttp(p => ETags.OkWithETag(http, p, p.Revision)));
+        g.MapGet("/content/{id:guid}", async (Guid id, PageService svc, AnalyticsService analytics, Raavi.Application.Abstractions.Tenancy.ITenantContext tenant, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await svc.GetAsync(id, ct).ConfigureAwait(false);
+            if (result.IsSuccess && tenant.IsResolved)
+            {
+                // Fire-and-forget view tracking; AnalyticsService.RecordViewAsync swallows exceptions.
+                _ = analytics.RecordViewAsync(id, tenant.Tenant.TenantId, ct);
+            }
+
+            return result.ToHttp(p => ETags.OkWithETag(http, p, p.Revision));
+        });
+
+        // ── Page Analytics ─────────────────────────────────────────────────────────────────────
+        g.MapGet("/content/{id:guid}/analytics", async (Guid id, AnalyticsService svc, CancellationToken ct) =>
+            (await svc.GetPageSummaryAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapGet("/spaces/{key}/analytics/popular", async (string key, int? days, AnalyticsService svc, CancellationToken ct) =>
+            (await svc.PopularPagesAsync(key, days ?? 30, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
         g.MapPut("/content/{id:guid}/governance", async (Guid id, UpdateGovernanceRequest body, PageService svc, HttpContext http, CancellationToken ct) =>
             (await svc.UpdateGovernanceAsync(id, body, ct).ConfigureAwait(false)).ToHttp(e => ETags.OkWithETag(http, e, e.Revision)));
@@ -152,10 +168,28 @@ public static class WikiEndpoints
             (await svc.RemoveLabelAsync(id, name, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
         // ── Full-text search (7c) ──────────────────────────────────────────────────────────────────
-        g.MapGet("/search", async (string? q, string? spaces, int? page, int? pageSize, WikiSearchService svc, CancellationToken ct) =>
+        g.MapGet("/search", async (
+            string? q,
+            string? spaces,
+            int? page,
+            int? pageSize,
+            Guid? authorId,
+            DateTimeOffset? updatedAfter,
+            DateTimeOffset? updatedBefore,
+            string? contentType,
+            string? labels,
+            WikiSearchService svc,
+            CancellationToken ct) =>
         {
             var spaceList = spaces?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
-            return Results.Ok(await svc.SearchAsync(q ?? string.Empty, spaceList, page ?? 1, pageSize ?? 20, ct).ConfigureAwait(false));
+            SearchFacets? facets = null;
+            if (authorId.HasValue || updatedAfter.HasValue || updatedBefore.HasValue || contentType is not null || labels is not null)
+            {
+                var labelList = labels?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                facets = new SearchFacets(authorId, updatedAfter, updatedBefore, contentType, labelList);
+            }
+
+            return Results.Ok(await svc.SearchAsync(q ?? string.Empty, spaceList, page ?? 1, pageSize ?? 20, facets, ct).ConfigureAwait(false));
         });
 
         g.MapGet("/quick-find", async (string? q, int? limit, DiscoveryService svc, CancellationToken ct) =>

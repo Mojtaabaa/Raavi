@@ -120,3 +120,10 @@ img, video, canvas { max-inline-size: 100%; }
 /* Grid pages: one column that may shrink below its content (otherwise a long word or a wide child widens the whole page on a phone). */
 .page { grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
 .page > * { min-inline-size: 0; }
+
+/* PWA / mobile: respect notch and home indicator safe areas. */
+body {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+}

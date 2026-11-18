@@ -292,6 +292,14 @@ export interface ContentListItem {
   reviewAt?: string | null
   reviewDue?: boolean
 }
+export interface TemplateVariable {
+  key: string
+  label: string
+  kind: string
+  required: boolean
+  defaultValue: string | null
+}
+
 export interface Template {
   id: string
   spaceId: string | null
@@ -303,6 +311,7 @@ export interface Template {
   canManage: boolean
   isSystem?: boolean
   systemKey?: string | null
+  variables?: TemplateVariable[] | null
 }
 export interface Activity {
   id: string
@@ -442,11 +451,11 @@ export const wikiApi = {
     api<KnowledgeMaintenanceSuggestion[]>('GET', `/admin/knowledge-maintenance?take=${take}`),
   quickFind: (q: string) => api<{ spaces: SpaceSummary[]; content: ContentListItem[] }>('GET', `/quick-find?q=${enc(q)}&limit=10`),
   spaceTemplates: (key: string) => api<Template[]>('GET', `/spaces/${enc(key)}/templates`),
-  createSpaceTemplate: (key: string, body: { name: string; description: string | null; body: RaaviDoc }) => api<Template>('POST', `/spaces/${enc(key)}/templates`, body),
+  createSpaceTemplate: (key: string, body: { name: string; description: string | null; body: RaaviDoc; variables?: TemplateVariable[] | null }) => api<Template>('POST', `/spaces/${enc(key)}/templates`, body),
   globalTemplates: () => api<Template[]>('GET', '/templates'),
-  createGlobalTemplate: (body: { name: string; description: string | null; body: RaaviDoc }) => api<Template>('POST', '/templates', body),
+  createGlobalTemplate: (body: { name: string; description: string | null; body: RaaviDoc; variables?: TemplateVariable[] | null }) => api<Template>('POST', '/templates', body),
   template: (id: string) => versioned(apiRequest<Template>('GET', `/templates/${enc(id)}`)),
-  updateTemplate: (id: string, etag: string | null, body: { name: string; description: string | null; body: RaaviDoc }) =>
+  updateTemplate: (id: string, etag: string | null, body: { name: string; description: string | null; body: RaaviDoc; variables?: TemplateVariable[] | null }) =>
     versioned(apiRequest<Template>('PUT', `/templates/${enc(id)}`, body, { ifMatch: etag })),
   deleteTemplate: (id: string) => api<void>('DELETE', `/templates/${enc(id)}`),
   tenantPermissions: () => api<{ grants: Grant[] }>('GET', '/tenant/permissions'),
@@ -520,9 +529,20 @@ export const wikiApi = {
     api<BlogPost>('POST', `/spaces/${enc(key)}/blog`, body),
   blogPost: (id: string) => api<BlogPost>('GET', `/blog/${enc(id)}`),
   unfurl: (url: string) => api<{ url: string; title: string | null; description: string | null; image: string | null; provider: string | null }>('GET', `/content/unfurl?url=${enc(url)}`),
-  search: (q: string, spaces?: string[], page = 1, pageSize = 20) => {
+  search: (
+    q: string,
+    spaces?: string[],
+    page = 1,
+    pageSize = 20,
+    facets?: { authorId?: string; updatedAfter?: string; updatedBefore?: string; contentType?: string; labels?: string[] },
+  ) => {
     const p = new URLSearchParams({ q, page: String(page), pageSize: String(pageSize) })
     spaces?.forEach(s => p.append('spaces', s))
+    if (facets?.authorId) p.set('authorId', facets.authorId)
+    if (facets?.updatedAfter) p.set('updatedAfter', facets.updatedAfter)
+    if (facets?.updatedBefore) p.set('updatedBefore', facets.updatedBefore)
+    if (facets?.contentType) p.set('contentType', facets.contentType)
+    if (facets?.labels?.length) p.set('labels', facets.labels.join(','))
     return api<WikiSearchPage>('GET', `/search?${p}`)
   },
   attachmentQuota: () => api<AttachmentQuota>('GET', '/attachments/quota'),
@@ -538,6 +558,12 @@ export const wikiApi = {
     api<{ pageId: string; title: string; html: string }>('GET', `/content/${enc(pageId)}/excerpt`),
   searchPages: (q: string, limit = 10) =>
     api<{ id: string; title: string; spaceKey: string }[]>('GET', `/content/search-titles?q=${enc(q)}&limit=${limit}`),
+  exportPageUrl: (contentId: string, format: 'html' | 'docx' = 'html') =>
+    `/api/v1/content/${enc(contentId)}/export?format=${format}`,
+  pageAnalytics: (contentId: string) =>
+    api<{ totalViews: number; last30DaysViews: number; daily: { date: string; views: number }[] }>('GET', `/content/${enc(contentId)}/analytics`),
+  popularPages: (spaceKey: string, days = 30) =>
+    api<{ contentId: string; title: string | null; spaceKey: string | null; views: number }[]>('GET', `/spaces/${enc(spaceKey)}/analytics/popular?days=${days}`),
 }
 
 export interface Shortcut {

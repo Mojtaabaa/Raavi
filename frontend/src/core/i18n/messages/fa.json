@@ -781,6 +781,14 @@
                                    "none":  "هنوز قالبی در این فضا نیست.",
                                    "use":  "شروع از یک قالب",
                                    "blank":  "صفحهٔ خالی",
+                                   "fillVariables":  "تکمیل فیلدهای قالب",
+                                   "variables":  "متغیرها",
+                                   "addVariable":  "افزودن متغیر",
+                                   "variableKey":  "کلید",
+                                   "variableLabel":  "برچسب",
+                                   "variableKind":  "نوع",
+                                   "variableRequired":  "اجباری",
+                                   "variableDefault":  "مقدار پیش‌فرض",
                                    "system":  {
                                                   "decision":  "سابقه تصمیم",
                                                   "incident":  "سابقه رویداد"
