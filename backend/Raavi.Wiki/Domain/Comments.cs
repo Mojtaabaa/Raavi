@@ -413,7 +413,7 @@ public sealed class Notification : Entity, ITenantOwned
 
     public Guid SpaceId { get; private set; }
 
-    public Guid ContentId { get; private set; }
+    public Guid? ContentId { get; private set; }
 
     public Guid? CommentId { get; private set; }
 
@@ -431,7 +431,7 @@ public sealed class Notification : Entity, ITenantOwned
 
     public DateTimeOffset? EmailedAt { get; private set; }
 
-    public static Notification Create(Guid eventId, Guid recipientId, string kind, Guid spaceId, Guid contentId, Guid? commentId, Guid actorId, string title, string excerpt, bool email, DateTimeOffset now) => new()
+    public static Notification Create(Guid eventId, Guid recipientId, string kind, Guid spaceId, Guid? contentId, Guid? commentId, Guid actorId, string title, string excerpt, bool email, DateTimeOffset now) => new()
     {
         EventId = eventId,
         RecipientId = recipientId,

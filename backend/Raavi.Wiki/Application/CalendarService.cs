@@ -72,6 +72,13 @@ public sealed record CalendarImportResult(int Imported, int Skipped, string[] Wa
 
 public sealed record CalendarMoveRequest(Guid? TargetCalendarId);
 
+public sealed record IcsSubscriptionDto(Guid Id, Guid CalendarId, string Url, string? Label, DateTimeOffset? LastFetchedAt, DateTimeOffset? NextFetchAt, int ErrorCount, string? LastError, DateTimeOffset CreatedAt)
+{
+    public static IcsSubscriptionDto From(IcsSubscription s) => new(s.Id, s.CalendarId, s.Url, s.Label, s.LastFetchedAt, s.NextFetchAt, s.ErrorCount, s.LastError, s.CreatedAt);
+}
+
+public sealed record CreateIcsSubscriptionRequest(string? Url, string? Label);
+
 /// <summary>Calendars + space events (ADR-027 extended): wall-clock recurrence, calendar containers, iCalendar export.</summary>
 public sealed class CalendarService(
     WikiDbContext db,
@@ -1383,6 +1390,86 @@ public sealed class CalendarService(
         var offset = zone.IsAmbiguousTime(local) ? zone.GetAmbiguousTimeOffsets(local).Max() : zone.GetUtcOffset(local);
         return new DateTimeOffset(local, offset).ToUniversalTime();
     }
+
+    // ── iCalendar subscriptions ────────────────────────────────────────────
+
+    private static readonly Error SubscriptionNotFound = new("calendar.subscription_not_found", "Subscription not found.", ErrorKind.NotFound);
+
+    public async Task<Result<IReadOnlyList<IcsSubscriptionDto>>> ListSubscriptionsAsync(Guid calendarId, CancellationToken ct)
+    {
+        var cal = await db.Calendars.FindAsync([calendarId], ct).ConfigureAwait(false);
+        if (cal is null)
+        {
+            return Result<IReadOnlyList<IcsSubscriptionDto>>.Failure(SubscriptionNotFound);
+        }
+
+        var grant = await EffectiveGrantAsync(cal, ct).ConfigureAwait(false);
+        if (grant is null || grant < CalendarGrant.View)
+        {
+            return Result<IReadOnlyList<IcsSubscriptionDto>>.Failure(SubscriptionNotFound);
+        }
+
+        var subs = await db.IcsSubscriptions.AsNoTracking().Where(s => s.CalendarId == calendarId).OrderBy(s => s.CreatedAt).ToListAsync(ct).ConfigureAwait(false);
+        return Result<IReadOnlyList<IcsSubscriptionDto>>.Success(subs.Select(IcsSubscriptionDto.From).ToList());
+    }
+
+    public async Task<Result<IcsSubscriptionDto>> CreateSubscriptionAsync(Guid calendarId, CreateIcsSubscriptionRequest req, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(req);
+        if (string.IsNullOrWhiteSpace(req.Url) || !Uri.TryCreate(req.Url.Trim(), UriKind.Absolute, out var uri) || (uri.Scheme != "http" && uri.Scheme != "https"))
+        {
+            return Result<IcsSubscriptionDto>.Failure(new Error("calendar.subscription_url_invalid", "Url must be a valid http/https URL.", ErrorKind.Validation));
+        }
+
+        var cal = await db.Calendars.FindAsync([calendarId], ct).ConfigureAwait(false);
+        if (cal is null)
+        {
+            return Result<IcsSubscriptionDto>.Failure(CalendarNotFound);
+        }
+
+        var grant = await EffectiveGrantAsync(cal, ct).ConfigureAwait(false);
+        if (grant is null || grant < CalendarGrant.Create)
+        {
+            return Result<IcsSubscriptionDto>.Failure(CalendarNotFound);
+        }
+
+        var count = await db.IcsSubscriptions.CountAsync(s => s.CalendarId == calendarId, ct).ConfigureAwait(false);
+        if (count >= 10)
+        {
+            return Result<IcsSubscriptionDto>.Failure(new Error("calendar.subscription_limit", "Maximum 10 subscriptions per calendar.", ErrorKind.Validation));
+        }
+
+        var sub = IcsSubscription.Create(calendarId, req.Url.Trim(), req.Label?.Trim(), clock.UtcNow);
+        db.IcsSubscriptions.Add(sub);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Result<IcsSubscriptionDto>.Success(IcsSubscriptionDto.From(sub));
+    }
+
+    public async Task<Result> DeleteSubscriptionAsync(Guid calendarId, Guid subscriptionId, CancellationToken ct)
+    {
+        var sub = await db.IcsSubscriptions.FirstOrDefaultAsync(s => s.Id == subscriptionId && s.CalendarId == calendarId, ct).ConfigureAwait(false);
+        if (sub is null)
+        {
+            return Result.Failure(SubscriptionNotFound);
+        }
+
+        var cal = await db.Calendars.FindAsync([calendarId], ct).ConfigureAwait(false);
+        if (cal is null)
+        {
+            return Result.Failure(SubscriptionNotFound);
+        }
+
+        var grant = await EffectiveGrantAsync(cal, ct).ConfigureAwait(false);
+        if (grant is null || grant < CalendarGrant.Create)
+        {
+            return Result.Failure(SubscriptionNotFound);
+        }
+
+        await db.CalendarEvents.Where(e => e.CalendarId == calendarId && e.SourceUid != null).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        db.IcsSubscriptions.Remove(sub);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Result.Success();
+    }
 }
 
 /// <summary>Minimal RFC 5545 writer: escaping, 75-octet line folding, RRULE for rules iCalendar can express, RDATE expansion for Persian month/year rules.</summary>
@@ -1516,7 +1603,7 @@ public static class IcsWriter
 /// <summary>Minimal RFC 5545 reader for import: unfolds lines, reads VEVENT SUMMARY/DTSTART/DTEND/DESCRIPTION/LOCATION/RRULE (FREQ/INTERVAL/COUNT/UNTIL/BYDAY).</summary>
 public static class IcsReader
 {
-    public sealed record Draft(string Title, string? Description, string? Location, bool AllDay, DateOnly StartDate, TimeOnly? StartTime, DateOnly EndDate, TimeOnly? EndTime, string TimeZone, RecurrenceRule Recurrence)
+    public sealed record Draft(string Title, string? Description, string? Location, bool AllDay, DateOnly StartDate, TimeOnly? StartTime, DateOnly EndDate, TimeOnly? EndTime, string TimeZone, RecurrenceRule Recurrence, string? Uid = null)
     {
         public EventDetails ToDetails() => new(Title, Description, Location, AllDay, StartDate, StartTime, EndDate, EndTime, TimeZone, Recurrence);
     }
@@ -1661,7 +1748,8 @@ public static class IcsReader
             rule = ParseRRule(rrule, startDate);
         }
 
-        draft = new Draft(summary, description, location, allDay, startDate, allDay ? null : startTime, endDate, allDay ? null : endTime, zone ?? "UTC", rule);
+        props.TryGetValue("UID", out var uid);
+        draft = new Draft(summary, description, location, allDay, startDate, allDay ? null : startTime, endDate, allDay ? null : endTime, zone ?? "UTC", rule, string.IsNullOrWhiteSpace(uid) ? null : uid.Trim());
         return true;
     }
 

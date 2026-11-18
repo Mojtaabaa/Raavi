@@ -109,6 +109,9 @@ public sealed class CalendarEvent : Entity, ITenantOwned
     /// <summary>0 = day-of-month; 1–4 = Nth weekday; 5/−1 = last weekday of the month.</summary>
     public int RecurMonthWeek { get; private set; }
 
+    /// <summary>VEVENT UID from an iCalendar subscription import (null for manually-created events).</summary>
+    public string? SourceUid { get; private set; }
+
     /// <summary>Optional linked wiki page (meeting notes / agenda).</summary>
     public Guid? LinkedPageId { get; private set; }
 
@@ -152,6 +155,8 @@ public sealed class CalendarEvent : Entity, ITenantOwned
         e.Apply(details);
         return e;
     }
+
+    public void SetSourceUid(string? uid) => SourceUid = uid;
 
     public void Update(EventDetails details, Guid userId, DateTimeOffset now)
     {
@@ -640,5 +645,59 @@ public static class RecurrenceExpander
         {
             return false;
         }
+    }
+}
+
+
+/// <summary>An iCalendar URL subscription for a calendar board. Refreshed periodically by CalendarSubscriptionJob.</summary>
+public sealed class IcsSubscription : Entity, ITenantOwned
+{
+    public const int MaxUrlLength = 2000;
+    public const int MaxLabelLength = 200;
+
+    private IcsSubscription() { }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid CalendarId { get; private set; }
+
+    public string Url { get; private set; } = string.Empty;
+
+    public string? Label { get; private set; }
+
+    public DateTimeOffset? LastFetchedAt { get; private set; }
+
+    public DateTimeOffset? NextFetchAt { get; private set; }
+
+    public int ErrorCount { get; private set; }
+
+    public string? LastError { get; private set; }
+
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public static IcsSubscription Create(Guid calendarId, string url, string? label, DateTimeOffset now) => new()
+    {
+        CalendarId = calendarId,
+        Url = url,
+        Label = label,
+        CreatedAt = now,
+        NextFetchAt = now,
+    };
+
+    public void RecordSuccess(DateTimeOffset now)
+    {
+        LastFetchedAt = now;
+        ErrorCount = 0;
+        LastError = null;
+        NextFetchAt = now.AddHours(1);
+    }
+
+    public void RecordError(string error, DateTimeOffset now)
+    {
+        ErrorCount++;
+        LastError = error.Length > 500 ? error[..500] : error;
+        // Exponential back-off: 5 min, 15 min, 1 h, 4 h, 24 h
+        var hours = ErrorCount switch { 1 => 0.083, 2 => 0.25, 3 => 1, 4 => 4, _ => 24 };
+        NextFetchAt = now.AddHours(hours);
     }
 }

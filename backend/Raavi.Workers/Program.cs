@@ -64,6 +64,12 @@ recurring.AddOrUpdate<TenantFanOut<CalendarReminderJob, CalendarReminderSweepArg
     j => j.RunAsync(new CalendarReminderSweepArgs(1), CancellationToken.None),
     "*/5 * * * *");
 
+recurring.AddOrUpdate<TenantFanOut<CalendarSubscriptionJob, CalendarSubscriptionSweepArgs>>(
+    CalendarSubscriptionJob.RecurringJobId,
+    "maintenance",
+    j => j.RunAsync(new CalendarSubscriptionSweepArgs(1), CancellationToken.None),
+    "*/15 * * * *");
+
 recurring.AddOrUpdate<TenantFanOut<TaskReminderJob, TaskReminderSweepArgs>>(
     TaskReminderJob.RecurringJobId,
     "maintenance",

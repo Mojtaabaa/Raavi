@@ -159,6 +159,8 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
 
     public DbSet<PersonalCalendarLink> PersonalCalendarLinks => Set<PersonalCalendarLink>();
 
+    public DbSet<IcsSubscription> IcsSubscriptions => Set<IcsSubscription>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
@@ -722,6 +724,7 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.Property(x => x.RecurFrequency).HasConversion<int>();
             b.Property(x => x.RecurCalendar).HasConversion<int>();
             b.Property(x => x.ExcludedDatesRaw).HasMaxLength(CalendarEvent.MaxExcluded * 11).IsUnicode(false);
+            b.Property(x => x.SourceUid).HasMaxLength(500).IsUnicode(false);
             b.Property(x => x.Revision).IsConcurrencyToken();
             b.Ignore(x => x.Rule);
             b.Ignore(x => x.SpanDays);
@@ -730,6 +733,7 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.HasIndex(x => new { x.TenantId, x.SpaceId, x.StartDate });
             b.HasIndex(x => new { x.TenantId, x.LinkedPageId });
             b.HasIndex(x => new { x.TenantId, x.LinkedWhiteboardId });
+            b.HasIndex(x => new { x.TenantId, x.CalendarId, x.SourceUid }).HasFilter("[SourceUid] IS NOT NULL");
             b.HasOne<Calendar>().WithMany().HasForeignKey(x => new { x.TenantId, x.CalendarId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Space>().WithMany().HasForeignKey(x => new { x.TenantId, x.SpaceId }).HasPrincipalKey(s => new { s.TenantId, s.Id }).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
         });
@@ -964,7 +968,7 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.HasIndex(x => new { x.TenantId, x.RecipientId, x.CreatedAt });
             b.HasIndex(x => new { x.TenantId, x.RecipientId, x.ReadAt });
             b.HasIndex(x => new { x.TenantId, x.EventId, x.RecipientId }).IsUnique();
-            b.HasOne<ContentNode>().WithMany().HasForeignKey(x => new { x.TenantId, x.ContentId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.ContentId }).HasFilter("[ContentId] IS NOT NULL");
         });
 
         modelBuilder.Entity<NotificationPreference>(b =>
@@ -1037,6 +1041,17 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.Property(x => x.ProtectedAccessToken).HasMaxLength(4000);
             b.Property(x => x.ProtectedRefreshToken).HasMaxLength(4000);
             b.HasIndex(x => new { x.TenantId, x.UserId, x.Provider }).IsUnique();
+        });
+
+        modelBuilder.Entity<IcsSubscription>(b =>
+        {
+            b.ToTable("IcsSubscriptions", "content");
+            Keys(b);
+            b.Property(x => x.Url).HasMaxLength(IcsSubscription.MaxUrlLength);
+            b.Property(x => x.Label).HasMaxLength(IcsSubscription.MaxLabelLength);
+            b.Property(x => x.LastError).HasMaxLength(500);
+            b.HasIndex(x => new { x.TenantId, x.CalendarId });
+            b.HasIndex(x => x.NextFetchAt);
         });
 
         modelBuilder.ConfigureOutbox("content");

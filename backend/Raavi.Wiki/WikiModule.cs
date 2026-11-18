@@ -139,6 +139,8 @@ public static class WikiModule
         services.AddScoped<Raavi.Application.Abstractions.Calendar.ICalendarOverlaySource, OutlookCalendarOverlay>();
         services.AddScoped<Raavi.Application.Abstractions.Calendar.ICalendarOverlaySource, GoogleCalendarOverlay>();
         services.AddScoped<CalendarService>();
+        services.AddScoped<SchedulingAssistant>();
+        services.AddScoped<CalendarSubscriptionJob>();
         services.AddScoped<MeetingActionService>();
         services.AddScoped<CalendarReminderJob>();
         services.AddScoped<TaskReminderJob>();

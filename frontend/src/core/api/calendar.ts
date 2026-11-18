@@ -195,6 +195,10 @@ export const calendarApi = {
   meetingTasks: (eventId: string) => api<Task[]>('GET', `/calendar/events/${enc(eventId)}/tasks`),
   captureMeetingTask: (eventId: string, body: { title: string; notes?: string | null; dueDate?: string | null; assigneeId?: string | null }) =>
     api<Task>('POST', `/calendar/events/${enc(eventId)}/tasks`, body),
+  subscriptions: (calendarId: string) => api<IcsSubscription[]>('GET', `/calendars/${enc(calendarId)}/subscriptions`),
+  createSubscription: (calendarId: string, body: { url: string; label?: string | null }) => api<IcsSubscription>('POST', `/calendars/${enc(calendarId)}/subscriptions`, body),
+  deleteSubscription: (calendarId: string, subscriptionId: string) => api<void>('DELETE', `/calendars/${enc(calendarId)}/subscriptions/${enc(subscriptionId)}`),
+  schedulingAssistant: (body: SchedulingRequest) => api<{ slots: { from: string; to: string }[] }>('POST', '/calendar/scheduling-assistant', body),
   connectionProviders: () => api<{ outlookEnabled: boolean; googleEnabled: boolean }>('GET', '/calendar/connections/providers'),
   connections: () => api<PersonalCalendarConnection[]>('GET', '/calendar/connections'),
   outlookAuthorizeUrl: () => api<{ url: string }>('GET', '/calendar/connections/outlook/authorize'),
@@ -206,4 +210,23 @@ export interface PersonalCalendarConnection {
   provider: string
   calendarEmail: string
   connectedAt: string
+}
+
+export interface IcsSubscription {
+  id: string
+  calendarId: string
+  url: string
+  label: string | null
+  lastFetchedAt: string | null
+  nextFetchAt: string | null
+  errorCount: number
+  lastError: string | null
+  createdAt: string
+}
+
+export interface SchedulingRequest {
+  attendeeIds: string[]
+  durationMinutes: number
+  windowFrom: string
+  windowTo: string
 }

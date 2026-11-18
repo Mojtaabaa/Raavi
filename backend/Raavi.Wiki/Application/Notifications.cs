@@ -16,7 +16,7 @@ using Raavi.Wiki.Security;
 namespace Raavi.Wiki.Application;
 
 public sealed record NotificationDto(
-    Guid Id, string Kind, Guid SpaceId, string? SpaceKey, Guid ContentId, Guid? CommentId, Guid ActorId, string? ActorName,
+    Guid Id, string Kind, Guid SpaceId, string? SpaceKey, Guid? ContentId, Guid? CommentId, Guid ActorId, string? ActorName,
     string Title, string Excerpt, DateTimeOffset CreatedAt, DateTimeOffset? ReadAt);
 
 public sealed record NotificationListDto(IReadOnlyList<NotificationDto> Items, int UnreadCount);
@@ -399,8 +399,10 @@ public sealed class NotificationEmailer(
                 continue;
             }
 
-            var link = new Uri(baseUrl, $"/spaces/{Uri.EscapeDataString(spaceKeys.GetValueOrDefault(n.SpaceId, string.Empty))}/pages/{n.ContentId:D}"
-                + (n.CommentId is { } c ? $"#comment-{c:D}" : string.Empty));
+            var link = n.ContentId.HasValue
+                ? new Uri(baseUrl, $"/spaces/{Uri.EscapeDataString(spaceKeys.GetValueOrDefault(n.SpaceId, string.Empty))}/pages/{n.ContentId.Value:D}"
+                    + (n.CommentId is { } c ? $"#comment-{c:D}" : string.Empty))
+                : new Uri(baseUrl, "/calendar");
             var message = NotificationEmailTemplate.Build(n, contact, actors.GetValueOrDefault(n.ActorId) ?? "—", link);
             await sender.SendAsync(message, ct).ConfigureAwait(false);
             n.Emailed(EmailDelivery.Sent, clock.UtcNow);
@@ -477,8 +479,12 @@ public sealed class NotificationService(WikiDbContext db, WikiAuthorizer authz, 
         var rows = await query.OrderByDescending(n => n.CreatedAt).Take(PageSize * 2).ToListAsync(ct).ConfigureAwait(false);
 
         // Titles are snapshots: hide notifications about content the user can no longer view.
-        var viewable = await authz.FilterViewableAsync(rows.Select(r => (r.ContentId, r.SpaceId)).Distinct().ToList(), ct).ConfigureAwait(false);
-        rows = rows.Where(r => viewable.Contains(r.ContentId)).Take(PageSize).ToList();
+        // Calendar reminders (no ContentId) are always visible — the user owns their own reminders.
+        var withContent = rows.Where(r => r.ContentId.HasValue).ToList();
+        var viewable = withContent.Count > 0
+            ? await authz.FilterViewableAsync(withContent.Select(r => (r.ContentId!.Value, r.SpaceId)).Distinct().ToList(), ct).ConfigureAwait(false)
+            : [];
+        rows = rows.Where(r => !r.ContentId.HasValue || viewable.Contains(r.ContentId.Value)).Take(PageSize).ToList();
         var actors = await directory.GetUserNamesAsync(rows.Select(r => r.ActorId).Distinct().ToList(), ct).ConfigureAwait(false);
         var spaceIds = rows.Select(r => r.SpaceId).Distinct().ToList();
         var keys = await db.Spaces.AsNoTracking().Where(s => spaceIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Key, ct).ConfigureAwait(false);
@@ -498,8 +504,11 @@ public sealed class NotificationService(WikiDbContext db, WikiAuthorizer authz, 
             return 0;
         }
 
-        var viewable = await authz.FilterViewableAsync(unread.Select(u => (u.ContentId, u.SpaceId)).Distinct().ToList(), ct).ConfigureAwait(false);
-        return Math.Min(MaxUnreadCounted, unread.Count(u => viewable.Contains(u.ContentId)));
+        var withContent = unread.Where(u => u.ContentId.HasValue).ToList();
+        var viewable = withContent.Count > 0
+            ? await authz.FilterViewableAsync(withContent.Select(u => (u.ContentId!.Value, u.SpaceId)).Distinct().ToList(), ct).ConfigureAwait(false)
+            : [];
+        return Math.Min(MaxUnreadCounted, unread.Count(u => !u.ContentId.HasValue || viewable.Contains(u.ContentId!.Value)));
     }
 
     public async Task<Result> MarkReadAsync(Guid id, CancellationToken ct)

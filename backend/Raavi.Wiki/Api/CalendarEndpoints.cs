@@ -66,6 +66,15 @@ public static class CalendarEndpoints
         g.MapPost("/calendars/{id:guid}/import", async (Guid id, CalendarImportRequest body, CalendarService svc, CancellationToken ct) =>
             (await svc.ImportAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
+        g.MapGet("/calendars/{id:guid}/subscriptions", async (Guid id, CalendarService svc, CancellationToken ct) =>
+            (await svc.ListSubscriptionsAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPost("/calendars/{id:guid}/subscriptions", async (Guid id, CreateIcsSubscriptionRequest body, CalendarService svc, CancellationToken ct) =>
+            (await svc.CreateSubscriptionAsync(id, body, ct).ConfigureAwait(false)).ToHttp(s => Results.Created($"/api/v1/calendars/{id}/subscriptions/{s.Id}", s)));
+
+        g.MapDelete("/calendars/{calId:guid}/subscriptions/{subId:guid}", async (Guid calId, Guid subId, CalendarService svc, CancellationToken ct) =>
+            (await svc.DeleteSubscriptionAsync(calId, subId, ct).ConfigureAwait(false)).ToHttp());
+
         g.MapPost("/calendars/{id:guid}/events", async (Guid id, CalendarEventRequest body, CalendarService svc, HttpContext http, CancellationToken ct) =>
             (await svc.CreateOnCalendarAsync(id, body, ct).ConfigureAwait(false)).ToHttp(e =>
             {
@@ -145,6 +154,9 @@ public static class CalendarEndpoints
 
         g.MapDelete("/calendar/connections/{provider}", async (string provider, PersonalCalendarService svc, CancellationToken ct) =>
             (await svc.DisconnectAsync(provider, ct).ConfigureAwait(false)).ToHttp());
+
+        g.MapPost("/calendar/scheduling-assistant", async (SchedulingRequest body, SchedulingAssistant svc, CancellationToken ct) =>
+            (await svc.FindSlotsAsync(body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
     }
 
     private static List<Guid>? ParseIds(string? csv)

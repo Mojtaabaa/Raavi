@@ -46,13 +46,13 @@ export interface CommentsResponse {
   watching: boolean
   reactions: string[]
 }
-export type NotificationKind = 'mention' | 'comment.reply' | 'comment.created' | 'comment.resolved' | 'page.published'
+export type NotificationKind = 'mention' | 'comment.reply' | 'comment.created' | 'comment.resolved' | 'page.published' | 'calendar.reminder'
 export interface AppNotification {
   id: string
   kind: NotificationKind
   spaceId: string
   spaceKey: string | null
-  contentId: string
+  contentId: string | null
   commentId: string | null
   actorId: string
   actorName: string | null

@@ -70,12 +70,9 @@ public sealed class CalendarReminderJob(WikiDbContext db, IClock clock) : ITenan
                     ? "Calendar reminder"
                     : ev.Title;
                 var excerpt = ev.IsAllDay ? occKey : $"{occKey} {ev.StartTime:HH\\:mm}";
-                // Notifications require a Content FK; only emit when the event links a real page.
-                if (ev.LinkedPageId is { } contentId && contentId != Guid.Empty)
-                {
-                    db.Notifications.Add(Notification.Create(
-                        Guid.NewGuid(), recipient, NotificationKind, ev.SpaceId ?? Guid.Empty, contentId, null, recipient, title, excerpt, reminder.Email, now));
-                }
+                var linkedPage = ev.LinkedPageId is { } pid && pid != Guid.Empty ? pid : (Guid?)null;
+                db.Notifications.Add(Notification.Create(
+                    Guid.NewGuid(), recipient, NotificationKind, ev.SpaceId ?? Guid.Empty, linkedPage, null, recipient, title, excerpt, reminder.Email, now));
 
                 reminder.MarkDelivered(occKey, now);
             }
