@@ -157,6 +157,8 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
     public DbSet<WikiAiPrompt> AiPrompts => Set<WikiAiPrompt>();
     public DbSet<WikiAiPromptExecution> AiPromptExecutions => Set<WikiAiPromptExecution>();
 
+    public DbSet<PersonalCalendarLink> PersonalCalendarLinks => Set<PersonalCalendarLink>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
@@ -1024,6 +1026,17 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.Property(x => x.InputScope).HasMaxLength(20).IsUnicode(false);
             b.HasIndex(x => new { x.TenantId, x.ExecutedAt });
             b.HasIndex(x => new { x.PromptId, x.ExecutedAt });
+        });
+
+        modelBuilder.Entity<PersonalCalendarLink>(b =>
+        {
+            b.ToTable("PersonalCalendarLinks", "content");
+            Keys(b);
+            b.Property(x => x.Provider).HasMaxLength(16).IsUnicode(false);
+            b.Property(x => x.CalendarEmail).HasMaxLength(500);
+            b.Property(x => x.ProtectedAccessToken).HasMaxLength(4000);
+            b.Property(x => x.ProtectedRefreshToken).HasMaxLength(4000);
+            b.HasIndex(x => new { x.TenantId, x.UserId, x.Provider }).IsUnique();
         });
 
         modelBuilder.ConfigureOutbox("content");

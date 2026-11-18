@@ -133,6 +133,11 @@ public static class WikiModule
         services.AddScoped<Raavi.Application.Abstractions.Calendar.ICalendarOverlaySource, TaskCalendarOverlay>();
         services.AddOptions<TemplarCalendarOptions>().Bind(configuration.GetSection(TemplarCalendarOptions.Section));
         services.AddSingleton<ITemplarCalendarProvider, DisabledTemplarCalendarProvider>();
+        services.AddOptions<OutlookCalendarOptions>().Bind(configuration.GetSection(OutlookCalendarOptions.Section));
+        services.AddOptions<GoogleCalendarOptions>().Bind(configuration.GetSection(GoogleCalendarOptions.Section));
+        services.AddScoped<PersonalCalendarService>();
+        services.AddScoped<Raavi.Application.Abstractions.Calendar.ICalendarOverlaySource, OutlookCalendarOverlay>();
+        services.AddScoped<Raavi.Application.Abstractions.Calendar.ICalendarOverlaySource, GoogleCalendarOverlay>();
         services.AddScoped<CalendarService>();
         services.AddScoped<MeetingActionService>();
         services.AddScoped<CalendarReminderJob>();

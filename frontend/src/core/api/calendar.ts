@@ -195,4 +195,15 @@ export const calendarApi = {
   meetingTasks: (eventId: string) => api<Task[]>('GET', `/calendar/events/${enc(eventId)}/tasks`),
   captureMeetingTask: (eventId: string, body: { title: string; notes?: string | null; dueDate?: string | null; assigneeId?: string | null }) =>
     api<Task>('POST', `/calendar/events/${enc(eventId)}/tasks`, body),
+  connectionProviders: () => api<{ outlookEnabled: boolean; googleEnabled: boolean }>('GET', '/calendar/connections/providers'),
+  connections: () => api<PersonalCalendarConnection[]>('GET', '/calendar/connections'),
+  outlookAuthorizeUrl: () => api<{ url: string }>('GET', '/calendar/connections/outlook/authorize'),
+  googleAuthorizeUrl: () => api<{ url: string }>('GET', '/calendar/connections/google/authorize'),
+  disconnect: (provider: string) => api<void>('DELETE', `/calendar/connections/${enc(provider)}`),
+}
+
+export interface PersonalCalendarConnection {
+  provider: string
+  calendarEmail: string
+  connectedAt: string
 }

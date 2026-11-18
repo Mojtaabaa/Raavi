@@ -21,6 +21,8 @@ import UserAvatar from '@/app/UserAvatar.vue'
 import PictureCropDialog from '@/app/PictureCropDialog.vue'
 import ThemePicker from '@/app/ThemePicker.vue'
 import { useLocaleStore } from '@/stores/locale'
+import { useFeatureStore } from '@/stores/features'
+import PersonalCalendarSettings from '@/modules/integrations/PersonalCalendarSettings.vue'
 
 const { t, te } = useI18n()
 const route = useRoute()
@@ -30,6 +32,7 @@ const localeStore = useLocaleStore()
 
 const avatars = useAvatarStore()
 const host = useHostStore()
+const features = useFeatureStore()
 const picture = ref<HTMLInputElement | null>(null)
 const savingPicture = ref(false)
 const cropFile = ref<File | null>(null)
@@ -215,6 +218,11 @@ onMounted(async () => {
         <label for="pref-push">{{ t('profile.notifications.browserPush', 'Browser push notifications') }}</label>
       </div>
       <p v-if="browserPushAvailable" class="muted small">{{ t('profile.notifications.browserPushHelp', 'Receive OS-level notifications even when this tab is in the background.') }}</p>
+    </template>
+    <template v-if="features.on('Calendar')">
+      <h2>{{ t('calendar.connections.title') }}</h2>
+      <p class="muted small">{{ t('calendar.connections.help') }}</p>
+      <PersonalCalendarSettings />
     </template>
     <PictureCropDialog :file="cropFile" round @cancel="cropFile = null" @confirm="savePicture" />
   </section>

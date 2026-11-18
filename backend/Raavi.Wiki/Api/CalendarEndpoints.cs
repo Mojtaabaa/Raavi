@@ -110,6 +110,41 @@ public static class CalendarEndpoints
             (await svc.CaptureAsync(id, body, ct).ConfigureAwait(false)).ToHttp(t => Results.Created($"/api/v1/tasks/{t.Id}", t)));
 
         g.MapDelete("/calendar/events/{id:guid}", async (Guid id, CalendarService svc, CancellationToken ct) => (await svc.DeleteAsync(id, ct).ConfigureAwait(false)).ToHttp());
+
+        // ── Personal calendar connections (Outlook / Google OAuth) ─────────────────────
+        g.MapGet("/calendar/connections/providers", (PersonalCalendarService svc) => Results.Ok(svc.GetProviders()));
+
+        g.MapGet("/calendar/connections", async (PersonalCalendarService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListAsync(ct).ConfigureAwait(false)));
+
+        g.MapGet("/calendar/connections/outlook/authorize", (PersonalCalendarService svc, HttpRequest req) =>
+        {
+            var redirectUri = $"{req.Scheme}://{req.Host}/api/v1/calendar/connections/outlook/callback";
+            return svc.GetOutlookAuthorizeUrl(redirectUri).ToHttp(url => Results.Ok(new { url }));
+        });
+
+        g.MapGet("/calendar/connections/google/authorize", (PersonalCalendarService svc, HttpRequest req) =>
+        {
+            var redirectUri = $"{req.Scheme}://{req.Host}/api/v1/calendar/connections/google/callback";
+            return svc.GetGoogleAuthorizeUrl(redirectUri).ToHttp(url => Results.Ok(new { url }));
+        });
+
+        g.MapGet("/calendar/connections/outlook/callback", async (string code, string state, PersonalCalendarService svc, HttpRequest req, CancellationToken ct) =>
+        {
+            var redirectUri = $"{req.Scheme}://{req.Host}/api/v1/calendar/connections/outlook/callback";
+            return (await svc.HandleOutlookCallbackAsync(code, state, redirectUri, ct).ConfigureAwait(false))
+                .ToHttp(dto => Results.Ok(dto));
+        });
+
+        g.MapGet("/calendar/connections/google/callback", async (string code, string state, PersonalCalendarService svc, HttpRequest req, CancellationToken ct) =>
+        {
+            var redirectUri = $"{req.Scheme}://{req.Host}/api/v1/calendar/connections/google/callback";
+            return (await svc.HandleGoogleCallbackAsync(code, state, redirectUri, ct).ConfigureAwait(false))
+                .ToHttp(dto => Results.Ok(dto));
+        });
+
+        g.MapDelete("/calendar/connections/{provider}", async (string provider, PersonalCalendarService svc, CancellationToken ct) =>
+            (await svc.DisconnectAsync(provider, ct).ConfigureAwait(false)).ToHttp());
     }
 
     private static List<Guid>? ParseIds(string? csv)
