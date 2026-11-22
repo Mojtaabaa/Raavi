@@ -27,7 +27,7 @@ const body = {
   ] },
 }
 const page = {
-  id: 'p1', spaceId: 's1', spaceKey: 'ENG', spaceName: 'Engineering', parentId: null, contentType: 'page', title: 'Index', slug: 'index', status: 'Current', body, version: 2, labels: [], breadcrumbs: [],
+  id: 'p1', spaceId: 's1', spaceKey: 'ENG', spaceName: 'Engineering', parentId: null, contentType: 'page', title: 'Index', slug: 'index', status: 'Current', body, version: 2, publishedChangeSummary: null, labels: [], breadcrumbs: [],
   isRestricted: false, createdBy: 'u1', createdByName: 'Sara', createdAt: '2026-11-07T08:00:00Z', updatedBy: 'u1', updatedByName: 'Sara', updatedAt: '2026-11-07T08:00:00Z', revision: 2, rights,
   publishedAt: null, hasDraft: false, draftUpdatedAt: null, scheduledPublishAt: null, pendingApproval: false, requirePublishApproval: false, governance: null,
 }

@@ -6,6 +6,7 @@ import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Textarea from 'primevue/textarea'
 import Select from 'primevue/select'
+import Message from 'primevue/message'
 import { api } from '@/core/api/http'
 import { errorMessage } from '@/core/api/errors'
 import { useHostStore } from '@/stores/host'
@@ -25,6 +26,8 @@ const form = ref<Form>({
   googleAnalyticsMeasurementId: null,
 })
 const saving = ref(false)
+const loading = ref(true)
+const loadFailed = ref(false)
 
 const directions = [
   { value: 'auto', labelKey: 'presentation.direction.auto' },
@@ -33,11 +36,16 @@ const directions = [
 ] as const
 
 onMounted(async () => {
+  loading.value = true
+  loadFailed.value = false
   try {
     const p = await api<Form>('GET', '/tenant/presentation')
     form.value = normalizePresentation(p)
   } catch (e) {
+    loadFailed.value = true
     toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 5000 })
+  } finally {
+    loading.value = false
   }
 })
 
@@ -69,7 +77,9 @@ async function save() {
   <section class="page" data-testid="presentation-settings">
     <h1>{{ t('presentation.title') }}</h1>
     <p class="muted">{{ t('presentation.intro') }}</p>
-    <form class="form" @submit.prevent="save">
+    <p v-if="loading" class="muted" role="status">{{ t('common.loading') }}</p>
+    <Message v-else-if="loadFailed" severity="error" :closable="false">{{ t('presentation.loadFailed') }}</Message>
+    <form v-else class="form" @submit.prevent="save">
       <label for="p-dir">{{ t('presentation.direction.label') }}</label>
       <Select
         v-model="form.pageBodyDirection"

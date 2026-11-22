@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Raavi.Application.Abstractions.Tenancy;
 using Raavi.Application.Abstractions.Time;
 using Raavi.Application.Common;
+using Raavi.Domain.Common;
 using Raavi.Wiki.Configuration;
 
 namespace Raavi.Wiki.Application;
@@ -77,10 +78,19 @@ public sealed class PublicPreviewTokenService(ITenantContext tenant, IClock cloc
         return new PublicPreviewPayload(tenant.Tenant.TenantId, contentId, actorId, now.Add(ttl));
     }
 
-    private string SigningKey =>
-        string.IsNullOrWhiteSpace(options.Value.AttachmentSigningKey)
-            ? throw new InvalidOperationException("Raavi:PublicDocumentation:AttachmentSigningKey is required for public preview tokens.")
-            : options.Value.AttachmentSigningKey;
+    private string SigningKey
+    {
+        get
+        {
+            var key = options.Value.AttachmentSigningKey;
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                throw new DomainException("public_docs.signing_key_missing", "Public documentation signing is not configured on this server.");
+            }
+
+            return key;
+        }
+    }
 
     private static string Base64Url(ReadOnlySpan<byte> data) => Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 

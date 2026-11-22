@@ -166,6 +166,7 @@ export const identityApi = {
 
   tenants: () => api<{ items: Tenant[]; total: number }>('GET', '/system/tenants?take=100'),
   createTenant: (t: { code: string; slug: string; displayNameFa: string; displayNameEn: string; defaultLocale: string }) => api<Tenant>('POST', '/system/tenants', t),
+  updateTenant: (id: string, t: { code: string; slug: string; displayNameFa: string; displayNameEn: string }) => api<Tenant>('PUT', `/system/tenants/${id}`, t),
   suspendTenant: (id: string, reason: string) => api<Tenant>('POST', `/system/tenants/${id}/suspend`, { reason }),
   requestTenantDeletion: (id: string, reason: string, confirmCode: string) => api<Tenant>('POST', `/system/tenants/${id}/delete-request`, { reason, confirmCode }),
   cancelTenantDeletion: (id: string) => api<Tenant>('POST', `/system/tenants/${id}/cancel-deletion`),

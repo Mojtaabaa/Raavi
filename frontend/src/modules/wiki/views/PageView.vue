@@ -414,6 +414,11 @@ function onMoved(p: Page, newEtag: string | null) {
     </Message>
     <Message v-if="page.scheduledPublishAt" severity="info" :closable="false">{{ t('wiki.publish.scheduledFor', { time: formatDate(page.scheduledPublishAt, locale.locale, { dateStyle: 'medium', timeStyle: 'short' }), name: '' }) }}</Message>
     <Message v-if="page.pendingApproval" severity="warn" :closable="false" data-testid="pending-approval">{{ t('wiki.publish.pendingShort') }}</Message>
+    <Message v-if="page.contentType === 'page' && page.publishedChangeSummary && page.status === 'Current'" severity="secondary" :closable="false" data-testid="published-summary">
+      <span class="muted">{{ t('wiki.page.publishedSummary') }}</span>
+      <span dir="auto">{{ page.publishedChangeSummary }}</span>
+      <RouterLink :to="{ name: 'page-history', params: { key: page.spaceKey, id: page.id } }">{{ t('wiki.page.history') }}</RouterLink>
+    </Message>
 
     <PageAssistant v-if="page.contentType === 'page' && page.status === 'Current'" :page-id="page.id" />
     <WikiAskPanel v-if="page.contentType === 'page' && page.status === 'Current'" :space-key="page.spaceKey" />

@@ -136,7 +136,7 @@ function onKey(e: KeyboardEvent) {
       <li v-if="q.trim().length >= 2" class="text-search" role="option" aria-selected="false" data-testid="palette-fulltext-search" @mousedown.prevent="fulltextSearch">
         <i class="pi pi-search" aria-hidden="true" />
         <span class="title">{{ t('wiki.quickFind.fulltextSearch', { q: q.trim() }) }}</span>
-        <small class="muted">{{ t('wiki.quickFind.fulltextSearchHint', 'Full-text search') }}</small>
+        <small class="muted">{{ t('wiki.quickFind.fulltextSearchHint') }}</small>
       </li>
     </ul>
     <p class="hint muted">{{ t('wiki.quickFind.hint') }}</p>

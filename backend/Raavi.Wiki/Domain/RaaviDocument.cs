@@ -42,6 +42,8 @@ public sealed class RaaviDocument
         [5] = doc => doc,
         // v6 → v7: advanced macros (columns, recently-updated, roadmap, excerpt-include); existing trees stay valid.
         [6] = doc => doc,
+        // v7 → v8: tabs, countdown, page properties; existing trees stay valid.
+        [7] = doc => doc,
     };
 
     private RaaviDocument(JsonObject doc)

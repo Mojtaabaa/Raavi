@@ -192,6 +192,9 @@ public static class TenancyEndpoints
         system.MapGet("/{tenantId:guid}", async (Guid tenantId, TenantAdministrationService svc, CancellationToken ct) =>
             (await svc.GetAsync(tenantId, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
+        system.MapPut("/{tenantId:guid}", async (Guid tenantId, UpdateTenantRequest body, TenantAdministrationService svc, CancellationToken ct) =>
+            (await svc.UpdateAsync(tenantId, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
         system.MapPost("/{tenantId:guid}/provision", async (Guid tenantId, TenantAdministrationService svc, CancellationToken ct) =>
             (await svc.ProvisionAsync(tenantId, null, null, null, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 

@@ -105,8 +105,8 @@ public static class WikiEndpoints
             var result = await svc.GetAsync(id, ct).ConfigureAwait(false);
             if (result.IsSuccess && tenant.IsResolved)
             {
-                // Fire-and-forget view tracking; AnalyticsService.RecordViewAsync swallows exceptions.
-                _ = analytics.RecordViewAsync(id, tenant.Tenant.TenantId, ct);
+                // Fire-and-forget: must not use the request cancellation token (the HTTP request may end first).
+                _ = analytics.RecordViewAsync(id, tenant.Tenant.TenantId, tenant.Tenant.Code, CancellationToken.None);
             }
 
             return result.ToHttp(p => ETags.OkWithETag(http, p, p.Revision));

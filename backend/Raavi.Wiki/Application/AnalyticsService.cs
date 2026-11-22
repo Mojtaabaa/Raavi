@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Time;
 using Raavi.Application.Common;
+using Raavi.Infrastructure.Http;
 using Raavi.Wiki.Domain;
 using Raavi.Wiki.Persistence;
 using Raavi.Wiki.Security;
@@ -14,12 +16,12 @@ public sealed record DailyViewDto(string Date, int Views);
 
 public sealed record PopularPageDto(Guid ContentId, string? Title, string? SpaceKey, long Views);
 
-public sealed class AnalyticsService(WikiDbContext db, WikiAuthorizer authz, SpaceService spaces, IClock clock)
+public sealed class AnalyticsService(WikiDbContext db, WikiAuthorizer authz, SpaceService spaces, IClock clock, ILogger<AnalyticsService> logger, IErrorSink errorSink)
 {
     public const int MaxDailyBars = 30;
 
-    /// <summary>Records one view for the given content. Fire-and-forget from a middleware; errors are swallowed.</summary>
-    public async Task RecordViewAsync(Guid contentId, Guid tenantId, CancellationToken ct)
+    /// <summary>Records one view for the given content. Fire-and-forget from page reads; failures are logged, never thrown.</summary>
+    public async Task RecordViewAsync(Guid contentId, Guid tenantId, string? tenantCode, CancellationToken ct)
     {
         try
         {
@@ -42,9 +44,9 @@ public sealed class AnalyticsService(WikiDbContext db, WikiAuthorizer authz, Spa
 
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Analytics must never fail page loads.
+            ErrorSinkReporter.ReportBackground(errorSink, logger, ex, $"/internal/analytics/page-view/{contentId:N}", tenantCode, userId: null);
         }
     }
 

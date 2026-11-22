@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Raavi.AI;
 using Raavi.Tests.Identity;
@@ -324,6 +325,25 @@ public sealed class AiTests(SqlServerFixture fx)
             var text = await failed.Content.ReadAsStringAsync();
             Assert.DoesNotContain("secret provider detail", text, StringComparison.Ordinal);
             Assert.DoesNotContain(key, text, StringComparison.Ordinal);
+        }
+
+        using (var system = fx.Api.ForSystemAdmin())
+        {
+            JsonElement log = default;
+            for (var attempt = 0; attempt < 40; attempt++)
+            {
+                log = await system.GetFromJsonAsync<JsonElement>("api/v1/system/errors?q=ai.provider_auth&source=server", Browser.Json);
+                if (log.GetProperty("total").GetInt32() >= 1)
+                {
+                    break;
+                }
+
+                await Task.Delay(250);
+            }
+
+            Assert.True(log.GetProperty("total").GetInt32() >= 1);
+            Assert.Equal("ai.provider_auth", log.GetProperty("items")[0].GetProperty("exceptionType").GetString());
+            Assert.DoesNotContain("http.server_error", log.GetProperty("items")[0].GetProperty("exceptionType").GetString(), StringComparison.Ordinal);
         }
 
         Assert.Equal((1, 0), ((await admin.GetJsonAsync("api/v1/ai/usage")).GetProperty("failedThisMonth").GetInt32(), (await admin.GetJsonAsync("api/v1/ai/usage")).GetProperty("tokensThisMonth").GetInt32()));

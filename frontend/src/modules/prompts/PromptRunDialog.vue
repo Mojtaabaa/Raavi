@@ -48,6 +48,7 @@ const saveSpace = ref<string | null>(null)
 const kinds = computed(() => props.prompt?.contexts ?? ['generic'])
 const canRun = computed(() => !!props.prompt && (props.prompt.modes & MODE_AUTOMATIC) !== 0)
 const canCopy = computed(() => !!props.prompt && (props.prompt.modes & MODE_COPY) !== 0)
+const showFinalCopy = computed(() => !!rendered.value?.ready && finalText.value.trim().length > 0)
 
 function requestBody() {
   const c: PromptContextRequest = { kind: kind.value }
@@ -98,7 +99,18 @@ watch(
     truncate.value = false
     inputs.value = {}
     ctx.value = { selectedText: props.context?.selectedText ?? '', section: props.context?.section ?? '', spaceKey: props.context?.spaceKey ?? '', reference: '', text: '' }
-    kind.value = props.context?.kind && kinds.value.includes(props.context.kind) ? props.context.kind : kinds.value.includes('page') && props.pageId ? 'page' : kinds.value[0]!
+    const pageId = props.pageId ?? props.context?.pageId ?? null
+  kind.value = pageId
+      ? props.context?.kind === 'selection' && kinds.value.includes('selection')
+        ? 'selection'
+        : kinds.value.includes('page') || props.context?.kind === 'page'
+          ? 'page'
+          : props.context?.kind && kinds.value.includes(props.context.kind)
+            ? props.context.kind
+            : 'page'
+      : props.context?.kind && kinds.value.includes(props.context.kind)
+        ? props.context.kind
+        : kinds.value[0]!
     spaces.value = await wikiApi.spaces().catch(() => [])
     saveSpace.value = spaces.value[0]?.key ?? null
     await render()
@@ -119,8 +131,10 @@ async function copy() {
     toast.add({ severity: 'warn', summary: t('prompts.run.clipboardUnavailable'), life: 6000 })
     return
   }
-  copied.value = true
-  await promptRunApi.copied(props.prompt.id, rendered.value.versionId, kind.value).catch(() => undefined)
+  if (canCopy.value) {
+    copied.value = true
+    await promptRunApi.copied(props.prompt.id, rendered.value.versionId, kind.value).catch(() => undefined)
+  }
   toast.add({ severity: 'success', summary: t('prompts.run.copied'), life: 2500 })
 }
 
@@ -220,7 +234,10 @@ const askTruncate = computed(() => errorCode.value === 'prompt.context_too_large
       <section v-if="rendered" class="preview">
         <div class="bar">
           <strong>{{ t('prompts.run.finalText') }}</strong>
-          <span class="muted" data-testid="run-tokens">≈ {{ rendered.tokenEstimate }} {{ t('prompts.run.tokens') }} · {{ rendered.chars }} {{ t('prompts.run.chars') }} · {{ t('prompts.version', { n: rendered.versionNumber }) }}</span>
+          <span class="bar-actions">
+            <Button v-if="showFinalCopy" size="small" text icon="pi pi-copy" :label="t('prompts.run.copyFinal')" data-testid="run-copy-final" @click="copy" />
+            <span class="muted" data-testid="run-tokens">≈ {{ rendered.tokenEstimate }} {{ t('prompts.run.tokens') }} · {{ rendered.chars }} {{ t('prompts.run.chars') }} · {{ t('prompts.version', { n: rendered.versionNumber }) }}</span>
+          </span>
         </div>
         <Textarea v-model="finalText" rows="10" auto-resize :readonly="!canCopy" class="final" dir="auto" data-testid="run-final" :aria-label="t('prompts.run.finalText')" />
         <p v-if="rendered.warnings.length" class="muted">{{ t('prompts.run.shortened') }}</p>
@@ -236,7 +253,7 @@ const askTruncate = computed(() => errorCode.value === 'prompt.context_too_large
       <p v-if="busy" class="muted" role="status">{{ t('common.loading') }}</p>
 
       <section class="actions">
-        <Button v-if="canCopy" icon="pi pi-copy" :label="t('prompts.run.copy')" :disabled="!rendered?.ready" data-testid="run-copy" @click="copy" />
+        <Button v-if="showFinalCopy" icon="pi pi-copy" :label="t('prompts.run.copy')" data-testid="run-copy" @click="copy" />
         <Button v-if="canCopy && copied" text size="small" icon="pi pi-check" :label="t('prompts.run.iUsedIt')" data-testid="run-confirm-use" @click="confirmUse" />
         <div v-if="canRun" class="auto">
           <label class="consent"><input v-model="consent" type="checkbox" data-testid="run-consent" /> {{ t('prompts.run.consent') }}</label>
@@ -271,6 +288,7 @@ const askTruncate = computed(() => errorCode.value === 'prompt.context_too_large
 label { font-weight: 600; font-size: 0.9rem; }
 .req { color: var(--p-red-500, #dc2626); }
 .bar { display: flex; justify-content: space-between; gap: var(--raavi-space-2); flex-wrap: wrap; align-items: baseline; }
+.bar-actions { display: inline-flex; gap: var(--raavi-space-2); flex-wrap: wrap; align-items: center; }
 .muted { color: var(--raavi-text-muted); margin: 0; font-size: 0.85rem; }
 .final { inline-size: 100%; font-family: inherit; }
 .native { padding: 0.4rem; border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); background: transparent; color: inherit; }

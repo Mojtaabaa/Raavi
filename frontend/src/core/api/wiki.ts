@@ -58,6 +58,7 @@ export interface TreeNode {
   slug: string
   position: number
   hasChildren: boolean
+  revision: number
 }
 export interface Breadcrumb {
   id: string
@@ -179,6 +180,7 @@ export interface Page {
   status: ContentStatus
   body: RaaviDoc | null
   version: number
+  publishedChangeSummary: string | null
   labels: string[]
   breadcrumbs: Breadcrumb[]
   isRestricted: boolean
@@ -664,8 +666,10 @@ export interface WikiSearchHit {
 }
 
 export interface WikiSearchPage {
-  hits: WikiSearchHit[]
+  items: WikiSearchHit[]
   total: number
+  page: number
+  pageSize: number
 }
 
 export interface AttachmentQuota {

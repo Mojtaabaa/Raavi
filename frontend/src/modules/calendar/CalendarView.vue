@@ -102,7 +102,9 @@ const searchQ = ref('')
 const filterType = ref('')
 const filterSource = ref('')
 const includeTasks = ref(true)
-const offline = computed(() => connection.down.value)
+/** Cached occurrences after a failed refresh (not the same as losing API connectivity). */
+const showingCached = ref(false)
+const offline = computed(() => connection.down.value || showingCached.value)
 const shareBoard = ref<CalendarBoard | null>(null)
 const grants = ref<CalendarGrant[]>([])
 const grantLevel = ref('View')
@@ -282,14 +284,17 @@ async function loadOccurrences() {
       filterSource.value || undefined,
     )
     occurrences.value = list
+    showingCached.value = false
     writeCache(list)
     scheduleBrowserAlerts()
   } catch (e) {
     const cached = readCache()
     if (cached) {
       occurrences.value = cached
-      toast.add({ severity: 'warn', summary: t('calendar.offlineCached'), life: 4000 })
+      showingCached.value = true
+      toast.add({ severity: 'warn', summary: t('calendar.offlineCached'), detail: errorMessage(e, t, te), life: 8000 })
     } else {
+      showingCached.value = false
       throw e
     }
   }
@@ -1066,7 +1071,8 @@ function timelineHeight(o: Occurrence): string {
       </div>
     </header>
 
-    <Message v-if="offline" severity="warn" :closable="false" data-testid="calendar-offline">{{ t('calendar.offlineNotice') }}</Message>
+    <Message v-if="showingCached" severity="warn" :closable="false" data-testid="calendar-cached">{{ t('calendar.offlineCachedHelp') }}</Message>
+    <Message v-else-if="connection.down" severity="warn" :closable="false" data-testid="calendar-offline">{{ t('calendar.offlineNotice') }}</Message>
 
     <div class="layout">
       <aside class="sidebar" :aria-label="t('calendar.calendars')">

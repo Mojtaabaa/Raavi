@@ -41,7 +41,7 @@ public sealed record GrantRequest(PermissionSubjectType SubjectType, Guid? Subje
 
 public sealed record ReplaceGrantsRequest(IReadOnlyList<GrantRequest> Grants);
 
-public sealed record TreeNodeDto(Guid Id, Guid? ParentId, string ContentType, string Title, string Slug, int Position, bool HasChildren);
+public sealed record TreeNodeDto(Guid Id, Guid? ParentId, string ContentType, string Title, string Slug, int Position, bool HasChildren, int Revision);
 
 public sealed record BreadcrumbDto(Guid Id, string Title, string ContentType);
 
@@ -58,7 +58,7 @@ public sealed record UpdateGovernanceRequest(
 
 public sealed record PageDto(
     Guid Id, Guid SpaceId, string SpaceKey, string SpaceName, Guid? ParentId, string ContentType, string Title, string Slug,
-    ContentStatus Status, JsonElement? Body, int Version, IReadOnlyList<string> Labels, IReadOnlyList<BreadcrumbDto> Breadcrumbs,
+    ContentStatus Status, JsonElement? Body, int Version, string? PublishedChangeSummary, IReadOnlyList<string> Labels, IReadOnlyList<BreadcrumbDto> Breadcrumbs,
     bool IsRestricted, Guid CreatedBy, string? CreatedByName, DateTimeOffset CreatedAt, Guid UpdatedBy, string? UpdatedByName,
     DateTimeOffset UpdatedAt, int Revision, ContentRightsDto Rights,
     DateTimeOffset? PublishedAt = null, bool HasDraft = false, DateTimeOffset? DraftUpdatedAt = null, DateTimeOffset? ScheduledPublishAt = null, bool PendingApproval = false, bool RequirePublishApproval = false,

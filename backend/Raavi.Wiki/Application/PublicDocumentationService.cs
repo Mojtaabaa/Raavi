@@ -5,6 +5,7 @@ using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Caching;
 using Raavi.Application.Abstractions.Time;
 using Raavi.Application.Common;
+using Raavi.Domain.Common;
 using Raavi.Wiki.Configuration;
 using Raavi.Wiki.Domain;
 using Raavi.Wiki.Persistence;
@@ -118,7 +119,14 @@ public sealed class PublicDocumentationService(
 
             var settings = await db.PagePublicSettings.AsNoTracking().FirstOrDefaultAsync(p => p.Id == node.Id, ct).ConfigureAwait(false)
                 ?? PagePublicSettings.Create(node.TenantId, node.Id, node.SpaceId);
-            return Result<PublicPageDto>.Success(await BuildPageDtoAsync(node, space, portal, settings, ct, isPreview: true).ConfigureAwait(false));
+            try
+            {
+                return Result<PublicPageDto>.Success(await BuildPageDtoAsync(node, space, portal, settings, ct, isPreview: true).ConfigureAwait(false));
+            }
+            catch (DomainException ex)
+            {
+                return Result<PublicPageDto>.Failure(new Error(ex.Code, ex.Message, MapErrorKind(ex.Code)));
+            }
         }
 
         if (!await authorizer.CanReadPageAsync(node.Id, ct).ConfigureAwait(false))
@@ -126,14 +134,48 @@ public sealed class PublicDocumentationService(
             return Result<PublicPageDto>.Failure(PublicDocumentationErrors.NotFound);
         }
 
-        var pubSettings = await db.PagePublicSettings.AsNoTracking().FirstAsync(p => p.Id == node.Id, ct).ConfigureAwait(false);
+        var pubSettings = await db.PagePublicSettings.AsNoTracking().FirstOrDefaultAsync(p => p.Id == node.Id, ct).ConfigureAwait(false);
+        if (pubSettings is null)
+        {
+            return Result<PublicPageDto>.Failure(PublicDocumentationErrors.NotFound);
+        }
+
         var versionId = node.CurrentVersionId!.Value;
-        return Result<PublicPageDto>.Success(await cache.GetOrCreateAsync(
-            PublicDocumentationCacheKeys.Page(space.Key, slug, versionId, portal.PortalRevision, pubSettings.Revision),
-            async token => await BuildPageDtoAsync(node, space, portal, pubSettings, token).ConfigureAwait(false),
-            PageTtl,
-            ct).ConfigureAwait(false));
+        if (await SigningKeyMissingIfNeededAsync(versionId, ct).ConfigureAwait(false) is { } signing)
+        {
+            return Result<PublicPageDto>.Failure(signing);
+        }
+
+        try
+        {
+            return Result<PublicPageDto>.Success(await cache.GetOrCreateAsync(
+                PublicDocumentationCacheKeys.Page(space.Key, slug, versionId, portal.PortalRevision, pubSettings.Revision),
+                async token => await BuildPageDtoAsync(node, space, portal, pubSettings, token).ConfigureAwait(false),
+                PageTtl,
+                ct).ConfigureAwait(false));
+        }
+        catch (DomainException ex)
+        {
+            return Result<PublicPageDto>.Failure(new Error(ex.Code, ex.Message, MapErrorKind(ex.Code)));
+        }
     }
+
+    private async Task<Error?> SigningKeyMissingIfNeededAsync(Guid versionId, CancellationToken ct)
+    {
+        var json = await db.PageVersions.AsNoTracking().Where(v => v.Id == versionId).Select(v => v.ContentJson).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (json is null)
+        {
+            return null;
+        }
+
+        var parsed = RaaviDocument.Parse(json);
+        return PublicDocumentAttachments.Collect(parsed.Doc).Count > 0 && string.IsNullOrWhiteSpace(options.Value.AttachmentSigningKey)
+            ? PublicDocumentationAdminService.SigningKeyMissing
+            : null;
+    }
+
+    private static ErrorKind MapErrorKind(string code) =>
+        code == PublicDocumentationAdminService.SigningKeyMissing.Code ? ErrorKind.Unavailable : ErrorKind.Validation;
 
     public async Task<string> BuildRobotsTxtAsync(CancellationToken ct)
     {

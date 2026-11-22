@@ -6,7 +6,7 @@ import InputText from 'primevue/inputtext'
 import Button from 'primevue/button'
 import ProgressSpinner from 'primevue/progressspinner'
 import Select from 'primevue/select'
-import { wikiApi, type WikiSearchHit } from '@/core/api/wiki'
+import { contentRoute, wikiApi, type WikiSearchHit } from '@/core/api/wiki'
 import { errorMessage } from '@/core/api/errors'
 
 const { t, te } = useI18n()
@@ -22,18 +22,17 @@ const selectedSpaces = ref<string[]>(
       : []
 )
 
-// Facets
 const facetContentType = ref<string>('')
 const facetLabels = ref<string>('')
 const facetUpdatedAfter = ref<string>('')
 const facetUpdatedBefore = ref<string>('')
 const showFacets = ref(false)
 
-const contentTypeOptions = [
-  { label: t('search.facets.allTypes', 'All types'), value: '' },
-  { label: t('search.facets.page', 'Page'), value: 'page' },
-  { label: t('search.facets.blogpost', 'Blog post'), value: 'blogpost' },
-]
+const contentTypeOptions = computed(() => [
+  { label: t('search.facets.allTypes'), value: '' },
+  { label: t('search.facets.page'), value: 'page' },
+  { label: t('search.facets.blogpost'), value: 'blogpost' },
+])
 
 const hits = ref<WikiSearchHit[]>([])
 const total = ref(0)
@@ -56,7 +55,8 @@ function buildFacets() {
 }
 
 async function doSearch() {
-  if (!q.value.trim()) {
+  const query = (q.value ?? '').trim()
+  if (!query) {
     hits.value = []
     total.value = 0
     return
@@ -64,8 +64,8 @@ async function doSearch() {
   loading.value = true
   error.value = null
   try {
-    const result = await wikiApi.search(q.value.trim(), selectedSpaces.value.length ? selectedSpaces.value : undefined, page.value, pageSize, buildFacets())
-    hits.value = result.hits
+    const result = await wikiApi.search(query, selectedSpaces.value.length ? selectedSpaces.value : undefined, page.value, pageSize, buildFacets())
+    hits.value = result.items ?? []
     total.value = result.total
   } catch (e) {
     error.value = errorMessage(e, t, te)
@@ -76,21 +76,27 @@ async function doSearch() {
 
 function submit() {
   page.value = 1
-  router.replace({ query: { q: q.value || undefined, spaces: selectedSpaces.value.length ? selectedSpaces.value : undefined } })
+  router.replace({ name: 'wiki-search', query: { q: q.value || undefined, spaces: selectedSpaces.value.length ? selectedSpaces.value : undefined } })
   doSearch()
 }
 
 function goTo(hit: WikiSearchHit) {
-  router.push(`/spaces/${hit.spaceKey}/pages/${hit.contentId}`)
+  router.push(contentRoute({ id: hit.contentId, spaceKey: hit.spaceKey }))
 }
 
-const totalPages = computed(() => Math.ceil(total.value / pageSize))
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
 
 function prevPage() {
-  if (page.value > 1) { page.value--; doSearch() }
+  if (page.value > 1) {
+    page.value--
+    doSearch()
+  }
 }
 function nextPage() {
-  if (page.value < totalPages.value) { page.value++; doSearch() }
+  if (page.value < totalPages.value) {
+    page.value++
+    doSearch()
+  }
 }
 
 watch(() => route.query.q, v => {
@@ -103,68 +109,68 @@ if (q.value) doSearch()
 </script>
 
 <template>
-  <div class="search-view p-4 max-w-3xl mx-auto">
-    <h1 class="text-2xl font-semibold mb-4">{{ t('search.title', 'Full-Text Search') }}</h1>
+  <section class="search-view">
+    <h1>{{ t('search.title') }}</h1>
 
-    <form class="flex gap-2 mb-2" @submit.prevent="submit">
-      <InputText
-        v-model="q"
-        :placeholder="t('search.placeholder', 'Search pages…')"
-        class="flex-1"
-        autofocus
-      />
-      <Button type="submit" :label="t('search.btn', 'Search')" icon="pi pi-search" />
-      <Button type="button" icon="pi pi-filter" text :class="showFacets ? 'p-button-info' : ''" :title="t('search.facets.toggle', 'Filters')" @click="showFacets = !showFacets" />
+    <form class="search-form" @submit.prevent="submit">
+      <InputText v-model="q" :placeholder="t('search.placeholder')" class="grow" autofocus :aria-label="t('search.placeholder')" />
+      <Button type="submit" :label="t('search.btn')" icon="pi pi-search" />
+      <Button type="button" icon="pi pi-filter" text :class="{ on: showFacets }" :title="t('search.facets.toggle')" @click="showFacets = !showFacets" />
     </form>
 
-    <div v-if="showFacets" class="facet-panel mb-4">
-      <label>{{ t('search.facets.type', 'Content type') }}</label>
-      <Select v-model="facetContentType" :options="contentTypeOptions" option-label="label" option-value="value" class="facet-select" />
-      <label>{{ t('search.facets.labels', 'Labels (comma-separated)') }}</label>
-      <InputText v-model="facetLabels" :placeholder="t('search.facets.labelsPlaceholder', 'e.g. frontend,api')" class="facet-input" />
-      <label>{{ t('search.facets.updatedAfter', 'Updated after') }}</label>
-      <InputText v-model="facetUpdatedAfter" type="date" class="facet-input" />
-      <label>{{ t('search.facets.updatedBefore', 'Updated before') }}</label>
-      <InputText v-model="facetUpdatedBefore" type="date" class="facet-input" />
+    <div v-if="showFacets" class="facet-panel">
+      <label for="facet-type">{{ t('search.facets.type') }}</label>
+      <Select id="facet-type" v-model="facetContentType" :options="contentTypeOptions" option-label="label" option-value="value" class="facet-field" />
+      <label for="facet-labels">{{ t('search.facets.labels') }}</label>
+      <InputText id="facet-labels" v-model="facetLabels" :placeholder="t('search.facets.labelsPlaceholder')" class="facet-field" dir="ltr" />
+      <label for="facet-after">{{ t('search.facets.updatedAfter') }}</label>
+      <InputText id="facet-after" v-model="facetUpdatedAfter" type="date" class="facet-field" dir="ltr" />
+      <label for="facet-before">{{ t('search.facets.updatedBefore') }}</label>
+      <InputText id="facet-before" v-model="facetUpdatedBefore" type="date" class="facet-field" dir="ltr" />
     </div>
 
-    <div v-if="loading" class="flex justify-center py-8">
-      <ProgressSpinner style="width:40px;height:40px" />
+    <div v-if="loading" class="center">
+      <ProgressSpinner style="inline-size: 2.5rem; block-size: 2.5rem" />
     </div>
 
-    <div v-else-if="error" class="text-red-500 py-4">{{ error }}</div>
+    <p v-else-if="error" class="error" role="alert">{{ error }}</p>
 
-    <div v-else-if="hits.length === 0 && q" class="text-muted py-4">
-      {{ t('search.noResults', 'No results found.') }}
-    </div>
+    <p v-else-if="hits.length === 0 && q" class="muted">{{ t('search.noResults') }}</p>
 
-    <div v-else>
-      <p v-if="total > 0" class="text-sm text-muted mb-3">
-        {{ total }} {{ t('search.results', 'results') }}
-      </p>
+    <template v-else>
+      <p v-if="total > 0" class="count muted">{{ t('search.resultsCount', { n: total }) }}</p>
 
-      <ul class="space-y-2">
-        <li
-          v-for="hit in hits"
-          :key="hit.contentId"
-          class="border rounded p-3 hover:bg-surface-50 cursor-pointer transition-colors"
-          @click="goTo(hit)"
-        >
-          <div class="font-medium">{{ hit.title }}</div>
-          <div class="text-sm text-muted">{{ hit.spaceKey }}</div>
+      <ul class="hits">
+        <li v-for="hit in hits" :key="hit.contentId" class="hit" tabindex="0" @click="goTo(hit)" @keydown.enter="goTo(hit)">
+          <span class="title">{{ hit.title }}</span>
+          <span class="muted" dir="ltr">{{ hit.spaceKey }}</span>
         </li>
       </ul>
 
-      <div v-if="totalPages > 1" class="flex items-center gap-3 mt-4">
-        <Button icon="pi pi-chevron-left" text :disabled="page === 1" @click="prevPage" />
-        <span class="text-sm">{{ page }} / {{ totalPages }}</span>
-        <Button icon="pi pi-chevron-right" text :disabled="page >= totalPages" @click="nextPage" />
-      </div>
-    </div>
-  </div>
+      <nav v-if="totalPages > 1" class="pager" :aria-label="t('search.title')">
+        <Button icon="pi pi-chevron-left" text :disabled="page === 1" :aria-label="t('databases.prev')" @click="prevPage" />
+        <span>{{ page }} / {{ totalPages }}</span>
+        <Button icon="pi pi-chevron-right" text :disabled="page >= totalPages" :aria-label="t('databases.next')" @click="nextPage" />
+      </nav>
+    </template>
+  </section>
 </template>
 
 <style scoped>
-.facet-panel { display: grid; grid-template-columns: max-content 1fr; gap: 0.5rem 1rem; align-items: center; padding: 0.75rem 1rem; background: var(--raavi-surface); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-md); }
-.facet-select, .facet-input { width: 100%; }
+.search-view { max-inline-size: 48rem; margin-inline: auto; padding: var(--raavi-space-4); display: grid; gap: var(--raavi-space-3); }
+h1 { margin: 0; font-size: 1.35rem; }
+.search-form { display: flex; gap: var(--raavi-space-2); flex-wrap: wrap; align-items: center; }
+.grow { flex: 1; min-inline-size: 12rem; }
+.facet-panel { display: grid; grid-template-columns: max-content 1fr; gap: 0.5rem 1rem; align-items: center; padding: var(--raavi-space-3); background: var(--raavi-surface); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-md); }
+.facet-field { inline-size: 100%; }
+.center { display: flex; justify-content: center; padding: var(--raavi-space-4); }
+.hits { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--raavi-space-2); }
+.hit { border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); padding: var(--raavi-space-3); cursor: pointer; display: grid; gap: 0.25rem; }
+.hit:hover, .hit:focus-visible { background: var(--p-primary-50, rgba(0, 0, 0, 0.04)); outline: none; }
+.title { font-weight: 600; }
+.muted { color: var(--raavi-text-muted); font-size: 0.9rem; }
+.count { margin: 0; font-size: 0.9rem; }
+.pager { display: flex; gap: var(--raavi-space-2); align-items: center; justify-content: center; }
+.error { color: var(--raavi-danger); margin: 0; }
+.search-form .on { color: var(--p-primary-color); }
 </style>

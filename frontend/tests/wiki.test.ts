@@ -39,7 +39,7 @@ const space = {
 const rights = { canEdit: false, canCreateChild: false, canMove: false, canArchive: false, canDelete: false, canRestrict: false, canPublish: false, canApprove: false, canComment: false, canModerateComments: false }
 const page: Page = {
   id: 'p1', spaceId: 's1', spaceKey: 'ENG', spaceName: 'Engineering', parentId: 'a', contentType: 'page', title: 'Runbook', slug: 'runbook', status: 'Current',
-  body: textToDoc('<script>alert(1)</script>\nSecond line'), version: 3, labels: ['ops'], breadcrumbs: [{ id: 'a', title: 'Operations', contentType: 'page' }],
+  body: textToDoc('<script>alert(1)</script>\nSecond line'), version: 3, publishedChangeSummary: null, labels: ['ops'], breadcrumbs: [{ id: 'a', title: 'Operations', contentType: 'page' }],
   isRestricted: true, createdBy: 'u1', createdByName: 'Sara', createdAt: '2026-11-07T08:00:00Z', updatedBy: 'u1', updatedByName: 'Sara', updatedAt: '2026-11-07T08:00:00Z',
   revision: 3, rights, publishedAt: '2026-11-07T08:00:00Z', hasDraft: false, draftUpdatedAt: null, scheduledPublishAt: null, pendingApproval: false, requirePublishApproval: false,
   governance: null,

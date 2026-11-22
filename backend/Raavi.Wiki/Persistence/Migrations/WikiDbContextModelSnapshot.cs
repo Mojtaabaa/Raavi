@@ -3,7 +3,6 @@ using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Raavi.Wiki.Persistence;
 
@@ -14,7 +13,6 @@ namespace Raavi.Wiki.Persistence.Migrations
     [DbContext(typeof(WikiDbContext))]
     partial class WikiDbContextModelSnapshot : ModelSnapshot
     {
-        /// <inheritdoc />
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
@@ -4831,4 +4829,3 @@ namespace Raavi.Wiki.Persistence.Migrations
         }
     }
 }
-

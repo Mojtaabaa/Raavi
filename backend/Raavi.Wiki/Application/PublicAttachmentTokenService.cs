@@ -7,6 +7,7 @@ using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Tenancy;
 using Raavi.Application.Abstractions.Time;
 using Raavi.Application.Common;
+using Raavi.Domain.Common;
 using Raavi.Wiki.Configuration;
 using Raavi.Wiki.Domain;
 using Raavi.Wiki.Persistence;
@@ -131,6 +132,8 @@ public sealed class PublicAttachmentTokenService(
         }
 
         var tid = tenant.Tenant.TenantId;
+        _ = RequireSigningKey();
+
         var map = new Dictionary<Guid, string>(ids.Count);
         foreach (var id in ids)
         {
@@ -141,12 +144,18 @@ public sealed class PublicAttachmentTokenService(
     }
 
     private byte[] Sign(byte[] payload) =>
-        HMACSHA256.HashData(Encoding.UTF8.GetBytes(SigningKey), payload);
+        HMACSHA256.HashData(Encoding.UTF8.GetBytes(RequireSigningKey()), payload);
 
-    private string SigningKey =>
-        string.IsNullOrWhiteSpace(options.Value.AttachmentSigningKey)
-            ? throw new InvalidOperationException("Raavi:PublicDocumentation:AttachmentSigningKey is required for public attachment tokens.")
-            : options.Value.AttachmentSigningKey;
+    private string RequireSigningKey()
+    {
+        var key = options.Value.AttachmentSigningKey;
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            throw new DomainException("public_docs.signing_key_missing", "Public documentation signing is not configured on this server.");
+        }
+
+        return key;
+    }
 
     private static string FormPayload(Guid tenantId, Guid attachmentId, Guid contentId, Guid pageVersionId, long expUnix) =>
         string.Create(CultureInfo.InvariantCulture, $"v1|{tenantId:N}|{attachmentId:N}|{contentId:N}|{pageVersionId:N}|{expUnix}");

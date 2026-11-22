@@ -10,6 +10,33 @@ export type PromptContext = (typeof PROMPT_CONTEXTS)[number]
 export const MODE_AUTOMATIC = 1
 export const MODE_COPY = 2
 export const MODE_PREVIEW = 4
+export const MODE_ALL = MODE_AUTOMATIC | MODE_COPY | MODE_PREVIEW
+
+/** API serializes PromptModes as flag names (e.g. "Automatic, Copy, Preview"); the UI uses numeric flags. */
+export function coercePromptModes(raw: unknown): number {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return (raw | 0) & MODE_ALL
+  if (typeof raw === 'string') {
+    const s = raw.trim()
+    if (!s || s === 'All') return MODE_ALL
+    let bits = 0
+    for (const part of s.split(',')) {
+      const name = part.trim()
+      if (name === 'Automatic') bits |= MODE_AUTOMATIC
+      else if (name === 'Copy') bits |= MODE_COPY
+      else if (name === 'Preview') bits |= MODE_PREVIEW
+    }
+    return bits > 0 ? bits : MODE_ALL
+  }
+  return MODE_ALL
+}
+
+function normalizeSummary(p: PromptSummary): PromptSummary {
+  return { ...p, modes: coercePromptModes(p.modes) }
+}
+
+function normalizeDetail(d: PromptDetail): PromptDetail {
+  return { ...d, prompt: normalizeSummary(d.prompt) }
+}
 
 export interface PromptSummary {
   id: string
@@ -114,14 +141,17 @@ const qs = (f: PromptFilter) => {
 }
 
 export const promptsApi = {
-  list: (f: PromptFilter) => api<PromptPage>('GET', `/prompts?${qs(f)}`),
-  get: (id: string) => api<PromptDetail>('GET', `/prompts/${id}`),
-  create: (input: PromptInput) => api<PromptDetail>('POST', '/prompts', input),
-  update: (id: string, input: PromptInput) => api<PromptDetail>('PUT', `/prompts/${id}`, input),
-  publish: (id: string, changeNote?: string) => api<PromptDetail>('POST', `/prompts/${id}/publish`, { changeNote: changeNote ?? null }),
-  setVisibility: (id: string, visibility: PromptVisibility) => api<PromptDetail>('POST', `/prompts/${id}/visibility`, { visibility }),
-  setStatus: (id: string, status: PromptStatus) => api<PromptDetail>('POST', `/prompts/${id}/status`, { status }),
-  duplicate: (id: string) => api<PromptDetail>('POST', `/prompts/${id}/duplicate`),
+  list: async (f: PromptFilter) => {
+    const page = await api<PromptPage>('GET', `/prompts?${qs(f)}`)
+    return { ...page, items: page.items.map(normalizeSummary) }
+  },
+  get: async (id: string) => normalizeDetail(await api<PromptDetail>('GET', `/prompts/${id}`)),
+  create: async (input: PromptInput) => normalizeDetail(await api<PromptDetail>('POST', '/prompts', input)),
+  update: async (id: string, input: PromptInput) => normalizeDetail(await api<PromptDetail>('PUT', `/prompts/${id}`, input)),
+  publish: async (id: string, changeNote?: string) => normalizeDetail(await api<PromptDetail>('POST', `/prompts/${id}/publish`, { changeNote: changeNote ?? null })),
+  setVisibility: async (id: string, visibility: PromptVisibility) => normalizeDetail(await api<PromptDetail>('POST', `/prompts/${id}/visibility`, { visibility })),
+  setStatus: async (id: string, status: PromptStatus) => normalizeDetail(await api<PromptDetail>('POST', `/prompts/${id}/status`, { status })),
+  duplicate: async (id: string) => normalizeDetail(await api<PromptDetail>('POST', `/prompts/${id}/duplicate`)),
   remove: (id: string) => api<void>('DELETE', `/prompts/${id}`),
   move: (ids: string[], categoryId: string | null) => api<{ moved: number }>('POST', '/prompts/move', { ids, categoryId }),
 
@@ -258,11 +288,11 @@ export const promptRunApi = {
   ratings: (id: string) => api<Ratings>('GET', `/prompts/${id}/ratings`),
   rate: (id: string, stars: number, feedback?: string | null, comment?: string | null) => api<Ratings>('PUT', `/prompts/${id}/rating`, { stars, feedback: feedback ?? null, comment: comment ?? null }),
   unrate: (id: string) => api<Ratings>('DELETE', `/prompts/${id}/rating`),
-  fork: (id: string) => api<PromptDetail>('POST', `/prompts/${id}/fork`),
+  fork: async (id: string) => normalizeDetail(await api<PromptDetail>('POST', `/prompts/${id}/fork`)),
   versions: (id: string) => api<PromptVersionInfo[]>('GET', `/prompts/${id}/versions`),
-  version: (id: string, versionId: string) => api<PromptDetail>('GET', `/prompts/${id}/versions/${versionId}`),
+  version: async (id: string, versionId: string) => normalizeDetail(await api<PromptDetail>('GET', `/prompts/${id}/versions/${versionId}`)),
   diff: (id: string, from: string, to: string) => api<VersionDiff>('GET', `/prompts/${id}/diff?from=${from}&to=${to}`),
-  restore: (id: string, versionId: string, discardDraft = false) => api<PromptDetail>('POST', `/prompts/${id}/versions/${versionId}/restore`, { discardDraft }),
+  restore: async (id: string, versionId: string, discardDraft = false) => normalizeDetail(await api<PromptDetail>('POST', `/prompts/${id}/versions/${versionId}/restore`, { discardDraft })),
   analytics: (from?: string, to?: string) => api<Analytics>('GET', `/prompt-analytics${from || to ? `?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })}` : ''}`),
 }
 

@@ -109,11 +109,11 @@ async function onDrop(event: TreeNodeDropEvent) {
   const targetData = target.data as TreeNode
 
   // dropPosition: 0 = into target (new child), -1 = before, 1 = after
-  const parentId = event.dropPosition === 0 ? targetData.id : (targetData as unknown as { parentId?: string }).parentId ?? null
+  const parentId = event.dropPosition === 0 ? targetData.id : targetData.parentId
   const position = event.dropPosition === 0 ? 0 : event.index
 
   try {
-    await wikiApi.move(dragData.id, null, { spaceKey: props.spaceKey, parentId: parentId ?? null, position })
+    await wikiApi.move(dragData.id, `"r${dragData.revision}"`, { spaceKey: props.spaceKey, parentId, position })
     // Reload from root to reflect new structure
     await loadRoot()
   } catch {

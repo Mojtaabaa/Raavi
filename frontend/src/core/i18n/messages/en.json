@@ -205,7 +205,9 @@
                     "deletedOn":  "Deleted on {date}",
                     "deletionRequested":  "Deletion of {name} requested. Access has stopped.",
                     "deletionCancelled":  "Deletion of {name} cancelled.",
-                    "purged":  "{name} was deleted."
+                    "purged":  "{name} was deleted.",
+                    "edit":  "Edit",
+                    "saved":  "Workspace “{name}” was updated."
                 },
     "errors":  {
                    "generic":  "Something went wrong. Please try again.",
@@ -722,6 +724,7 @@
                               "archivedNotice":  "This page is archived and read-only.",
                               "updatedBy":  "Updated by {name}, {date}",
                               "versionN":  "v{n}",
+                              "publishedSummary":  "Publish note:",
                               "children":  "Child pages",
                               "breadcrumbs":  "Breadcrumbs",
                               "notFound":  "Page not found",
@@ -898,7 +901,9 @@
                                    "none":  "Nothing found.",
                                    "space":  "Space",
                                    "hint":  "Ctrl/⌘+K to open · ↑↓ to choose · Enter to open. Full-text search arrives later.",
-                                   "textSearch":  "Search the text of all pages for “{q}”"
+                                   "textSearch":  "Search the text of all pages for “{q}”",
+                                   "fulltextSearch":  "Full-text search for “{q}”",
+                                   "fulltextSearchHint":  "Search published page titles"
                                },
                  "activity":  {
                                   "empty":  "No activity yet.",
@@ -2044,6 +2049,7 @@
                      "offlineNotice":  "You are offline. Showing the last loaded view; edits are blocked.",
                      "offlineBlock":  "Connect to the network to change the calendar.",
                      "offlineCached":  "Showing a cached view while offline.",
+                     "offlineCachedHelp":  "Events are from a browser cache because the server request failed. Check API connectivity (header banner, /status, or /health/ready), then refresh this page.",
                      "viewTimeline":  "Timeline",
                      "filterAllTypes":  "All types",
                      "filterAllSources":  "All sources",
@@ -3016,8 +3022,28 @@
                                "browser":  "Browser",
                                "stack":  "Stack trace"
                            },
-                     "empty":  "No errors recorded. 🎉"
+                     "empty":  "No errors recorded. 🎉",
+                     "copyForAi":  "Copy for AI",
+                     "copiedForAi":  "Error report copied to the clipboard."
                  },
+    "search":  {
+                   "title":  "Full-text search",
+                   "placeholder":  "Search page titles…",
+                   "btn":  "Search",
+                   "noResults":  "No results found.",
+                   "resultsCount":  "{n} results",
+                   "facets":  {
+                                  "toggle":  "Filters",
+                                  "type":  "Content type",
+                                  "allTypes":  "All types",
+                                  "page":  "Page",
+                                  "blogpost":  "Blog post",
+                                  "labels":  "Labels (comma-separated)",
+                                  "labelsPlaceholder":  "e.g. frontend,api",
+                                  "updatedAfter":  "Updated after",
+                                  "updatedBefore":  "Updated before"
+                              }
+               },
     "smartSearch":  {
                         "nav":  "Smart search",
                         "title":  "Smart search",
@@ -3202,6 +3228,7 @@
                     "variablesHelp":  "Write variables like {\u0027{{\u0027}page.title{\u0027}}\u0027} or {\u0027{{\u0027}selected.text{\u0027}}\u0027}; they are filled in when the prompt is used.",
                     "variablesFound":  "Variables in this prompt:",
                     "saveDraft":  "Save draft",
+                    "reloadedAfterConflict":  "An autosave reached the server first; the page was reloaded. Apply your change again, then save or publish.",
                     "saved":  "Saved.",
                     "saving":  "Saving…",
                     "unsaved":  "Unsaved changes",
@@ -3341,6 +3368,7 @@
                                 "missing":  "Required values are missing: {names}",
                                 "shorten":  "Shorten the context automatically",
                                 "copy":  "Copy full prompt",
+                                "copyFinal":  "Copy final text",
                                 "copied":  "Copied.",
                                 "clipboardUnavailable":  "The clipboard is not available here. The text is selected: press Ctrl+C.",
                                 "iUsedIt":  "I used it in another tool",
@@ -3395,7 +3423,8 @@
                          "extraCssHint":  "Only plain CSS declarations — no {'@'}import, url() or scripts. Rules apply to page content.",
                          "analytics":  "Google Analytics measurement id (GA4)",
                          "analyticsHint":  "Optional. Only the G-… id is loaded; arbitrary scripts are not allowed.",
-                         "saved":  "Presentation settings saved."
+                         "saved":  "Presentation settings saved.",
+                         "loadFailed":  "Presentation settings could not be loaded. Check the error log and that tenant migrations have been applied."
                      },
     "features":  {
                      "title":  "Workspace features",

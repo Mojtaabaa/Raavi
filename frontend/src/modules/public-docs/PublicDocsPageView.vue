@@ -7,6 +7,7 @@ import Message from 'primevue/message'
 import { ApiError } from '@/core/api/http'
 import { formatDate } from '@/core/i18n/locales'
 import { publicDocsApi, type PublicPage, type PublicPortalConfig } from '@/core/api/publicDocs'
+import { errorMessage } from '@/core/api/errors'
 import { useLocaleStore } from '@/stores/locale'
 import DocumentBody from '@/modules/wiki/components/DocumentBody.vue'
 import PublicDocsToc from './PublicDocsToc.vue'
@@ -14,7 +15,7 @@ import { extractHeadings } from './extractHeadings'
 import { publicAttachmentUrlsKey } from './publicAttachmentUrls'
 
 const route = useRoute()
-const { t } = useI18n()
+const { t, te } = useI18n()
 const localeStore = useLocaleStore()
 const portal = inject<Ref<PublicPortalConfig | null>>('publicDocsPortal')
 
@@ -22,6 +23,7 @@ const page = ref<PublicPage | null>(null)
 const attachmentUrls = shallowRef<Record<string, string>>({})
 provide(publicAttachmentUrlsKey, attachmentUrls)
 const notFound = ref(false)
+const loadError = ref('')
 const loading = ref(true)
 const tocOpen = ref(false)
 
@@ -37,6 +39,7 @@ const showUpdated = computed(() => portal?.value?.showLastUpdated && page.value?
 async function load() {
   loading.value = true
   notFound.value = false
+  loadError.value = ''
   try {
     page.value = await publicDocsApi.page(spaceKey.value, slug.value, previewToken.value)
     attachmentUrls.value = page.value.attachmentTokens ?? {}
@@ -61,7 +64,12 @@ async function load() {
   } catch (e) {
     page.value = null
     notFound.value = e instanceof ApiError && e.status === 404
-    if (notFound.value) document.title = t('publicDocs.notFound')
+  if (notFound.value) {
+    document.title = t('publicDocs.notFound')
+  } else {
+    loadError.value = errorMessage(e, t, te)
+    document.title = t('publicDocs.title')
+  }
   } finally {
     loading.value = false
   }
@@ -73,6 +81,7 @@ onMounted(() => void load())
 
 <template>
   <p v-if="loading" class="public-docs__page-loading">{{ t('common.loading') }}</p>
+  <Message v-else-if="loadError" severity="error" :closable="false">{{ loadError }}</Message>
   <div v-else-if="notFound">
     <h1>{{ t('publicDocs.notFound') }}</h1>
     <p>{{ t('publicDocs.pageNotFoundHint') }}</p>

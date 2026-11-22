@@ -31,6 +31,8 @@ const reason = ref('')
 const deleteTarget = ref<{ tenant: Tenant; purge: boolean } | null>(null)
 const deleteReason = ref('')
 const deleteCode = ref('')
+const editTarget = ref<Tenant | null>(null)
+const editForm = reactive({ code: '', slug: '', displayNameFa: '', displayNameEn: '' })
 const inviteTarget = ref<Tenant | null>(null)
 const inviteEmail = ref('')
 const link = ref<string | null>(null)
@@ -154,6 +156,28 @@ async function cancelDeletion(tenant: Tenant) {
   }
 }
 
+function openEdit(tenant: Tenant) {
+  editTarget.value = tenant
+  Object.assign(editForm, { code: tenant.code, slug: tenant.slug, displayNameFa: tenant.displayNameFa, displayNameEn: tenant.displayNameEn })
+}
+
+async function saveEdit() {
+  const tenant = editTarget.value
+  if (!tenant) return
+  try {
+    await identityApi.updateTenant(tenant.id, { ...editForm, code: editForm.code.trim(), slug: editForm.slug.trim() })
+    editTarget.value = null
+    toast.add({
+      severity: 'success',
+      summary: t('tenants.saved', { name: localeStore.locale === 'fa' ? editForm.displayNameFa : editForm.displayNameEn }),
+      life: 4000,
+    })
+    await load()
+  } catch (e) {
+    fail(e)
+  }
+}
+
 async function activate(tenant: Tenant) {
   try {
     await identityApi.activateTenant(tenant.id)
@@ -214,6 +238,7 @@ onMounted(load)
             <Button text size="small" severity="danger" icon="pi pi-trash" :label="t('tenants.purgeNow')" :data-testid="`tenant-purge-${data.code}`" @click="openDelete(data, true)" />
           </div>
           <div v-else class="actions">
+            <Button v-if="data.status !== 'Deleted' && data.status !== 'PendingDeletion'" text size="small" icon="pi pi-pencil" :label="t('tenants.edit')" @click="openEdit(data)" />
             <Button text size="small" :label="t('tenants.inviteAdmin')" @click="inviteTarget = data" />
             <Button text size="small" icon="pi pi-image" :label="t('tenants.logo')" :data-testid="`tenant-logo-${data.code}`" @click="openLogo(data)" />
             <Button text size="small" severity="secondary" icon="pi pi-trash" :aria-label="t('tenants.logoRemove')" :title="t('tenants.logoRemove')" @click="removeLogo(data)" />
@@ -224,6 +249,20 @@ onMounted(load)
         </template>
       </Column>
     </DataTable>
+
+    <Dialog :visible="!!editTarget" modal :header="t('tenants.edit')" :style="{ inlineSize: 'min(30rem, 95vw)' }" @update:visible="(v) => !v && (editTarget = null)">
+      <form v-if="editTarget" class="form" @submit.prevent="saveEdit">
+        <label for="e-code">{{ t('tenants.code') }}</label>
+        <InputText id="e-code" v-model="editForm.code" dir="ltr" required />
+        <label for="e-slug">{{ t('tenants.slug') }}</label>
+        <InputText id="e-slug" v-model="editForm.slug" dir="ltr" required />
+        <label for="e-fa">{{ t('tenants.nameFa') }}</label>
+        <InputText id="e-fa" v-model="editForm.displayNameFa" dir="rtl" required />
+        <label for="e-en">{{ t('tenants.nameEn') }}</label>
+        <InputText id="e-en" v-model="editForm.displayNameEn" dir="ltr" required />
+        <Button type="submit" icon="pi pi-save" :label="t('common.save')" />
+      </form>
+    </Dialog>
 
     <Dialog v-model:visible="createOpen" modal :header="t('tenants.create')" :style="{ inlineSize: 'min(30rem, 95vw)' }">
       <form class="form" @submit.prevent="create">

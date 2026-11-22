@@ -8,6 +8,8 @@ namespace Raavi.Tenancy.Application;
 
 public sealed record CreateTenantRequest(string Code, string Slug, string DisplayNameFa, string DisplayNameEn, string? DefaultLocale, string? TimeZone, string? Calendar);
 
+public sealed record UpdateTenantRequest(string Code, string Slug, string DisplayNameFa, string DisplayNameEn);
+
 public sealed record ChangeStatusRequest(string? Reason);
 
 public sealed record AddDomainRequest(string Host);

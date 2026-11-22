@@ -127,6 +127,52 @@ public sealed class TenantAdministrationService(
         return tenant is null ? NotFound() : Result<TenantDto>.Success(TenantDto.From(tenant));
     }
 
+    public async Task<Result<TenantDto>> UpdateAsync(Guid tenantId, UpdateTenantRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var tenant = await db.Tenants.FirstOrDefaultAsync(t => t.Id == tenantId, ct).ConfigureAwait(false);
+        if (tenant is null)
+        {
+            return NotFound();
+        }
+
+        var normalizedCode = request.Code.Trim().ToUpperInvariant();
+        var normalizedSlug = request.Slug.Trim().ToLowerInvariant();
+        if (await db.Tenants.AnyAsync(t => t.Id != tenantId && t.Code == normalizedCode, ct).ConfigureAwait(false))
+        {
+            return Result<TenantDto>.Failure(new Error("tenant.code_taken", "Tenant code is already in use.", ErrorKind.Conflict));
+        }
+
+        if (await db.Tenants.AnyAsync(t => t.Id != tenantId && t.Slug == normalizedSlug, ct).ConfigureAwait(false))
+        {
+            return Result<TenantDto>.Failure(new Error("tenant.slug_taken", "Tenant slug is already in use.", ErrorKind.Conflict));
+        }
+
+        try
+        {
+            tenant.ChangeCode(request.Code);
+            tenant.ChangeSlug(request.Slug);
+            tenant.Rename(request.DisplayNameFa, request.DisplayNameEn);
+        }
+        catch (DomainException ex)
+        {
+            return Result<TenantDto>.Failure(new Error(ex.Code, ex.Message, ex.Code.Contains("taken", StringComparison.Ordinal) ? ErrorKind.Conflict : ErrorKind.Validation));
+        }
+
+        audit.System("tenant.updated", tenant.Id, "tenant", tenant.Id.ToString(), new { tenant.Code, tenant.Slug });
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
+        {
+            return Result<TenantDto>.Failure(new Error("tenant.code_or_slug_taken", "Tenant code or slug is already in use.", ErrorKind.Conflict));
+        }
+
+        await directory.InvalidateAsync(tenant.Id, cancellationToken: ct).ConfigureAwait(false);
+        return Result<TenantDto>.Success(TenantDto.From(tenant));
+    }
+
     public async Task<PagedResult<TenantDto>> ListAsync(TenantStatus? status, int skip, int take, CancellationToken ct)
     {
         skip = Math.Max(0, skip);

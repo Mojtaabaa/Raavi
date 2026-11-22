@@ -56,7 +56,7 @@ public sealed class PageService(
         var children = await db.Nodes.AsNoTracking()
             .Where(n => n.SpaceId == space.Space.Id && n.ParentId == parentId && n.Status == ContentStatus.Current)
             .OrderBy(n => n.Position).ThenBy(n => n.Title)
-            .Select(n => new { n.Id, n.ParentId, n.ContentType, n.Title, n.Slug, n.Position })
+            .Select(n => new { n.Id, n.ParentId, n.ContentType, n.Title, n.Slug, n.Position, n.Revision })
             .ToListAsync(ct).ConfigureAwait(false);
 
         // The parent is visible, so a child is visible iff its own View restrictions admit the caller.
@@ -71,7 +71,7 @@ public sealed class PageService(
 
         return Result<IReadOnlyList<TreeNodeDto>>.Success(children
             .Where(c => visible.Contains(c.Id))
-            .Select(c => new TreeNodeDto(c.Id, c.ParentId, c.ContentType, c.Title, c.Slug, c.Position, parentsWithChildren.Contains(c.Id)))
+            .Select(c => new TreeNodeDto(c.Id, c.ParentId, c.ContentType, c.Title, c.Slug, c.Position, parentsWithChildren.Contains(c.Id), c.Revision))
             .ToList());
     }
 
@@ -80,7 +80,19 @@ public sealed class PageService(
     public async Task<Result<PageDto>> GetAsync(Guid id, CancellationToken ct)
     {
         var loaded = await LoadAsync(id, track: false, ct).ConfigureAwait(false);
-        return loaded.IsSuccess ? Result<PageDto>.Success(await ToDtoAsync(loaded.Value, ct).ConfigureAwait(false)) : Result<PageDto>.Failure(loaded.Error!);
+        if (!loaded.IsSuccess)
+        {
+            return Result<PageDto>.Failure(loaded.Error!);
+        }
+
+        try
+        {
+            return Result<PageDto>.Success(await ToDtoAsync(loaded.Value, ct).ConfigureAwait(false));
+        }
+        catch (DomainException ex)
+        {
+            return Result<PageDto>.Failure(new Error(ex.Code, ex.Message));
+        }
     }
 
     public async Task<Result<IReadOnlyList<VersionSummaryDto>>> VersionsAsync(Guid id, CancellationToken ct)
@@ -760,11 +772,16 @@ public sealed class PageService(
         var node = c.Node;
         var space = c.Space.Space;
         JsonElement? body = null;
+        string? publishedChangeSummary = null;
         if (node.CurrentVersionId is { } versionId)
         {
-            var stored = await db.PageVersions.AsNoTracking().Where(v => v.Id == versionId).Select(v => v.ContentJson).FirstAsync(ct).ConfigureAwait(false);
+            var versionRow = await db.PageVersions.AsNoTracking()
+                .Where(v => v.Id == versionId)
+                .Select(v => new { v.ContentJson, v.ChangeSummary })
+                .FirstAsync(ct).ConfigureAwait(false);
+            publishedChangeSummary = versionRow.ChangeSummary;
             // Lazy migration (EDITOR_ARCHITECTURE.md §4): older schema versions are upgraded in memory; versions stay immutable.
-            using var doc = JsonDocument.Parse(RaaviDocument.Parse(stored).Json);
+            using var doc = JsonDocument.Parse(RaaviDocument.Parse(versionRow.ContentJson).Json);
             body = doc.RootElement.Clone();
         }
 
@@ -795,7 +812,7 @@ public sealed class PageService(
             gov.ReviewAt is { } due && due <= now);
         return new PageDto(
             node.Id, space.Id, space.Key, space.Name, node.ParentId, node.ContentType, node.Title, node.Slug, node.Status, body,
-            node.CurrentVersionNumber, await LabelsOfAsync(node.Id, ct).ConfigureAwait(false), crumbs, restricted,
+            node.CurrentVersionNumber, publishedChangeSummary, await LabelsOfAsync(node.Id, ct).ConfigureAwait(false), crumbs, restricted,
             node.CreatedBy, names.GetValueOrDefault(node.CreatedBy), node.CreatedAt, node.UpdatedBy, names.GetValueOrDefault(node.UpdatedBy),
             node.UpdatedAt, node.Revision, new ContentRightsDto(rights.CanEdit, rights.CanCreateChild, rights.CanMove, rights.CanArchive, rights.CanDelete, rights.CanRestrict, rights.CanPublish, rights.CanApprove, rights.CanComment, rights.CanModerateComments),
             node.PublishedAt, draft is not null && rights.CanEdit, rights.CanEdit ? draft?.UpdatedAt : null, rights.CanEdit ? draft?.ScheduledPublishAt : null, pending, space.RequirePublishApproval,
