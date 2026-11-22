@@ -1,0 +1,25 @@
+{
+  "schema": "raavi.doc",
+  "schemaVersion": 7,
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "excerpt",
+        "attrs": { "named": "" },
+        "content": [
+          {
+            "type": "paragraph",
+            "attrs": { "textAlign": null, "dir": null },
+            "content": [{ "type": "text", "text": "Excerpt content here." }]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "attrs": { "textAlign": null, "dir": null },
+        "content": [{ "type": "text", "text": "end" }]
+      }
+    ]
+  }
+}

@@ -84,6 +84,7 @@ public sealed class SpaceService(WikiDbContext db, WikiAuthorizer authz, IPrinci
         // Home page (Confluence semantics): the landing page of the space, titled like the space.
         var home = ContentNode.Create(space.Id, null, PageContentProvider.Type, space.Name, 0, userId, now);
         db.Nodes.Add(home);
+        db.ContentGovernance.Add(ContentGovernance.CreateForNew(home.Id, userId, home.Status, now));
         db.Closure.Add(ContentClosure.Link(home.Id, home.Id, 0));
         var version = PageVersion.Create(home.Id, 1, home.Title, RaaviDocument.Empty, null, userId, now);
         db.PageVersions.Add(version);
@@ -113,6 +114,53 @@ public sealed class SpaceService(WikiDbContext db, WikiAuthorizer authz, IPrinci
     {
         db.ChangeTracker.Clear();
         return await db.Spaces.AnyAsync(s => s.Key == key).ConfigureAwait(false);
+    }
+
+    public async Task<Result<SpaceDto>> SetPresentationAsync(string key, int expectedRevision, SpacePresentationRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var loaded = await LoadAdministeredAsync(key, ct).ConfigureAwait(false);
+        if (!loaded.IsSuccess)
+        {
+            return Result<SpaceDto>.Failure(loaded.Error!);
+        }
+
+        var space = loaded.Value.Space;
+        if (space.Revision != expectedRevision)
+        {
+            return Result<SpaceDto>.Failure(ETags.PreconditionFailed);
+        }
+
+        space.SetPresentation(request.PageBodyDirection, request.PageBodyExtraClass, current.UserId, clock.UtcNow);
+        db.Publish(WikiEventTypes.SpaceUpdated, new WikiEvent(space.Id, null, current.UserId, space.Name, null), clock.UtcNow);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return await GetAsync(space.Key, ct).ConfigureAwait(false);
+    }
+
+    public async Task<Result<SpaceDto>> SetPageSidebarAsync(string key, int expectedRevision, SpacePageSidebarRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var loaded = await LoadAdministeredAsync(key, ct).ConfigureAwait(false);
+        if (!loaded.IsSuccess)
+        {
+            return Result<SpaceDto>.Failure(loaded.Error!);
+        }
+
+        var space = loaded.Value.Space;
+        if (space.Revision != expectedRevision)
+        {
+            return Result<SpaceDto>.Failure(ETags.PreconditionFailed);
+        }
+
+        if (space.Status != SpaceStatus.Active)
+        {
+            return Result<SpaceDto>.Failure(WikiErrors.SpaceArchived);
+        }
+
+        space.SetPageSidebarPanels(request.ShowGovernance, request.ShowRelationships, request.ShowRelatedTasks, request.ShowApprovals, current.UserId, clock.UtcNow);
+        db.Publish(WikiEventTypes.SpaceUpdated, new WikiEvent(space.Id, null, current.UserId, space.Name, null), clock.UtcNow);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return await GetAsync(space.Key, ct).ConfigureAwait(false);
     }
 
     public async Task<Result<SpaceDto>> UpdateAsync(string key, int expectedRevision, UpdateSpaceRequest request, CancellationToken ct)
@@ -303,7 +351,9 @@ public sealed class SpaceService(WikiDbContext db, WikiAuthorizer authz, IPrinci
         var names = await directory.GetUserNamesAsync([s.CreatedBy], ct).ConfigureAwait(false);
         return new SpaceDto(
             s.Id, s.Key, s.Name, s.Description, s.Type, s.Status, s.HomePageId, s.CreatedBy, names.GetValueOrDefault(s.CreatedBy), s.CreatedAt, s.UpdatedAt, s.Revision,
-            new SpaceRightsDto(r.CanView, r.CanWrite(PermissionAction.Create), r.CanAdminister, r.CanWrite(PermissionAction.ManageTemplates)), s.RequirePublishApproval);
+            new SpaceRightsDto(r.CanView, r.CanWrite(PermissionAction.Create), r.CanAdminister, r.CanWrite(PermissionAction.ManageTemplates)), s.RequirePublishApproval,
+            s.ShowPageGovernance, s.ShowPageRelationships, s.ShowPageRelatedTasks, s.ShowPageApprovals,
+            s.PageBodyDirection, s.PageBodyExtraClass);
     }
 
     /// <summary>Users must be members of this tenant and groups must exist in it (foreign ids are rejected).</summary>

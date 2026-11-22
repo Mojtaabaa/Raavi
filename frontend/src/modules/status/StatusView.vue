@@ -9,6 +9,9 @@ import { formatDuration, probe, reportText, type Health, type Probe, type Status
 import { useLocaleStore } from '@/stores/locale'
 import { useHostStore } from '@/stores/host'
 import { SUPPORTED_LOCALES, LOCALES } from '@/core/i18n/locales'
+import { useRouter } from 'vue-router'
+
+const router = useRouter()
 
 /**
  * The status page: one glance tells whether Raavi works. It is a public page of the SPA (served by the web site, so it loads even when the
@@ -119,12 +122,21 @@ const setLocale = (code: (typeof SUPPORTED_LOCALES)[number]) => locale.setLocale
 <template>
   <div class="status-page" data-testid="status-page">
     <header class="bar">
+      <Button text size="small" icon="pi pi-arrow-left" :aria-label="t('status.backHome')" class="back-btn" @click="router.back()" />
       <RouterLink to="/" class="home" :aria-label="t('status.backHome')"><BrandLogo icon :size="28" /> <span>{{ t('status.title') }}</span></RouterLink>
       <span class="spacer" />
       <span class="seg" role="group" :aria-label="t('shell.language')">
         <button v-for="code in SUPPORTED_LOCALES" :key="code" type="button" :class="{ on: locale.locale === code }" :aria-pressed="locale.locale === code" @click="setLocale(code)">{{ LOCALES[code].nativeName }}</button>
       </span>
     </header>
+
+    <nav class="breadcrumb-bar" :aria-label="t('nav.breadcrumbs')">
+      <ol>
+        <li><RouterLink to="/" class="bc-link">{{ t('nav.home') }}</RouterLink></li>
+        <li aria-hidden="true" class="bc-sep"><i class="pi pi-angle-right" /></li>
+        <li><span class="bc-current" aria-current="page">{{ t('status.title') }}</span></li>
+      </ol>
+    </nav>
 
     <main class="body">
       <!-- The one-line answer. role=status so a screen reader hears the change. -->
@@ -250,7 +262,15 @@ const setLocale = (code: (typeof SUPPORTED_LOCALES)[number]) => locale.setLocale
 <style scoped>
 .status-page { min-block-size: 100vh; background: var(--raavi-bg); }
 .bar { display: flex; align-items: center; gap: var(--raavi-space-3); padding: var(--raavi-space-2) var(--raavi-space-4); background: var(--raavi-surface); border-block-end: 1px solid var(--raavi-border); }
+.back-btn { flex-shrink: 0; }
 .home { display: inline-flex; align-items: center; gap: var(--raavi-space-2); font-weight: 700; color: inherit; text-decoration: none; }
+.breadcrumb-bar { max-inline-size: 72rem; margin-inline: auto; padding: var(--raavi-space-2) var(--raavi-space-4) 0; font-size: 0.88rem; }
+.breadcrumb-bar ol { list-style: none; display: flex; align-items: center; gap: var(--raavi-space-1); margin: 0; padding: 0; }
+.breadcrumb-bar li { display: inline-flex; align-items: center; }
+.bc-sep { color: var(--raavi-text-muted); font-size: 0.75rem; margin-inline: 2px; }
+.bc-link { color: var(--raavi-text-muted); text-decoration: none; padding: 2px 6px; border-radius: var(--raavi-radius-sm); }
+.bc-link:hover { color: var(--p-primary-color); background: var(--p-primary-50, rgba(0,0,0,0.05)); }
+.bc-current { font-weight: 600; color: var(--raavi-text); padding: 2px 6px; }
 .spacer { flex: 1; }
 .seg { display: inline-flex; border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); overflow: hidden; }
 .seg button { font: inherit; border: 0; background: transparent; color: var(--raavi-text-muted); padding: 0.25rem 0.7rem; cursor: pointer; }

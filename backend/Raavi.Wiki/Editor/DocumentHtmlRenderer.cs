@@ -40,6 +40,9 @@ public sealed class DocumentHtmlRenderer
     }
 
     /// <param name="userNames">Display names of mentioned users the viewer may see (others fall back to the stored label).</param>
+    // Public context wrapper; callers (ExcerptRender) pass names and we build the internal Context.
+    public sealed record RenderContext(IReadOnlyDictionary<Guid, string> Names);
+
     public string Render(JsonObject doc, IReadOnlyDictionary<Guid, string>? userNames = null)
     {
         ArgumentNullException.ThrowIfNull(doc);
@@ -48,6 +51,15 @@ public sealed class DocumentHtmlRenderer
         CollectHeadings(doc, headings);
         var ctx = new Context(userNames ?? new Dictionary<Guid, string>(), headings);
         Children(doc, sb, ctx);
+        return _sanitizer.Sanitize(sb.ToString());
+    }
+
+    /// <summary>Renders the children of <paramref name="node"/> into a sanitized HTML string.</summary>
+    public string RenderChildren(JsonObject node, StringBuilder sb, RenderContext ctx)
+    {
+        sb.Clear();
+        var inner = new Context(ctx.Names, []);
+        Children(node, sb, inner);
         return _sanitizer.Sanitize(sb.ToString());
     }
 
@@ -212,8 +224,102 @@ public sealed class DocumentHtmlRenderer
                 break;
             case "children":
             case "contentByLabel":
-                // Dynamic lists (child pages, pages by label) depend on who is looking; the static HTML only marks the place.
+            case "include":
+            case "recentlyUpdated":
+            case "excerptInclude":
+                // Dynamic lists and page includes depend on who is looking; the static HTML only marks the place.
                 sb.Append("<div class=\"raavi-dynamic\" data-kind=\"").Append(E(n["type"]?.GetValue<string>() ?? string.Empty)).Append("\"></div>");
+                break;
+            case "columns":
+                var dist = Attr(n, "distribution") ?? "equal";
+                sb.Append("<div class=\"raavi-columns raavi-columns-").Append(E(dist)).Append("\">");
+                Children(n, sb, ctx);
+                sb.Append("</div>");
+                break;
+            case "column":
+                sb.Append("<div class=\"raavi-column\">");
+                Children(n, sb, ctx);
+                sb.Append("</div>");
+                break;
+            case "roadmap":
+                var rmTitle = Attr(n, "title");
+                var rmItemsJson = Attr(n, "items") ?? "[]";
+                sb.Append("<div class=\"raavi-roadmap\">");
+                if (!string.IsNullOrWhiteSpace(rmTitle))
+                {
+                    sb.Append("<h4 class=\"raavi-roadmap-title\">").Append(E(rmTitle)).Append("</h4>");
+                }
+                sb.Append("<ul class=\"raavi-roadmap-list\">");
+                try
+                {
+                    var rmItems = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(rmItemsJson);
+                    if (rmItems.ValueKind == System.Text.Json.JsonValueKind.Array)
+                    {
+                        foreach (var item in rmItems.EnumerateArray())
+                        {
+                            var label = item.TryGetProperty("label", out var l) ? l.GetString() ?? string.Empty : string.Empty;
+                            var date = item.TryGetProperty("date", out var d) ? d.GetString() ?? string.Empty : string.Empty;
+                            var status = item.TryGetProperty("status", out var s) ? s.GetString() ?? "planned" : "planned";
+                            sb.Append("<li class=\"raavi-roadmap-item raavi-roadmap-").Append(E(status)).Append("\">");
+                            sb.Append("<span class=\"raavi-roadmap-label\">").Append(E(label)).Append("</span>");
+                            if (!string.IsNullOrWhiteSpace(date))
+                            {
+                                sb.Append("<time class=\"raavi-roadmap-date\">").Append(E(date)).Append("</time>");
+                            }
+                            sb.Append("</li>");
+                        }
+                    }
+                }
+                catch { /* invalid JSON: render empty list */ }
+                sb.Append("</ul></div>");
+                break;
+            case "excerpt":
+                sb.Append("<div class=\"raavi-excerpt\">");
+                Children(n, sb, ctx);
+                sb.Append("</div>");
+                break;
+            case "chart":
+                // Static HTML renders chart data as a table; client-side mermaid provides the visual.
+                var chartTitle = Attr(n, "title");
+                var chartLabels = (Attr(n, "labels") ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var chartValues = (Attr(n, "values") ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                sb.Append("<figure class=\"raavi-chart\">");
+                if (!string.IsNullOrWhiteSpace(chartTitle))
+                {
+                    sb.Append("<figcaption>").Append(E(chartTitle)).Append("</figcaption>");
+                }
+                sb.Append("<table><thead><tr>");
+                for (var ci = 0; ci < Math.Min(chartLabels.Length, chartValues.Length); ci++)
+                {
+                    sb.Append("<th>").Append(E(chartLabels[ci])).Append("</th>");
+                }
+                sb.Append("</tr></thead><tbody><tr>");
+                for (var ci = 0; ci < Math.Min(chartLabels.Length, chartValues.Length); ci++)
+                {
+                    sb.Append("<td>").Append(E(chartValues[ci])).Append("</td>");
+                }
+                sb.Append("</tr></tbody></table></figure>");
+                break;
+            case "smartLink":
+                var slUrl = Attr(n, "url") ?? string.Empty;
+                var slTitle = Attr(n, "title");
+                var slDesc = Attr(n, "description");
+                var slImage = Attr(n, "image");
+                if (!string.IsNullOrWhiteSpace(slUrl) && Uri.TryCreate(slUrl, UriKind.Absolute, out var slUri)
+                    && (slUri.Scheme == Uri.UriSchemeHttps || slUri.Scheme == Uri.UriSchemeHttp))
+                {
+                    sb.Append("<div class=\"raavi-smartlink\"><a href=\"").Append(E(slUrl)).Append("\" target=\"_blank\" rel=\"noopener noreferrer\">");
+                    if (!string.IsNullOrWhiteSpace(slImage))
+                    {
+                        sb.Append("<img src=\"").Append(E(slImage)).Append("\" alt=\"\" loading=\"lazy\">");
+                    }
+                    sb.Append("<strong>").Append(E(!string.IsNullOrWhiteSpace(slTitle) ? slTitle : slUrl)).Append("</strong>");
+                    if (!string.IsNullOrWhiteSpace(slDesc))
+                    {
+                        sb.Append("<p>").Append(E(slDesc)).Append("</p>");
+                    }
+                    sb.Append("</a></div>");
+                }
                 break;
             case "mermaid":
                 sb.Append("<pre class=\"raavi-mermaid\" dir=\"ltr\">").Append(E(Attr(n, "source"))).Append("</pre>");
@@ -247,6 +353,17 @@ public sealed class DocumentHtmlRenderer
                 {
                     sb.Append("<p class=\"raavi-attachment\"><a href=\"/api/v1/attachments/").Append(fileId.ToString("D")).Append("\" download>")
                         .Append(E(Attr(n, "fileName"))).Append("</a></p>");
+                }
+
+                break;
+            case "embed":
+                var provider = Attr(n, "provider") ?? string.Empty;
+                var reference = Attr(n, "reference") ?? string.Empty;
+                var title = Attr(n, "title");
+                var src = EmbedMedia.BuildEmbedSrc(provider, reference);
+                if (src is not null)
+                {
+                    sb.Append("<div class=\"raavi-embed\"><iframe src=\"").Append(E(src)).Append("\" title=\"").Append(E(title ?? provider)).Append("\" loading=\"lazy\" referrerpolicy=\"no-referrer\" sandbox=\"allow-scripts allow-same-origin allow-presentation\" allowfullscreen></iframe></div>");
                 }
 
                 break;

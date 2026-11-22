@@ -21,6 +21,7 @@ import ExpandView from './views/ExpandView.vue'
 import StatusView from './views/StatusView.vue'
 import IssueView from './views/IssueView.vue'
 import WhiteboardEmbedView from './views/WhiteboardEmbedView.vue'
+import EmbedView from './views/EmbedView.vue'
 import TocView from './views/TocView.vue'
 import SourceRenderView from './views/SourceRenderView.vue'
 import ImageView from './views/ImageView.vue'
@@ -28,6 +29,19 @@ import AttachmentView from './views/AttachmentView.vue'
 import UnsupportedView from './views/UnsupportedView.vue'
 import ChildrenView from './views/ChildrenView.vue'
 import ContentByLabelView from './views/ContentByLabelView.vue'
+import IncludeView from './views/IncludeView.vue'
+import ChartView from './views/ChartView.vue'
+import ExcerptView from './views/ExcerptView.vue'
+import SmartLinkView from './views/SmartLinkView.vue'
+import ColumnsView from './views/ColumnsView.vue'
+import ColumnView from './views/ColumnView.vue'
+import RecentlyUpdatedView from './views/RecentlyUpdatedView.vue'
+import RoadmapView from './views/RoadmapView.vue'
+import ExcerptIncludeView from './views/ExcerptIncludeView.vue'
+import TabsView from './views/TabsView.vue'
+import TabView from './views/TabView.vue'
+import CountdownView from './views/CountdownView.vue'
+import PagePropsView from './views/PagePropsView.vue'
 import { isConfiguredPathHref } from './pathRewrites'
 
 /** Same allow-list as the server (`EditorSchema.IsSafeHref`), including configured path-prefix rewrites. */
@@ -78,12 +92,27 @@ const SafeLink = Link.extend({
 
 export interface EditorEnvironment {
   t: (key: string) => string
+  /** Active UI locale (`fa`, `en`, …). Gates English-centric Typography and default list direction. */
+  locale?: string
   /** Users of the current workspace for @mentions. */
   searchUsers: (query: string) => Promise<{ id: string; label: string; detail: string | null }[]>
   placeholder?: string
   /** Real-time mode: Yjs owns history, so the local undo/redo extension is disabled (Collaboration provides it). */
   collaborative?: boolean
 }
+
+/** Zero-width non-joiner (نیم‌فاصله) for Persian composition. */
+export const ZWNJ = '\u200C'
+
+/** Keyboard shortcut + slash insert for ZWNJ; no document schema change. */
+const PersianAuthoring = Extension.create({
+  name: 'raaviPersianAuthoring',
+  addKeyboardShortcuts() {
+    return {
+      'Mod-Shift-Space': () => this.editor.commands.insertContent(ZWNJ),
+    }
+  },
+})
 
 const del = (editor: Editor, range: Range) => editor.chain().focus().deleteRange(range)
 
@@ -99,6 +128,7 @@ function custom(id: string, view?: Component, slash?: SlashItem[], tag?: string)
 /** Builds the full registry: every manifest has exactly one registration (verified by tests and at runtime). */
 export function createEditorRegistry(env?: EditorEnvironment): EditorRegistry {
   const r = new EditorRegistry()
+  const faUi = (env?.locale ?? '').toLowerCase().startsWith('fa')
   r.use(
     StarterKit.configure({ link: false, ...(env?.collaborative ? { undoRedo: false as const } : {}) }),
     SafeLink,
@@ -113,7 +143,9 @@ export function createEditorRegistry(env?: EditorEnvironment): EditorRegistry {
     Highlight.configure({ multicolor: true }),
     Subscript,
     Superscript,
-    Typography,
+    // Smart quotes/dashes are English-centric; skip them in the Persian UI.
+    ...(faUi ? [] : [Typography]),
+    PersianAuthoring,
     Focus.configure({ className: 'has-focus', mode: 'all' }),
     Selection,
     TrailingNode,
@@ -153,18 +185,51 @@ export function createEditorRegistry(env?: EditorEnvironment): EditorRegistry {
     run: insert('panel', { type }, true),
   }))))
   r.register(custom('raavi.expand', ExpandView, [{ labelKey: 'editor.slash.expand', icon: 'pi pi-angle-down', keywords: ['expand', 'collapse', 'details', 'بازشو'], run: insert('expand', { title: '' }, true) }]))
-  r.register(custom('raavi.status', StatusView, [{ labelKey: 'editor.slash.status', icon: 'pi pi-tag', keywords: ['status', 'lozenge', 'وضعیت'], run: insert('status', { text: 'TODO', color: 'neutral' }) }], 'span'))
+  r.register(custom('raavi.status', StatusView, [{ labelKey: 'editor.slash.status', icon: 'pi pi-tag', keywords: ['status', 'lozenge', 'وضعیت'], run: insert('status', { text: env?.t('editor.status.defaultText') ?? 'TODO', color: 'neutral' }) }], 'span'))
   r.register(custom('raavi.issue', IssueView, [{ labelKey: 'editor.slash.issue', icon: 'pi pi-github', keywords: ['issue', 'jira', 'github', 'gitlab', 'ticket', 'مسئله', 'تیکت'], run: insert('issue', { connector: null, reference: '' }) }], 'span'))
   r.register(custom('raavi.whiteboard', WhiteboardEmbedView, [{ labelKey: 'editor.slash.whiteboard', icon: 'pi pi-objects-column', keywords: ['whiteboard', 'board', 'وایت‌برد', 'بورد'], run: insert('whiteboard', { whiteboardId: null }) }]))
+  const embed = (provider: string, keywords: string[], icon: string, labelKey: string) =>
+    ({ labelKey, icon, keywords, run: insert('embed', { provider, reference: '', title: '' }) })
+  r.register(
+    custom('raavi.embed', EmbedView, [
+      embed('youtube', ['youtube', 'video', 'ویدیو', 'یوتیوب'], 'pi pi-youtube', 'editor.slash.embed.youtube'),
+      embed('vimeo', ['vimeo', 'video', 'ویدیو'], 'pi pi-video', 'editor.slash.embed.vimeo'),
+      embed('openstreetmap', ['map', 'osm', 'openstreetmap', 'نقشه'], 'pi pi-map', 'editor.slash.embed.map'),
+      embed('googlemaps', ['google maps', 'map', 'نقشه'], 'pi pi-map-marker', 'editor.slash.embed.googleMaps'),
+    ]),
+  )
   r.register(custom('raavi.toc', TocView, [{ labelKey: 'editor.slash.toc', icon: 'pi pi-list', keywords: ['toc', 'contents', 'فهرست مطالب'], run: insert('toc', { maxLevel: 3 }) }]))
   r.register(custom('raavi.children', ChildrenView, [{ labelKey: 'editor.slash.children', icon: 'pi pi-sitemap', keywords: ['children', 'child', 'pages', 'زیرصفحه', 'فرزند'], run: insert('children', { depth: 1 }) }]))
   r.register(custom('raavi.contentByLabel', ContentByLabelView, [{ labelKey: 'editor.slash.contentByLabel', icon: 'pi pi-tags', keywords: ['label', 'labels', 'pages by label', 'برچسب'], run: insert('contentByLabel', { labels: '', maxItems: 20, currentSpaceOnly: false }) }]))
+  r.register(custom('raavi.include', IncludeView, [
+    { labelKey: 'editor.slash.include', icon: 'pi pi-clone', keywords: ['include', 'transclude', 'embed page', 'درج', 'شامل'], run: insert('include', { pageId: null, spaceKey: '', title: '', useExcerpt: false }) },
+    { labelKey: 'editor.slash.includeExcerpt', icon: 'pi pi-bookmark', keywords: ['excerpt', 'include excerpt', 'خلاصه', 'عصاره'], run: insert('include', { pageId: null, spaceKey: '', title: '', useExcerpt: true }) },
+  ]))
+  r.register(custom('raavi.excerpt', ExcerptView, [{ labelKey: 'editor.slash.excerpt', icon: 'pi pi-bookmark', keywords: ['excerpt', 'section', 'عصاره', 'بخش'], run: insert('excerpt', { named: '' }, true) }]))
+
+  // ── Advanced macros (Phase 9) ────────────────────────────────────────────────────────────────
+  r.register(custom('raavi.columns', ColumnsView, [
+    { labelKey: 'editor.slash.columns2', icon: 'pi pi-th-large', keywords: ['columns', 'layout', '2 columns', 'دو ستون', 'ستون'], run: ({ editor, range }: { editor: Editor; range: Range }) => del(editor, range).insertContent({ type: 'columns', attrs: { distribution: 'equal' }, content: [{ type: 'column', content: [{ type: 'paragraph' }] }, { type: 'column', content: [{ type: 'paragraph' }] }] }).run() },
+    { labelKey: 'editor.slash.columns3', icon: 'pi pi-th-large', keywords: ['3 columns', 'three columns', 'سه ستون'], run: ({ editor, range }: { editor: Editor; range: Range }) => del(editor, range).insertContent({ type: 'columns', attrs: { distribution: 'equal' }, content: [{ type: 'column', content: [{ type: 'paragraph' }] }, { type: 'column', content: [{ type: 'paragraph' }] }, { type: 'column', content: [{ type: 'paragraph' }] }] }).run() },
+  ]))
+  r.register(custom('raavi.column', ColumnView))
+  r.register(custom('raavi.recentlyUpdated', RecentlyUpdatedView, [{ labelKey: 'editor.slash.recentlyUpdated', icon: 'pi pi-history', keywords: ['recently updated', 'recent pages', 'recent', 'اخیر', 'آخرین'], run: insert('recentlyUpdated', { limit: 10, spaceKey: '' }) }]))
+  r.register(custom('raavi.roadmap', RoadmapView, [{ labelKey: 'editor.slash.roadmap', icon: 'pi pi-map', keywords: ['roadmap', 'timeline', 'milestones', 'plan', 'نقشه راه', 'برنامه'], run: insert('roadmap', { title: '', items: '[]' }) }]))
+  r.register(custom('raavi.excerptInclude', ExcerptIncludeView, [{ labelKey: 'editor.slash.excerptInclude', icon: 'pi pi-file-import', keywords: ['excerpt include', 'include excerpt', 'excerpt from', 'عصاره', 'درج خلاصه'], run: insert('excerptInclude', { pageId: null, pageTitle: '', noPanelStyle: false }) }]))
+  r.register(custom('raavi.chart', ChartView, [{ labelKey: 'editor.slash.chart', icon: 'pi pi-chart-bar', keywords: ['chart', 'graph', 'bar', 'pie', 'line', 'نمودار', 'چارت'], run: insert('chart', { chartType: 'bar', title: '', labels: '', values: '' }) }]))
+  r.register(custom('raavi.smartLink', SmartLinkView, [{ labelKey: 'editor.slash.smartLink', icon: 'pi pi-link', keywords: ['link', 'url', 'smart link', 'preview', 'card', 'لینک', 'پیش‌نمایش'], run: insert('smartLink', { url: '', title: '', description: '', image: '', provider: '', layout: 'card' }) }]))
   r.register(custom('raavi.mermaid', SourceRenderView, [{ labelKey: 'editor.slash.mermaid', icon: 'pi pi-sitemap', keywords: ['mermaid', 'diagram', 'نمودار'], run: insert('mermaid', { source: '' }) }]))
   r.register(custom('raavi.mathInline', SourceRenderView, [{ labelKey: 'editor.slash.mathInline', icon: 'pi pi-percentage', keywords: ['math', 'latex', 'formula', 'فرمول'], run: insert('mathInline', { latex: '' }) }], 'span'))
   r.register(custom('raavi.mathBlock', SourceRenderView, [{ labelKey: 'editor.slash.mathBlock', icon: 'pi pi-percentage', keywords: ['math', 'latex', 'equation', 'معادله'], run: insert('mathBlock', { latex: '' }) }]))
   r.register(custom('raavi.image', ImageView, [{ labelKey: 'editor.slash.image', icon: 'pi pi-image', keywords: ['image', 'picture', 'تصویر', 'عکس'], needsContent: true, run: ({ editor, range, upload }) => { del(editor, range).run(); upload?.('image') } }]))
   r.register(custom('raavi.attachment', AttachmentView, [{ labelKey: 'editor.slash.file', icon: 'pi pi-paperclip', keywords: ['file', 'attachment', 'پیوست', 'فایل'], needsContent: true, run: ({ editor, range, upload }) => { del(editor, range).run(); upload?.('file') } }]))
   r.register(custom('raavi.unsupported', UnsupportedView))
+
+  // ── Advanced macros v2 ────────────────────────────────────────────────────────────────────────
+  r.register(custom('raavi.tabs', TabsView, [{ labelKey: 'editor.slash.tabs', icon: 'pi pi-window-maximize', keywords: ['tabs', 'tabbed', 'tab panel', 'سربرگ', 'تب'], run: ({ editor, range }: { editor: Editor; range: Range }) => del(editor, range).insertContent({ type: 'tabs', attrs: { activeTab: 0 }, content: [{ type: 'tab', attrs: { label: 'Tab 1' }, content: [{ type: 'paragraph' }] }, { type: 'tab', attrs: { label: 'Tab 2' }, content: [{ type: 'paragraph' }] }] }).run() }]))
+  r.register(custom('raavi.tab', TabView))
+  r.register(custom('raavi.countdown', CountdownView, [{ labelKey: 'editor.slash.countdown', icon: 'pi pi-clock', keywords: ['countdown', 'timer', 'deadline', 'deadline counter', 'شمارش معکوس', 'مهلت'], run: insert('countdown', { label: '', targetDate: '' }) }]))
+  r.register(custom('raavi.pageProps', PagePropsView, [{ labelKey: 'editor.slash.pageProps', icon: 'pi pi-list', keywords: ['page properties', 'metadata', 'props', 'key value', 'ویژگی صفحه', 'خصوصیات'], run: insert('pageProps', { props: '[]' }) }]))
 
   // Mentions: atom node from Tiptap with the user picker (tenant-scoped directory search).
   const mentionBase = Mention.configure({
@@ -188,11 +253,20 @@ export function createEditorRegistry(env?: EditorEnvironment): EditorRegistry {
       SlashCommand.configure({
         items: (query: string) => {
           const q = query.trim().toLowerCase()
-          return r.slashItems()
+          const zwnj = {
+            key: 'editor.slash.zwnj',
+            label: env.t('editor.slash.zwnj'),
+            icon: 'pi pi-minus',
+            keywords: ['zwnj', 'نیم فاصله', 'نیم‌فاصله', 'nimfasele'],
+            run: (editor: Editor, range: Range) => del(editor, range).insertContent(ZWNJ).run(),
+          }
+          const fromRegistry = r.slashItems()
             .map((item, i) => ({ item, label: env.t(item.labelKey), i }))
             .filter(({ item }) => !item.needsContent || uploadHook !== undefined)
             .filter(({ item, label }) => !q || label.toLowerCase().includes(q) || item.keywords.some((k) => k.toLowerCase().includes(q)))
             .map(({ item, label, i }) => ({ key: `${item.labelKey}-${i}`, label, icon: item.icon, run: (editor: Editor, range: Range) => item.run({ editor, range, upload: uploadHook }) }))
+          const zwnjHit = !q || zwnj.label.toLowerCase().includes(q) || zwnj.keywords.some((k) => k.toLowerCase().includes(q))
+          return [...(zwnjHit ? [{ key: zwnj.key, label: zwnj.label, icon: zwnj.icon, run: zwnj.run }] : []), ...fromRegistry]
         },
         labels: () => ({ empty: env.t('editor.slash.none'), aria: env.t('editor.slash.label') }),
       }),

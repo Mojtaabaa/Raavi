@@ -145,10 +145,19 @@ public sealed class WorkflowService(WikiDbContext db, SpaceService spaces, WikiA
         }
 
         var runs = await db.WorkflowRuns.AsNoTracking().Where(r => r.WorkflowId == id).OrderByDescending(r => r.StartedAt).ThenByDescending(r => r.Id).Take(Math.Clamp(take, 1, 100)).ToListAsync(ct).ConfigureAwait(false);
-        var ids = runs.Where(r => r.ContentId is not null).Select(r => r.ContentId!.Value).Distinct().ToList();
-        var titles = await db.Nodes.AsNoTracking().Where(n => ids.Contains(n.Id)).ToDictionaryAsync(n => n.Id, n => n.Title, ct).ConfigureAwait(false);
-        return Result<IReadOnlyList<WorkflowRunDto>>.Success(runs.Select(r => new WorkflowRunDto(
-            r.Id, r.EventId, r.EventType, r.ContentId, r.ContentId is { } c ? titles.GetValueOrDefault(c) : null, r.Status.ToString(), r.Message, r.Attempts, r.StartedAt, r.FinishedAt)).ToList());
+        var pageIds = runs.Where(r => r.ContentId is not null).Select(r => r.ContentId!.Value).Distinct().ToList();
+        var taskIds = runs.Where(r => r.TaskId is not null).Select(r => r.TaskId!.Value).Distinct().ToList();
+        var pageTitles = pageIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Nodes.AsNoTracking().Where(n => pageIds.Contains(n.Id)).ToDictionaryAsync(n => n.Id, n => n.Title, ct).ConfigureAwait(false);
+        var taskTitles = taskIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.WorkTasks.AsNoTracking().Where(t => taskIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Title, ct).ConfigureAwait(false);
+        return Result<IReadOnlyList<WorkflowRunDto>>.Success(runs.Select(r =>
+        {
+            string? title = r.TaskId is { } tid ? taskTitles.GetValueOrDefault(tid) : r.ContentId is { } c ? pageTitles.GetValueOrDefault(c) : null;
+            return new WorkflowRunDto(r.Id, r.EventId, r.EventType, r.ContentId, title, r.Status.ToString(), r.Message, r.Attempts, r.StartedAt, r.FinishedAt);
+        }).ToList());
     }
 
     private static Result<(List<WfConditionInput> Conditions, List<WfActionInput> Actions)> Parse(WorkflowRequest request)

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import type { Component } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import ToastService from 'primevue/toastservice'
@@ -11,7 +12,7 @@ import PagePromptsDialog from '@/modules/prompts/PagePromptsDialog.vue'
 import { tagName } from '@/modules/editor/extensions/promptVariables'
 import { createRaaviI18n } from '@/core/i18n'
 import { configureHttp } from '@/core/api/http'
-import { createRaaviRouter } from '@/router'
+import { createRaaviRouter, resetRouterBootstrap } from '@/router'
 import type { PromptSummary, RenderedPrompt } from '@/core/api/prompts'
 import { fakeFetch, json, problem, type Handler } from './support/fakeApi'
 
@@ -35,13 +36,23 @@ describe('Prompt Hub: using prompts', () => {
   beforeEach(() => {
     localStorage.setItem('raavi.locale', 'en')
     setActivePinia(createPinia())
+    resetRouterBootstrap()
     writeText.mockClear()
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
   })
   afterEach(() => vi.unstubAllGlobals())
 
   function install(routes: Record<string, Handler>) {
-    const f = fakeFetch({ 'GET /api/v1/auth/antiforgery': () => json({ token: 'x' }), 'GET /api/v1/spaces': () => json([]), ...routes })
+    const ctx = { kind: 'tenant', tenant: { slug: 'acme', displayName: { fa: 'a', en: 'Acme' }, defaultLocale: 'en', timeZone: 'UTC', calendar: 'gregorian', branding: { primaryColor: null, secondaryColor: null, welcomeMessageFa: null, welcomeMessageEn: null } } }
+    const me = { id: 'u', displayName: 'Sara', email: 's@x.io', preferredLocale: 'en', hostKind: 'tenant', isTenantAdministrator: true, isSystemAdministrator: false, provider: 'local' }
+    const f = fakeFetch({
+      'GET /api/v1/auth/antiforgery': () => json({ token: 'x' }),
+      'GET /api/v1/host/context': () => json(ctx),
+      'GET /api/v1/auth/me': () => json(me),
+      'GET /api/v1/auth/me/workspaces': () => json([]),
+      'GET /api/v1/spaces': () => json([]),
+      ...routes,
+    })
     configureHttp(f.fn)
     vi.stubGlobal('fetch', f.fn)
     return f
@@ -55,7 +66,7 @@ describe('Prompt Hub: using prompts', () => {
       'POST /api/v1/prompts/p1/manual-use': () => new Response(null, { status: 204 }),
       'POST /api/v1/prompts/p1/execute': () => json({ id: 'e1', promptId: 'p1', versionId: 'v1', versionNumber: 1, contextKind: 'page', status: 'Completed', result: 'Risk: scope creep', model: 'm', promptTokens: 10, completionTokens: 5, durationMs: 800, estimatedTokens: 7, errorClass: null, sources: [], startedAt: '2026-11-10T00:00:00Z', completedAt: '2026-11-10T00:00:01Z' }),
     })
-    const w = mount(PromptRunDialog, { attachTo: document.body, props: { visible: false, prompt: prompt(), pageId: 'page1', context: { kind: 'page', pageId: 'page1' } }, global: { plugins: plugins() } })
+    const w: VueWrapper = mount(PromptRunDialog as Component, { attachTo: document.body, props: { visible: false, prompt: prompt(), pageId: 'page1', context: { kind: 'page', pageId: 'page1' } }, global: { plugins: plugins() } })
     await w.setProps({ visible: true })
     await settle(60)
     const box = () => document.body.querySelector<HTMLTextAreaElement>('[data-testid="run-final"]')!
@@ -98,7 +109,7 @@ describe('Prompt Hub: using prompts', () => {
           : problem(400, 'prompt.context_too_large')
       },
     })
-    const w = mount(PromptRunDialog, { attachTo: document.body, props: { visible: false, prompt: prompt({ contexts: ['page'] }), pageId: 'page1' }, global: { plugins: plugins() } })
+    const w: VueWrapper = mount(PromptRunDialog as Component, { attachTo: document.body, props: { visible: false, prompt: prompt({ contexts: ['page'] }), pageId: 'page1' }, global: { plugins: plugins() } })
     await w.setProps({ visible: true })
     await settle(60)
     expect(document.body.querySelector('[data-testid="run-missing"]')!.textContent).toContain('input.audience')
@@ -109,7 +120,7 @@ describe('Prompt Hub: using prompts', () => {
 
   it('keeps a copy-only prompt from offering a run button', async () => {
     install({ 'POST /api/v1/prompts/p1/render': () => json(rendered()) })
-    const w = mount(PromptRunDialog, { attachTo: document.body, props: { visible: false, prompt: prompt({ modes: 2 }), pageId: 'page1' }, global: { plugins: plugins() } })
+    const w: VueWrapper = mount(PromptRunDialog as Component, { attachTo: document.body, props: { visible: false, prompt: prompt({ modes: 2 }), pageId: 'page1' }, global: { plugins: plugins() } })
     await w.setProps({ visible: true })
     await settle(60)
     expect(document.body.querySelector('[data-testid="run-execute"]')).toBeNull()
@@ -124,7 +135,7 @@ describe('Prompt Hub: using prompts', () => {
           ? json({ items: [prompt({ id: 'm1', title: 'My review', visibility: 'Personal', isOwner: true, ratingCount: 0, contexts: ['page'] })], total: 1, skip: 0, take: 50 })
           : json({ items: [prompt({ id: 'q1', title: 'Quote explainer', contexts: ['selection'] }), prompt({ id: 'q2', title: 'Team summary', contexts: ['page'] })], total: 2, skip: 0, take: 50 }),
     })
-    const w = mount(PagePromptsDialog, { attachTo: document.body, props: { visible: false, pageId: 'page1', spaceKey: 'OPS', selectedText: null }, global: { plugins: plugins() } })
+    const w: VueWrapper = mount(PagePromptsDialog as Component, { attachTo: document.body, props: { visible: false, pageId: 'page1', spaceKey: 'OPS', selectedText: null }, global: { plugins: plugins() } })
     await w.setProps({ visible: true })
     await settle(60)
     const list = document.body.querySelector('[data-testid="page-prompts"]')!

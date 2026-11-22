@@ -36,6 +36,14 @@ public sealed class RaaviDocument
         [2] = doc => doc,
         // v3 → v4: whiteboard embed node; existing trees stay valid.
         [3] = doc => doc,
+        // v4 → v5: page include node; existing trees stay valid.
+        [4] = doc => doc,
+        // v5 → v6: media embed node; existing trees stay valid.
+        [5] = doc => doc,
+        // v6 → v7: advanced macros (columns, recently-updated, roadmap, excerpt-include); existing trees stay valid.
+        [6] = doc => doc,
+        // v7 → v8: tabs, countdown, page properties; existing trees stay valid.
+        [7] = doc => doc,
     };
 
     private RaaviDocument(JsonObject doc)

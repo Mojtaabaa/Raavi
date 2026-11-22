@@ -92,8 +92,8 @@ public sealed class PromptRunService(
 
         // context: only kinds the prompt declares (a "generic" prompt accepts the generic provider only through its own kind)
         var ctx = request.Context ?? new PromptContextRequest("generic", null, null, null, null, null, null, null);
-        var kind = (ctx.Kind ?? "generic").Trim().ToLowerInvariant();
-        if (!prompt.ContextList.Contains(kind))
+        var kind = PromptContextInference.ResolveKindForPage(ctx.Kind ?? "generic", ctx, parsed);
+        if (!PromptContextInference.AllowsDeclaredContext(prompt.ContextList, kind, ctx, parsed))
         {
             return Result<RenderedPromptDto>.Failure(PromptContextErrors.Unsupported);
         }

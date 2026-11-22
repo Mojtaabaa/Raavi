@@ -58,7 +58,7 @@ export interface MigrationReport {
   validation: { spaceKey: string; check: string; expected: number; actual: number }[]
   attachments: { found: number; bytes: number; imported: number; tooLarge: number; failed: number; maxBytes: number }
   access: { restrictedPages: number; restrictionsApplied: number; unmappedSubjects: string[]; spacePermissions: string }
-  authorMappings: { sourceKey: string; userName: string | null; displayName: string | null; email: string | null; suggestedUser: string | null; applied: boolean }[]
+  authorMappings: { sourceKey: string; userName: string | null; displayName: string | null; email: string | null; suggestedUser: string | null; suggestedEmail: string | null; applied: boolean }[]
 }
 
 export interface CreateMigration {
@@ -75,7 +75,14 @@ export interface CreateMigration {
 const base = '/migrations/confluence'
 const enc = encodeURIComponent
 
+export interface ConfluenceConnection {
+  baseUrl: string
+  hasToken: boolean
+}
+
 export const migrationApi = {
+  connection: () => api<ConfluenceConnection>('GET', `${base}/connection`),
+  saveConnection: (body: { url: string; token?: string }) => api<ConfluenceConnection>('PUT', `${base}/connection`, body),
   list: () => api<MigrationJob[]>('GET', base),
   get: (id: string) => api<MigrationJob>('GET', `${base}/${enc(id)}`),
   create: (body: CreateMigration) => api<MigrationJob>('POST', base, body),

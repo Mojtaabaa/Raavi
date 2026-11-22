@@ -10,6 +10,13 @@ export interface TenantBranding {
   logoVersion?: number
 }
 
+export interface TenantPublicPresentation {
+  pageBodyExtraClass: string | null
+  pageBodyDirection: string
+  pageBodyExtraCss: string | null
+  googleAnalyticsMeasurementId: string | null
+}
+
 export interface TenantPublicContext {
   slug: string
   displayName: { fa: string; en: string }
@@ -17,6 +24,8 @@ export interface TenantPublicContext {
   timeZone: string
   calendar: 'persian' | 'gregorian'
   branding: TenantBranding
+  features: Record<string, boolean>
+  presentation: TenantPublicPresentation
 }
 
 export type HostContext =

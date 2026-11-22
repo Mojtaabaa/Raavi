@@ -12,6 +12,7 @@ import { identityApi } from '@/core/api/identity'
 import { useLocaleStore } from '@/stores/locale'
 import { useHostStore } from '@/stores/host'
 import { useAuthStore } from '@/stores/auth'
+import { useFeatureStore } from '@/stores/features'
 import CommandPalette from '@/modules/wiki/components/CommandPalette.vue'
 import NotificationBell from '@/modules/notifications/NotificationBell.vue'
 import BrandLogo from '@/app/BrandLogo.vue'
@@ -31,6 +32,7 @@ const route = useRoute()
 const store = useLocaleStore()
 const host = useHostStore()
 const auth = useAuthStore()
+const features = useFeatureStore()
 
 // The header wraps to two lines on medium screens; things that stick below it (editor toolbar, space sidebar) need its real height.
 const headerEl = ref<HTMLElement | null>(null)
@@ -70,7 +72,7 @@ const brandName = computed(() => {
 const isSystemHost = computed(() => host.context?.kind === 'system')
 
 /** Items used every day stay in the bar; the rest sit behind "More" (on narrow screens everything is in the folded menu anyway). */
-const RARELY = new Set(['calendar', 'approvals', 'prompts'])
+const RARELY = new Set(['calendar', 'approvals', 'prompts', 'status'])
 const allNav = computed<NavItem[]>(() => {
   const me = auth.me
   if (!me) return []
@@ -85,13 +87,14 @@ const allNav = computed<NavItem[]>(() => {
       : []
   }
   return [
-    { to: { name: 'home' }, label: t('nav.home'), icon: 'pi pi-home' },
-    { to: { name: 'spaces' }, label: t('nav.spaces'), icon: 'pi pi-th-large' },
-    { to: { name: 'tasks' }, label: t('nav.tasks'), icon: 'pi pi-check-square' },
-    { to: { name: 'calendar' }, label: t('nav.calendar'), icon: 'pi pi-calendar' },
+    ...(features.on('Wiki') ? [{ to: { name: 'home' }, label: t('nav.home'), icon: 'pi pi-home' }] : []),
+    ...(features.on('Wiki') ? [{ to: { name: 'spaces' }, label: t('nav.spaces'), icon: 'pi pi-th-large' }] : []),
+    ...(features.on('Tasks') ? [{ to: { name: 'tasks' }, label: t('nav.tasks'), icon: 'pi pi-check-square' }] : []),
+    ...(features.on('Calendar') ? [{ to: { name: 'calendar' }, label: t('nav.calendar'), icon: 'pi pi-calendar' }] : []),
     { to: { name: 'approvals' }, label: t('nav.approvals'), icon: 'pi pi-verified' },
-    { to: { name: 'search' }, label: t('smartSearch.nav'), icon: 'pi pi-sparkles' },
+    ...(features.on('Wiki') ? [{ to: { name: 'search' }, label: t('smartSearch.nav'), icon: 'pi pi-sparkles' }] : []),
     { to: { name: 'prompts' }, label: t('prompts.title'), icon: 'pi pi-bookmark' },
+    { to: { name: 'status' }, label: t('status.title'), icon: 'pi pi-heart' },
   ]
 })
 
@@ -106,12 +109,18 @@ const adminNav = computed<NavItem[]>(() => {
     { to: { name: 'admin-members' }, label: t('nav.members'), icon: 'pi pi-users' },
     { to: { name: 'admin-groups' }, label: t('nav.groups'), icon: 'pi pi-sitemap' },
     { to: { name: 'admin-providers' }, label: t('nav.providers'), icon: 'pi pi-key' },
-    { to: { name: 'admin-permissions' }, label: t('nav.permissions'), icon: 'pi pi-shield' },
+    ...(features.on('Wiki') ? [{ to: { name: 'admin-permissions' }, label: t('nav.permissions'), icon: 'pi pi-shield' }] : []),
+    { to: { name: 'admin-branding' }, label: t('branding.title'), icon: 'pi pi-palette' },
     { to: { name: 'admin-display' }, label: t('display.title'), icon: 'pi pi-clock' },
+    { to: { name: 'admin-presentation' }, label: t('presentation.title'), icon: 'pi pi-sliders-h' },
+    { to: { name: 'admin-features' }, label: t('features.title'), icon: 'pi pi-sliders-h' },
     { to: { name: 'admin-ai' }, label: t('nav.ai'), icon: 'pi pi-sparkles' },
+    { to: { name: 'admin-ai-prompts' }, label: t('nav.aiPrompts'), icon: 'pi pi-bolt' },
     { to: { name: 'admin-connectors' }, label: t('nav.connectors'), icon: 'pi pi-github' },
     { to: { name: 'admin-webhooks' }, label: t('nav.webhooks'), icon: 'pi pi-link' },
     { to: { name: 'admin-activity' }, label: t('activityLog.title'), icon: 'pi pi-history' },
+    ...(features.on('Wiki') ? [{ to: { name: 'admin-labels' }, label: t('wiki.labels.adminTitle'), icon: 'pi pi-tags' }] : []),
+    ...(features.on('Wiki') ? [{ to: { name: 'admin-knowledge-maintenance' }, label: t('nav.knowledgeMaintenance'), icon: 'pi pi-wrench' }] : []),
     { to: { name: 'admin-export' }, label: t('nav.export'), icon: 'pi pi-download' },
     { to: { name: 'admin-migrations' }, label: t('nav.migrations'), icon: 'pi pi-cloud-download' },
   ]
@@ -135,7 +144,7 @@ const menuOpen = ref(false) // the navigation folds behind a button on narrow sc
 watch(() => route?.fullPath, () => (menuOpen.value = false))
 /** True while the person is typing somewhere: single-key shortcuts must not fire then. */
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
-const canSearch = computed(() => !!auth.me && !isSystemHost.value)
+const canSearch = computed(() => !!auth.me && !isSystemHost.value && features.on('Wiki'))
 function onGlobalKey(e: KeyboardEvent) {
   if (!e.ctrlKey && !e.metaKey && !e.altKey && !isTyping(e.target)) {
     if (e.key === '?') {

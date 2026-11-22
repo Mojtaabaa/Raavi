@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import UserAvatar from '@/app/UserAvatar.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
@@ -24,9 +24,15 @@ import { useCrumbsStore } from '@/stores/crumbs'
 import { spaceTrail } from '@/core/navigation/trail'
 import CommentsPanel from '../comments/CommentsPanel.vue'
 import LinkedJiraPanel from '../components/LinkedJiraPanel.vue'
+import PageRelatedTasksPanel from '../components/PageRelatedTasksPanel.vue'
+import GovernancePanel from '../components/GovernancePanel.vue'
+import RelationshipsPanel from '../components/RelationshipsPanel.vue'
 import PageApprovals from '@/modules/approvals/PageApprovals.vue'
 import PageAssistant from '@/modules/ai/PageAssistant.vue'
+import WikiAskPanel from '@/modules/ai/WikiAskPanel.vue'
+import RelatedPagesPanel from '../components/RelatedPagesPanel.vue'
 import PagePromptsDialog from '@/modules/prompts/PagePromptsDialog.vue'
+import { aiApi } from '@/core/api/ai'
 import { textToDoc } from '@/core/api/prompts'
 import { commentsApi } from '@/core/api/comments'
 import type { AnchorHighlight, TextQuote } from '@/modules/editor/extensions/commentAnchors'
@@ -40,14 +46,20 @@ const locale = useLocaleStore()
 const ctx = useSpaceContext()
 const crumbs = useCrumbsStore()
 
+const JIRA_LOCATE_ID = '__jira-quote__'
+
 const page = ref<Page | null>(null)
 const etag = ref<string | null>(null)
 const children = ref<TreeNode[]>([])
 const notFound = ref(false)
+const loading = ref(true)
+const showLineNums = ref(false)
+const jiraLocateQuote = ref<AnchorHighlight | null>(null)
 const moveOpen = ref(false)
 const restrictOpen = ref(false)
 const newLabel = ref('')
 const labelSuggestions = ref<string[]>([])
+const pageLabelSuggestions = ref<{ slug: string; displayName: string; source: string }[]>([])
 const menu = ref<InstanceType<typeof Menu> | null>(null)
 
 // ── Comments and watching (Phase 7a) ───────────────────────────────────────────────
@@ -55,16 +67,32 @@ const anchors = ref<AnchorHighlight[]>([])
 const located = ref<string[]>([])
 const activeThread = ref<string | null>(null)
 const selection = ref<TextQuote | null>(null)
+const selectionRect = ref<{ top: number; left: number } | null>(null)
 const pendingQuote = ref<TextQuote | null>(null)
 const watching = ref(false)
 const watchBusy = ref(false)
 const discussable = computed(() => page.value?.contentType === 'page' && page.value.status === 'Current')
+const bodyAnchors = computed(() => {
+  const base = discussable.value ? anchors.value : []
+  return jiraLocateQuote.value ? [...base, jiraLocateQuote.value] : base
+})
+const bodyActiveAnchor = computed(() => activeThread.value ?? (jiraLocateQuote.value ? JIRA_LOCATE_ID : null))
 
 function onQuote(q: TextQuote | null) {
   selection.value = q
+  if (q) {
+    const sel = window.getSelection()
+    if (sel && sel.rangeCount > 0) {
+      const rect = sel.getRangeAt(0).getBoundingClientRect()
+      selectionRect.value = { top: rect.bottom + window.scrollY + 8, left: Math.max(8, rect.left + window.scrollX) }
+    }
+  } else {
+    selectionRect.value = null
+  }
 }
 const promptsOpen = ref(false)
 const jiraPanel = ref<InstanceType<typeof LinkedJiraPanel> | null>(null)
+const tasksPanel = ref<InstanceType<typeof PageRelatedTasksPanel> | null>(null)
 
 function jiraQuote() {
   return selection.value
@@ -84,10 +112,32 @@ function linkJiraFromSelection() {
   jiraPanel.value?.openLink()
 }
 
-function locateQuote(exact: string, prefix: string | null, suffix: string | null) {
-  toast.add({ severity: 'info', summary: t('jiraLinks.quoteHint'), detail: exact.slice(0, 160), life: 6000 })
-  void prefix
-  void suffix
+function createTaskFromSelection() {
+  tasksPanel.value?.openCreate()
+}
+
+function selectionTaskTitle() {
+  const exact = selection.value?.exact?.trim()
+  return exact ? exact.slice(0, 500) : null
+}
+
+function selectionTaskNotes() {
+  const q = selection.value
+  if (!q) return null
+  const parts = [q.prefix, q.exact, q.suffix].filter(Boolean)
+  return parts.length ? parts.join(' ') : null
+}
+
+async function locateQuote(exact: string, prefix: string | null, suffix: string | null) {
+  jiraLocateQuote.value = { id: JIRA_LOCATE_ID, exact, prefix: prefix ?? '', suffix: suffix ?? '' }
+  activeThread.value = null
+  await nextTick()
+  window.setTimeout(() => {
+    if (!located.value.includes(JIRA_LOCATE_ID)) {
+      toast.add({ severity: 'warn', summary: t('jiraLinks.quoteNotFound'), life: 5000 })
+      jiraLocateQuote.value = null
+    }
+  }, 150)
 }
 /** Adds an AI answer to the page's DRAFT after an explicit confirmation; the published page and existing text are never overwritten. */
 function insertIntoPage(text: string) {
@@ -137,6 +187,10 @@ async function toggleWatch() {
 const fail = (e: unknown) => toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 6000 })
 
 async function load() {
+  loading.value = true
+  notFound.value = false
+  page.value = null
+  jiraLocateQuote.value = null
   try {
     const r = await wikiApi.content(String(route.params.id))
     page.value = r.value
@@ -147,12 +201,18 @@ async function load() {
     children.value = r.value.status === 'Current' ? await wikiApi.tree(r.value.spaceKey, r.value.id).catch(() => []) : []
     // A page moved to another space is shown under its new space.
     if (r.value.spaceKey !== route.params.key) await router.replace({ name: 'page', params: { key: r.value.spaceKey, id: r.value.id, slug: r.value.slug || undefined } })
+    await loadPageLabelSuggestions()
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) notFound.value = true
     else fail(e)
+  } finally {
+    loading.value = false
   }
 }
 onMounted(load)
+watch(() => route.params.id, (id, prev) => {
+  if (id && id !== prev) void load()
+})
 
 const updated = computed(() => (page.value ? formatDate(page.value.updatedAt, locale.locale, { dateStyle: 'medium', timeStyle: 'short' }) : ''))
 
@@ -230,12 +290,38 @@ async function suggest(e: { query: string }) {
   labelSuggestions.value = await wikiApi.suggestLabels(e.query.trim().toLowerCase()).catch(() => [])
 }
 
-async function addLabel() {
-  const name = newLabel.value.trim()
+async function loadPageLabelSuggestions() {
+  if (!page.value?.rights.canEdit) {
+    pageLabelSuggestions.value = []
+    return
+  }
+  const id = page.value.id
+  const assigned = new Set(page.value.labels.map((l) => l.toLowerCase()))
+  const [heuristic, ai] = await Promise.all([
+    wikiApi.labelSuggestionsForPage(id).catch(() => []),
+    aiApi.labelSuggestions(id).catch(() => []),
+  ])
+  const bySlug = new Map<string, { slug: string; displayName: string; source: string }>()
+  for (const r of heuristic) {
+    if (!assigned.has(r.slug.toLowerCase())) {
+      bySlug.set(r.slug.toLowerCase(), { slug: r.slug, displayName: r.displayName, source: r.source || 'heuristic' })
+    }
+  }
+  for (const r of ai) {
+    if (!assigned.has(r.slug.toLowerCase())) {
+      bySlug.set(r.slug.toLowerCase(), { slug: r.slug, displayName: r.displayName, source: 'ai' })
+    }
+  }
+  pageLabelSuggestions.value = [...bySlug.values()]
+}
+
+async function addLabel(nameOverride?: string) {
+  const name = (nameOverride ?? newLabel.value).trim()
   if (!page.value || !name) return
   try {
     page.value = { ...page.value, labels: await wikiApi.addLabel(page.value.id, name) }
     newLabel.value = ''
+    await loadPageLabelSuggestions()
   } catch (e) {
     fail(e)
   }
@@ -245,6 +331,7 @@ async function removeLabel(name: string) {
   if (!page.value) return
   try {
     page.value = { ...page.value, labels: await wikiApi.removeLabel(page.value.id, name) }
+    await loadPageLabelSuggestions()
   } catch (e) {
     fail(e)
   }
@@ -259,7 +346,8 @@ function onMoved(p: Page, newEtag: string | null) {
 </script>
 
 <template>
-  <div v-if="notFound" class="missing">
+  <p v-if="loading" class="muted page-loading" role="status" aria-busy="true">{{ t('common.loading') }}</p>
+  <div v-else-if="notFound" class="missing">
     <h1>{{ t('wiki.page.notFound') }}</h1>
     <p class="muted">{{ t('wiki.page.notFoundHelp') }}</p>
   </div>
@@ -301,6 +389,7 @@ function onMoved(p: Page, newEtag: string | null) {
           severity="secondary"
         />
         <Button v-if="page.contentType === 'page'" icon="pi pi-bookmark" :label="t('prompts.page.button')" size="small" severity="secondary" outlined data-testid="page-prompts-button" @click="promptsOpen = true" />
+        <Button v-if="page.contentType === 'page'" :icon="showLineNums ? 'pi pi-list-check' : 'pi pi-list'" :title="t('wiki.page.toggleLineNums')" size="small" severity="secondary" outlined :aria-pressed="showLineNums" @click="showLineNums = !showLineNums" />
         <template v-if="actions.length">
           <Button icon="pi pi-ellipsis-h" text rounded size="small" :aria-label="t('wiki.page.more')" aria-haspopup="true" aria-controls="page-actions" @click="(e) => menu?.toggle(e)" />
           <Menu id="page-actions" ref="menu" :model="actions" popup />
@@ -325,25 +414,35 @@ function onMoved(p: Page, newEtag: string | null) {
     </Message>
     <Message v-if="page.scheduledPublishAt" severity="info" :closable="false">{{ t('wiki.publish.scheduledFor', { time: formatDate(page.scheduledPublishAt, locale.locale, { dateStyle: 'medium', timeStyle: 'short' }), name: '' }) }}</Message>
     <Message v-if="page.pendingApproval" severity="warn" :closable="false" data-testid="pending-approval">{{ t('wiki.publish.pendingShort') }}</Message>
+    <Message v-if="page.contentType === 'page' && page.publishedChangeSummary && page.status === 'Current'" severity="secondary" :closable="false" data-testid="published-summary">
+      <span class="muted">{{ t('wiki.page.publishedSummary') }}</span>
+      <span dir="auto">{{ page.publishedChangeSummary }}</span>
+      <RouterLink :to="{ name: 'page-history', params: { key: page.spaceKey, id: page.id } }">{{ t('wiki.page.history') }}</RouterLink>
+    </Message>
 
     <PageAssistant v-if="page.contentType === 'page' && page.status === 'Current'" :page-id="page.id" />
+    <WikiAskPanel v-if="page.contentType === 'page' && page.status === 'Current'" :space-key="page.spaceKey" />
 
     <DocumentBody
       v-if="page.contentType === 'page'"
       :doc="page.body"
-      :anchors="discussable ? anchors : null"
-      :active-anchor="activeThread"
+      :anchors="discussable ? bodyAnchors : null"
+      :active-anchor="bodyActiveAnchor"
+      :show-line-numbers="showLineNums"
       @quote="onQuote"
-      @activate="(id) => (activeThread = id)"
+      @activate="(id) => (activeThread = id === JIRA_LOCATE_ID ? null : id)"
       @located="(ids) => (located = ids)"
     />
     <PagePromptsDialog v-if="page.contentType === 'page'" v-model:visible="promptsOpen" :page-id="page.id" :space-key="page.spaceKey" :selected-text="selection?.exact ?? null" @insert="insertIntoPage" />
-    <div v-if="selection && discussable && (page.rights.canComment || page.rights.canEdit)" class="selection-bar" role="region" :aria-label="t('comments.selection')">
+    <div v-if="selection && discussable && (page.rights.canComment || page.rights.canEdit)" class="selection-bar" role="region" :aria-label="t('comments.selection')" :style="selectionRect ? { position: 'absolute', top: selectionRect.top + 'px', left: selectionRect.left + 'px', insetBlockEnd: 'unset' } : {}">
       <Button v-if="page.rights.canComment" size="small" icon="pi pi-comment" :label="t('comments.commentOnSelection')" data-testid="comment-selection" @click="commentOnSelection" />
       <Button v-if="page.rights.canEdit" size="small" icon="pi pi-ticket" :label="t('jiraLinks.create')" data-testid="jira-selection-create" @click="createJiraFromSelection" />
       <Button v-if="page.rights.canEdit" size="small" text icon="pi pi-link" :label="t('jiraLinks.linkExisting')" data-testid="jira-selection-link" @click="linkJiraFromSelection" />
+      <Button v-if="page.rights.canEdit" size="small" icon="pi pi-check-square" :label="t('tasks.pagePanel.createFromSelection')" data-testid="task-selection-create" @click="createTaskFromSelection" />
       <span class="muted" dir="auto">“{{ selection.exact.length > 80 ? selection.exact.slice(0, 80) + '…' : selection.exact }}”</span>
     </div>
+
+    <RelatedPagesPanel v-if="page.contentType === 'page' && page.status === 'Current'" :page-id="page.id" />
 
     <section v-if="children.length" class="children">
       <h2>{{ t('wiki.page.children') }}</h2>
@@ -362,14 +461,40 @@ function onMoved(p: Page, newEtag: string | null) {
         <RouterLink :to="{ name: 'label', params: { name: l } }">{{ l }}</RouterLink>
         <Button v-if="page.rights.canEdit" text rounded size="small" icon="pi pi-times" :aria-label="t('wiki.labels.remove', { name: l })" @click="removeLabel(l)" />
       </span>
-      <form v-if="page.rights.canEdit" class="add-label" @submit.prevent="addLabel">
+      <form v-if="page.rights.canEdit" class="add-label" @submit.prevent="() => addLabel()">
         <label for="new-label" class="sr-only">{{ t('wiki.labels.add') }}</label>
         <AutoComplete v-model="newLabel" input-id="new-label" :suggestions="labelSuggestions" :placeholder="t('wiki.labels.add')" size="small" @complete="suggest" />
         <Button type="submit" size="small" icon="pi pi-plus" :aria-label="t('wiki.labels.add')" />
       </form>
+      <div v-if="page.rights.canEdit && pageLabelSuggestions.length" class="suggestions" data-testid="label-suggestions">
+        <span class="muted">{{ t('wiki.labels.suggestions') }}:</span>
+        <Button
+          v-for="s in pageLabelSuggestions"
+          :key="s.slug"
+          size="small"
+          text
+          :aria-label="s.source === 'ai' ? t('wiki.labels.aiSuggestion', { name: s.displayName }) : t('wiki.labels.applySuggestion', { name: s.displayName })"
+          @click="addLabel(s.slug)"
+        >
+          {{ s.displayName }}
+          <Tag v-if="s.source === 'ai'" class="ai-badge" severity="info" :value="t('wiki.labels.aiBadge')" />
+        </Button>
+      </div>
     </section>
 
-    <PageApprovals v-if="discussable" :content-id="page.id" :can-request="page.rights.canEdit" />
+    <GovernancePanel v-if="page.showPageGovernance !== false && page.governance" :page="page" :can-edit="page.rights.canEdit" @updated="(p) => (page = p)" />
+    <RelationshipsPanel v-if="page.showPageRelationships !== false" :content-id="page.id" :can-edit="page.rights.canEdit" />
+
+    <PageRelatedTasksPanel
+      v-if="page.showPageRelatedTasks !== false && discussable && page.contentType === 'page'"
+      ref="tasksPanel"
+      :content-id="page.id"
+      :space-key="page.spaceKey"
+      :preset-title="selectionTaskTitle()"
+      :preset-notes="selectionTaskNotes()"
+    />
+
+    <PageApprovals v-if="page.showPageApprovals !== false && discussable" :content-id="page.id" :can-request="page.rights.canEdit" />
 
     <LinkedJiraPanel
       v-if="discussable"
@@ -397,7 +522,7 @@ function onMoved(p: Page, newEtag: string | null) {
 </template>
 
 <style scoped>
-.page { display: grid; gap: var(--raavi-space-3); max-inline-size: 60rem; }
+.page { display: grid; gap: var(--raavi-space-3); max-inline-size: 60rem; position: relative; }
 .crumbs ol { list-style: none; display: flex; flex-wrap: wrap; gap: var(--raavi-space-1); margin: 0; padding: 0; font-size: 0.9rem; }
 .crumbs li + li::before { content: '/'; margin-inline-end: var(--raavi-space-1); color: var(--raavi-text-muted); }
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--raavi-space-3); flex-wrap: wrap; }
@@ -411,9 +536,11 @@ h1 { margin: 0; font-size: 1.8rem; overflow-wrap: anywhere; }
 .labels { display: flex; flex-wrap: wrap; align-items: center; gap: var(--raavi-space-2); border-block-start: 1px solid var(--raavi-border); padding-block-start: var(--raavi-space-3); }
 .label { display: inline-flex; align-items: center; padding-inline: var(--raavi-space-2); border: 1px solid var(--raavi-border); border-radius: 999px; }
 .add-label { display: inline-flex; gap: var(--raavi-space-1); }
+.suggestions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--raavi-space-1); }
+.suggestions :deep(.ai-badge) { margin-inline-start: var(--raavi-space-1); font-size: 0.7rem; }
 .history { padding-inline-start: var(--raavi-space-4); display: grid; gap: var(--raavi-space-2); }
 .history li { display: grid; }
-.selection-bar { position: sticky; inset-block-end: var(--raavi-space-3); z-index: 6; display: flex; gap: var(--raavi-space-2); align-items: center; padding: var(--raavi-space-2); background: var(--raavi-surface, #fff); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); box-shadow: 0 4px 16px rgb(0 0 0 / 0.12); overflow: hidden; }
+.selection-bar { position: sticky; inset-block-end: var(--raavi-space-3); z-index: 100; display: flex; gap: var(--raavi-space-2); align-items: center; padding: var(--raavi-space-2); background: var(--raavi-surface, #fff); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); box-shadow: 0 4px 16px rgb(0 0 0 / 0.12); overflow: hidden; max-inline-size: min(90vw, 640px); }
 .selection-bar .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .missing { display: grid; gap: var(--raavi-space-2); }
 .sr-only { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -37,7 +37,7 @@ const me = { id: 'u1', displayName: 'Sara', email: 's@x.io', preferredLocale: 'e
 const space = { id: 's1', key: 'ENG', name: 'Engineering', description: null, type: 'Team', status: 'Active', homePageId: 'home', updatedAt: '2026-11-07T08:00:00Z', createdBy: 'u1', createdByName: 'Sara', createdAt: '2026-11-07T08:00:00Z', revision: 1, requirePublishApproval: false, rights: { canView: true, canCreate: true, canAdminister: false, canManageTemplates: false } }
 const rights = { canEdit: true, canCreateChild: false, canMove: false, canArchive: false, canDelete: false, canRestrict: false, canPublish: true, canApprove: false, canComment: false, canModerateComments: false }
 const page = {
-  id: 'p1', spaceId: 's1', spaceKey: 'ENG', spaceName: 'Engineering', parentId: null, contentType: 'page', title: 'Runbook', slug: 'runbook', status: 'Current', body: textToDoc('x'), version: 3, labels: [], breadcrumbs: [],
+  id: 'p1', spaceId: 's1', spaceKey: 'ENG', spaceName: 'Engineering', parentId: null, contentType: 'page', title: 'Runbook', slug: 'runbook', status: 'Current', body: textToDoc('x'), version: 3, publishedChangeSummary: null, labels: [], breadcrumbs: [],
   isRestricted: false, createdBy: 'u1', createdByName: 'Sara', createdAt: '2026-11-07T08:00:00Z', updatedBy: 'u1', updatedByName: 'Sara', updatedAt: '2026-11-07T08:00:00Z', revision: 3, rights,
   publishedAt: null, hasDraft: false, draftUpdatedAt: null, scheduledPublishAt: null, pendingApproval: false, requirePublishApproval: false,
 }

@@ -1,0 +1,21 @@
+{
+  "schema": "raavi.doc",
+  "schemaVersion": 7,
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "recentlyUpdated",
+        "attrs": {
+          "limit": 10,
+          "spaceKey": ""
+        }
+      },
+      {
+        "type": "paragraph",
+        "attrs": { "textAlign": null, "dir": null },
+        "content": [{ "type": "text", "text": "end" }]
+      }
+    ]
+  }
+}

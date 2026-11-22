@@ -1,0 +1,23 @@
+{
+  "id": "raavi.recentlyUpdated",
+  "name": "recentlyUpdated",
+  "version": 1,
+  "kind": "node",
+  "group": "block",
+  "atom": true,
+  "attributes": {
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50,
+      "default": 10
+    },
+    "spaceKey": {
+      "type": "string",
+      "maxLength": 100,
+      "default": ""
+    }
+  },
+  "search": "none",
+  "migrations": []
+}

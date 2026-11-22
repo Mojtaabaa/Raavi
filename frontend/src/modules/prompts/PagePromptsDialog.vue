@@ -52,9 +52,21 @@ watch(q, () => {
 watch(() => props.visible, (open) => open && load())
 
 function context(p: PromptSummary): PromptContextRequest {
-  const useSelection = hasSelection.value && p.contexts.includes('selection')
-  const kind = useSelection ? 'selection' : p.contexts.includes('page') ? 'page' : p.contexts.includes('space') ? 'space' : 'section'
-  return { kind, pageId: props.pageId, selectedText: useSelection ? props.selectedText : null, spaceKey: props.spaceKey }
+  // Opened from a page: pass pageId and prefer kind=page so {{page.*}} resolves (server also infers when the template uses page variables).
+  let kind = 'page'
+  if (hasSelection.value && p.contexts.includes('selection') && !p.contexts.includes('page')) {
+    kind = 'selection'
+  } else if (p.contexts.includes('space') && !p.contexts.includes('page') && p.contexts.length === 1) {
+    kind = 'space'
+  } else if (p.contexts.includes('page')) {
+    kind = 'page'
+  }
+  return {
+    kind,
+    pageId: props.pageId,
+    selectedText: kind === 'selection' ? props.selectedText : hasSelection.value ? props.selectedText : null,
+    spaceKey: props.spaceKey,
+  }
 }
 
 function choose(p: PromptSummary) {

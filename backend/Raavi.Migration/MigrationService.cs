@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Identity;
 using Raavi.Application.Abstractions.Jobs;
+using Raavi.Application.Abstractions.Migration;
 using Raavi.Application.Abstractions.Tenancy;
 using Raavi.Application.Abstractions.Time;
 using Raavi.Application.Common;
@@ -193,6 +194,9 @@ public static class MigrationEndpoints
         g.MapGet("", async (MigrationService svc, CancellationToken ct) => Results.Ok(await svc.ListAsync(ct).ConfigureAwait(false)));
         g.MapPost("", async (CreateMigrationRequest body, MigrationService svc, CancellationToken ct) =>
             (await svc.CreateAsync(body, ct).ConfigureAwait(false)).ToHttp(j => Results.Created($"/api/v1/migrations/confluence/{j.Id}", j)));
+        g.MapGet("/connection", async (IConfluencePageReader reader, CancellationToken ct) => (await reader.GetConnectionAdminAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        g.MapPut("/connection", async (UpdateConfluenceConnectionRequest body, IConfluencePageReader reader, CancellationToken ct) =>
+            (await reader.UpdateConnectionAdminAsync(body.Url, body.Token, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
         g.MapGet("/{id:guid}", async (Guid id, MigrationService svc, CancellationToken ct) => (await svc.GetAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
         g.MapPost("/{id:guid}/start", async (Guid id, StartMigrationRequest? body, MigrationService svc, CancellationToken ct) => (await svc.StartAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
         g.MapPost("/{id:guid}/pause", async (Guid id, MigrationService svc, CancellationToken ct) => (await svc.PauseAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));

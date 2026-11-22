@@ -1,0 +1,21 @@
+{
+  "schema": "raavi.doc",
+  "schemaVersion": 7,
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "roadmap",
+        "attrs": {
+          "title": "Project Roadmap",
+          "items": "[]"
+        }
+      },
+      {
+        "type": "paragraph",
+        "attrs": { "textAlign": null, "dir": null },
+        "content": [{ "type": "text", "text": "end" }]
+      }
+    ]
+  }
+}

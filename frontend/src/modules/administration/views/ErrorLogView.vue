@@ -15,10 +15,9 @@ import MiniCharts from '@/modules/status/MiniCharts.vue'
  * over all fields, grouping of identical errors, and the full detail (stack trace, request, correlation id) on demand.
  */
 const { t } = useI18n()
+const toast = useToast()
 const locale = useLocaleStore()
 const confirm = useConfirm()
-const toast = useToast()
-
 const q = ref('')
 const source = ref('')
 const from = ref('')
@@ -81,6 +80,51 @@ onBeforeUnmount(() => {
   clearTimeout(timer)
   clearInterval(refresher)
 })
+
+function formatForAi(item: ErrorItem, d: ErrorDetail | null): string {
+  const lines = [
+    '# Raavi error report',
+    '',
+    '## Summary',
+    `Time (UTC): ${item.occurredAt}`,
+    `Source: ${item.source}`,
+    `Workspace: ${item.tenantCode ?? '—'}`,
+    `HTTP status: ${item.statusCode ?? '—'}`,
+    `Correlation id: ${item.correlationId ?? '—'}`,
+    `User id: ${item.userId ?? '—'}`,
+    '',
+    '## HTTP request',
+    `Method: ${item.method ?? '—'}`,
+    `Path: ${item.path ?? '—'}`,
+    '',
+    '## Exception',
+    `Type: ${item.exceptionType ?? '—'}`,
+    `Message: ${item.message}`,
+  ]
+  if (d?.userAgent) lines.push('', '## Client', `User-Agent: ${d.userAgent}`)
+  if (d?.stackTrace) lines.push('', '## Stack trace', '```', d.stackTrace, '```')
+  return lines.join('\n')
+}
+
+async function copyForAi(e: ErrorItem) {
+  let d = detail.value?.item.id === e.id ? detail.value : null
+  if (!d) {
+    try {
+      d = await errorLogApi.get(e.id)
+      detail.value = d
+      open.value = e.id
+    } catch {
+      d = null
+    }
+  }
+  const text = formatForAi(e, d)
+  try {
+    await navigator.clipboard.writeText(text)
+    toast.add({ severity: 'success', summary: t('errorLog.copiedForAi'), life: 3000 })
+  } catch {
+    toast.add({ severity: 'warn', summary: t('prompts.run.clipboardUnavailable'), life: 4000 })
+  }
+}
 
 async function toggle(e: ErrorItem) {
   if (open.value === e.id) {
@@ -166,7 +210,7 @@ const today = computed(() => summary.value?.days.at(-1))
 
     <div class="scroll" :aria-busy="loading">
       <table class="log" data-testid="error-table">
-        <thead><tr><th scope="col">{{ t('activityLog.col.time') }}</th><th scope="col">{{ t('errorLog.source') }}</th><th scope="col">{{ t('errorLog.col.error') }}</th><th scope="col">{{ t('errorLog.col.where') }}</th><th scope="col">{{ t('errorLog.col.workspace') }}</th></tr></thead>
+        <thead><tr><th scope="col">{{ t('activityLog.col.time') }}</th><th scope="col">{{ t('errorLog.source') }}</th><th scope="col">{{ t('errorLog.col.error') }}</th><th scope="col">{{ t('errorLog.col.where') }}</th><th scope="col">{{ t('errorLog.col.workspace') }}</th><th scope="col">{{ t('common.actions') }}</th></tr></thead>
         <tbody>
           <template v-for="e in items" :key="e.id">
             <tr class="row" tabindex="0" :aria-expanded="open === e.id" data-testid="error-row" @click="toggle(e)" @keydown.enter="toggle(e)">
@@ -175,8 +219,11 @@ const today = computed(() => summary.value?.days.at(-1))
               <td dir="auto"><code v-if="e.exceptionType" dir="ltr">{{ e.exceptionType }}</code> {{ e.message.slice(0, 160) }}</td>
               <td><code dir="ltr">{{ e.method ?? '' }} {{ e.path ?? '—' }}</code></td>
               <td><code dir="ltr">{{ e.tenantCode ?? '—' }}</code></td>
+              <td>
+                <Button size="small" text icon="pi pi-copy" :label="t('errorLog.copyForAi')" :data-testid="`error-copy-${e.id}`" @click.stop="copyForAi(e)" />
+              </td>
             </tr>
-            <tr v-if="open === e.id" class="detail"><td colspan="5">
+            <tr v-if="open === e.id" class="detail"><td colspan="6">
               <dl>
                 <dt>{{ t('errorLog.d.message') }}</dt><dd dir="auto">{{ e.message }}</dd>
                 <dt>{{ t('errorLog.d.status') }}</dt><dd>{{ e.statusCode ?? '—' }}</dd>
@@ -187,6 +234,9 @@ const today = computed(() => summary.value?.days.at(-1))
               </dl>
               <h3>{{ t('errorLog.d.stack') }}</h3>
               <pre dir="ltr" class="stack">{{ detail?.stackTrace ?? t('common.loading') }}</pre>
+              <p class="detail-actions">
+                <Button size="small" outlined icon="pi pi-copy" :label="t('errorLog.copyForAi')" @click="copyForAi(e)" />
+              </p>
             </td></tr>
           </template>
         </tbody>
@@ -240,6 +290,7 @@ h3 { margin: var(--raavi-space-3) 0 4px; font-size: 0.85rem; color: var(--raavi-
 .detail dt { color: var(--raavi-text-muted); }
 .detail dd { margin: 0; overflow-wrap: anywhere; }
 .stack { margin: 0; padding: var(--raavi-space-2); background: #0f172a; color: #e2e8f0; border-radius: var(--raavi-radius-sm); overflow: auto; max-block-size: 18rem; font-size: 0.78rem; text-align: left; }
+.detail-actions { margin: var(--raavi-space-2) 0 0; }
 code { font-size: 0.8rem; }
 .pager { display: flex; gap: var(--raavi-space-2); align-items: center; justify-content: center; }
 .muted { color: var(--raavi-text-muted); }

@@ -116,7 +116,7 @@ public sealed class DiscoveryService(WikiDbContext db, WikiAuthorizer authz, Spa
         var keys = await db.Spaces.AsNoTracking().Where(s => spaceIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Key, ct).ConfigureAwait(false);
         var names = await directory.GetUserNamesAsync(visible.Select(e => e.ActorId).Distinct().ToList(), ct).ConfigureAwait(false);
         return Result<IReadOnlyList<ActivityDto>>.Success(visible
-            .Select(e => new ActivityDto(e.Id, e.Kind, e.SpaceId, keys.GetValueOrDefault(e.SpaceId, string.Empty), e.ContentId, e.Title, e.VersionNumber, e.ActorId, names.GetValueOrDefault(e.ActorId), e.OccurredAt))
+            .Select(e => new ActivityDto(e.Id, e.Kind, e.SpaceId, keys.GetValueOrDefault(e.SpaceId, string.Empty), e.ContentId, e.Title, e.VersionNumber, e.ActorId, names.GetValueOrDefault(e.ActorId), null, e.OccurredAt))
             .ToList());
     }
 
@@ -161,8 +161,8 @@ public sealed class DiscoveryService(WikiDbContext db, WikiAuthorizer authz, Spa
             var text = q.Trim();
             var like = Like(text);
             // Names live in the identity module: find the actors whose name matches, then filter by their ids.
-            var actorIds = await db.Activity.AsNoTracking().Select(a => a.ActorId).Distinct().Take(5000).ToListAsync(ct).ConfigureAwait(false);
-            var names = await directory.GetUserNamesAsync(actorIds, ct).ConfigureAwait(false);
+            var allActorIds = await db.Activity.AsNoTracking().Select(a => a.ActorId).Distinct().Take(5000).ToListAsync(ct).ConfigureAwait(false);
+            var names = await directory.GetUserNamesAsync(allActorIds, ct).ConfigureAwait(false);
             var matchingActors = names.Where(n => n.Value.Contains(text, StringComparison.OrdinalIgnoreCase)).Select(n => n.Key).ToList();
             int? version = int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var parsedVersion) ? parsedVersion : null;
             query = query.Where(a =>
@@ -177,9 +177,11 @@ public sealed class DiscoveryService(WikiDbContext db, WikiAuthorizer authz, Spa
         var page = await query.OrderByDescending(a => a.OccurredAt).Skip(Math.Max(0, skip)).Take(Math.Clamp(take, 1, 200)).ToListAsync(ct).ConfigureAwait(false);
         var spaceIds = page.Select(e => e.SpaceId).Distinct().ToList();
         var keys = await db.Spaces.AsNoTracking().Where(s => spaceIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Key, ct).ConfigureAwait(false);
-        var pageNames = await directory.GetUserNamesAsync(page.Select(e => e.ActorId).Distinct().ToList(), ct).ConfigureAwait(false);
+        var actorIds = page.Select(e => e.ActorId).Distinct().ToList();
+        var pageNames = await directory.GetUserNamesAsync(actorIds, ct).ConfigureAwait(false);
+        var avatarVersions = await directory.GetUserAvatarVersionsAsync(actorIds, ct).ConfigureAwait(false);
         var kinds = await db.Activity.AsNoTracking().Select(a => a.Kind).Distinct().OrderBy(k => k).ToListAsync(ct).ConfigureAwait(false);
-        var items = page.Select(e => new ActivityDto(e.Id, e.Kind, e.SpaceId, keys.GetValueOrDefault(e.SpaceId, string.Empty), e.ContentId, e.Title, e.VersionNumber, e.ActorId, pageNames.GetValueOrDefault(e.ActorId), e.OccurredAt)).ToList();
+        var items = page.Select(e => new ActivityDto(e.Id, e.Kind, e.SpaceId, keys.GetValueOrDefault(e.SpaceId, string.Empty), e.ContentId, e.Title, e.VersionNumber, e.ActorId, pageNames.GetValueOrDefault(e.ActorId), avatarVersions.TryGetValue(e.ActorId, out var av) ? av : null, e.OccurredAt)).ToList();
         return new ActivityLogPage(total, items, kinds);
     }
 
@@ -208,6 +210,10 @@ public sealed class DiscoveryService(WikiDbContext db, WikiAuthorizer authz, Spa
         var names = await directory.GetUserNamesAsync(top.Select(x => x.Key).ToList(), ct).ConfigureAwait(false);
         return new ActivityStatsDto(visible.Count, perDay, byKind, top.Select(x => new ActivityActorDto(x.Key, names.GetValueOrDefault(x.Key), x.Count)).ToList(), byHour);
     }
+
+    /// <summary>Permission-filtered content cards (shared with label search).</summary>
+    public Task<IReadOnlyList<ContentListItemDto>> ToListItemsPublicAsync(List<ContentNode> candidates, int limit, CancellationToken ct) =>
+        ToListItemsAsync(candidates, limit, ct);
 
     private async Task<IReadOnlyList<ContentListItemDto>> ToListItemsAsync(List<ContentNode> candidates, int limit, CancellationToken ct)
     {

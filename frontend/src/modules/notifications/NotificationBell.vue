@@ -52,7 +52,8 @@ function text(n: AppNotification) {
 async function open(n: AppNotification) {
   panel.value?.hide()
   await store.markRead(n).catch(() => undefined)
-  if (n.spaceKey) await router.push({ name: 'page', params: { key: n.spaceKey, id: n.contentId }, hash: n.commentId ? `#comment-${n.commentId}` : '' })
+  if (n.spaceKey && n.contentId) await router.push({ name: 'page', params: { key: n.spaceKey, id: n.contentId }, hash: n.commentId ? `#comment-${n.commentId}` : '' })
+  else if (n.kind === 'calendar.reminder') await router.push({ name: 'calendar' }).catch(() => undefined)
 }
 </script>
 

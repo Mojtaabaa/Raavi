@@ -16,8 +16,10 @@ using Raavi.Infrastructure.Logging;
 using Raavi.Infrastructure.Observability;
 using Raavi.Tenancy;
 using Raavi.Tenancy.Api;
+using Raavi.Search;
 using Raavi.Wiki;
 using Raavi.Wiki.Api;
+using PublicDocsEndpoints = Raavi.Wiki.Api.PublicDocsEndpoints;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -40,6 +42,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
     }
 });
 
+var publicDocsRateLimit = builder.Configuration.GetValue<int?>("Raavi:PublicDocumentation:RateLimitPerMinute") ?? 60;
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -49,6 +52,9 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy(TenancyEndpoints.DiscoveryRateLimitPolicy, ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy(PublicDocsEndpoints.RateLimitPolicy, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = publicDocsRateLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 
 builder.Services.AddRaaviHttpFoundation();
@@ -68,6 +74,7 @@ builder.Services.AddTenancyModule(builder.Configuration);
 builder.Services.AddIdentityModule(builder.Configuration);
 builder.Services.AddWikiModule(builder.Configuration);
 builder.Services.AddWikiRealtime();
+builder.Services.AddSearchModule(builder.Configuration);
 builder.Services.AddMigrationModule(builder.Configuration);
 builder.Services.AddAiModule(builder.Configuration);
 builder.Services.AddIntegrationsModule(builder.Configuration);
@@ -99,6 +106,7 @@ var api = app.MapRaaviApiV1();
 api.MapTenancyEndpoints();
 api.MapIdentityEndpoints();
 api.MapWikiEndpoints();
+api.MapPublicDocsEndpoints();
 api.MapCollaborationEndpoints();
 api.MapCommentEndpoints();
 api.MapTaskEndpoints();
@@ -112,6 +120,7 @@ api.MapWorkersStatus();
 api.MapEmailSettingsEndpoints();
 api.MapApprovalEndpoints();
 api.MapMigrationEndpoints();
+api.MapAiPromptEndpoints();
 api.MapAiEndpoints();
 api.MapIntegrationsEndpoints();
 app.MapCollaborationInternalEndpoints();

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 
@@ -16,6 +17,8 @@ public sealed record AiChatResult(string Text, int PromptTokens, int CompletionT
 public interface IAiChat
 {
     Task<AiChatResult> CompleteAsync(AiEndpoint endpoint, IReadOnlyList<AiMessage> messages, int maxTokens, CancellationToken cancellationToken);
+
+    IAsyncEnumerable<string> StreamAsync(AiEndpoint endpoint, IReadOnlyList<AiMessage> messages, int maxTokens, CancellationToken cancellationToken);
 }
 
 public static class AiHttp
@@ -47,6 +50,112 @@ public sealed class OpenAiChat(IHttpClientFactory clients) : IAiChat
 
         var bytes = await AiTransport.SendAsync(clients, request, cancellationToken).ConfigureAwait(false);
         return OpenAiChatParser.Parse(bytes, messages, maxTokens);
+    }
+
+    public async IAsyncEnumerable<string> StreamAsync(AiEndpoint endpoint, IReadOnlyList<AiMessage> messages, int maxTokens, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        ArgumentNullException.ThrowIfNull(messages);
+        var body = JsonSerializer.Serialize(new
+        {
+            model = endpoint.Model,
+            messages = messages.Select(m => new { role = m.Role, content = m.Content }),
+            max_tokens = maxTokens,
+            temperature = 0.2,
+            stream = true,
+        });
+        using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(endpoint.BaseUrl, "chat/completions"))
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.ApiKey);
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await clients.CreateClient(AiHttp.ClientName)
+                .SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is AiProviderException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex.InnerException is AiProviderException inner)
+        {
+            throw new AiProviderException(inner.Code, inner.Message);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or TaskCanceledException or TimeoutException or IOException)
+        {
+            throw new AiProviderException("ai.provider_unavailable", "The AI provider could not be reached.");
+        }
+
+        using (response)
+        {
+            switch (response.StatusCode)
+            {
+                case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden:
+                    throw new AiProviderException("ai.provider_auth", "The AI provider refused the credentials.");
+                case HttpStatusCode.TooManyRequests:
+                    throw new AiProviderException("ai.provider_rate_limited", "The AI provider is rate limiting requests.");
+                case HttpStatusCode.NotFound:
+                    throw new AiProviderException("ai.provider_not_found", "The AI provider has no such endpoint or model.");
+                case >= HttpStatusCode.InternalServerError:
+                    throw new AiProviderException("ai.provider_unavailable", "The AI provider is not available.");
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new AiProviderException("ai.provider_rejected", "The AI provider rejected the request.");
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            while (true)
+            {
+                var line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+                if (line is null)
+                {
+                    break;
+                }
+
+                if (!line.StartsWith("data: ", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var data = line[6..];
+                if (data == "[DONE]")
+                {
+                    break;
+                }
+
+                string? delta = null;
+                try
+                {
+                    using var doc = JsonDocument.Parse(data);
+                    var choices = doc.RootElement.GetProperty("choices");
+                    if (choices.GetArrayLength() > 0)
+                    {
+                        var choice = choices[0];
+                        if (choice.TryGetProperty("delta", out var d) && d.TryGetProperty("content", out var c))
+                        {
+                            delta = c.GetString();
+                        }
+                    }
+                }
+                catch (JsonException)
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrEmpty(delta))
+                {
+                    yield return delta;
+                }
+            }
+        }
     }
 }
 

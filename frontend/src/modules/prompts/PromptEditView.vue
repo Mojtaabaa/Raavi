@@ -15,6 +15,7 @@ import PromptRunDialog from './PromptRunDialog.vue'
 import PromptPanels from './PromptPanels.vue'
 import { MODE_AUTOMATIC, MODE_COPY, MODE_PREVIEW, PROMPT_CONTEXTS, promptRunApi, promptsApi, type InputDefinition, type PromptCategory, type PromptDetail, type VariableInfo } from '@/core/api/prompts'
 import type { RaaviDoc } from '@/core/api/wiki'
+import { ApiError } from '@/core/api/http'
 import { errorMessage } from '@/core/api/errors'
 import { formatDate } from '@/core/i18n/locales'
 import { useLocaleStore } from '@/stores/locale'
@@ -108,9 +109,15 @@ const modeFlags = [
   { bit: MODE_PREVIEW, key: 'preview' },
 ]
 const hasMode = (bit: number) => (form.value.modes & bit) !== 0
+function markDirty() {
+  if (saving.value) editsDuringSave = true
+  else dirty.value = true
+}
+
 function toggleMode(bit: number) {
+  cancelAutosave()
   form.value.modes = hasMode(bit) ? form.value.modes & ~bit : form.value.modes | bit
-  dirty.value = true
+  markDirty()
 }
 const asVariable = (v: string) => "{{" + v + "}}"
 /** Variables found in the text, so typos are visible before anyone runs the prompt. */
@@ -151,28 +158,66 @@ const payload = () => ({
   revision: detail.value?.prompt.revision,
 })
 
+function cancelAutosave() {
+  window.clearTimeout(timer)
+  timer = undefined
+}
+
+let pendingManualSave = false
+/** Edits (e.g. mode toggles) made while a PUT is in flight need one follow-up save. */
+let editsDuringSave = false
+
 async function save(quiet = false) {
-  if (saving.value || !form.value.title.trim()) return
+  if (!form.value.title.trim()) return
+  if (saving.value) {
+    if (!quiet) pendingManualSave = true
+    return
+  }
+  cancelAutosave()
+  const generation = ++saveGeneration
+  editsDuringSave = false
   saving.value = true
   try {
     if (isNew.value) {
       const created = await promptsApi.create({ ...payload(), revision: undefined })
+      if (generation !== saveGeneration) return
       fill(created)
+      dirty.value = false
       await router.replace({ name: 'prompt', params: { id: created.prompt.id } })
     } else {
-      fill(await promptsApi.update(detail.value!.prompt.id, payload()))
+      const updated = await promptsApi.update(detail.value!.prompt.id, payload())
+      if (generation !== saveGeneration) return
+      if (detail.value) detail.value.prompt.revision = updated.prompt.revision
+      // Quiet autosave must not overwrite newer local edits (e.g. modes) still in flight.
+      if (!quiet || !dirty.value) {
+        fill(updated)
+        dirty.value = false
+      }
     }
     savedAt.value = new Date()
     if (!quiet) toast.add({ severity: 'success', summary: t('prompts.saved'), life: 2500 })
   } catch (e) {
-    fail(e)
+    if (e instanceof ApiError && e.code === 'prompt.version_conflict' && !isNew.value) {
+      await load()
+      toast.add({ severity: 'warn', summary: t('prompts.reloadedAfterConflict'), life: 6000 })
+    } else {
+      fail(e)
+    }
   } finally {
     saving.value = false
+    if (pendingManualSave) {
+      pendingManualSave = false
+      void save(false)
+    } else if (editsDuringSave && !isNew.value && canEdit.value) {
+      editsDuringSave = false
+      void save(true)
+    }
   }
 }
 
 async function publish() {
-  await save(true)
+  cancelAutosave()
+  if (dirty.value) await save(true)
   if (!detail.value) return
   try {
     fill(await promptsApi.publish(detail.value.prompt.id, note.value.trim() || undefined))
@@ -193,10 +238,17 @@ async function share(visibility: 'Tenant' | 'Personal') {
   }
 }
 
+/** Drop stale save responses (e.g. autosave started before «اجرا با هوش مصنوعی» was toggled) so fill() does not undo the form. */
+let saveGeneration = 0
+
 // Autosave of the draft a few seconds after the last change (only for prompts that already exist).
 let timer: number | undefined
 watch([form, body, defs], () => {
   if (loading.value) return
+  if (saving.value) {
+    editsDuringSave = true
+    return
+  }
   dirty.value = true
   window.clearTimeout(timer)
   if (!isNew.value && canEdit.value) timer = window.setTimeout(() => save(true), 4000)
@@ -303,7 +355,7 @@ watch(() => route.params.id, (id) => { if (id) load() })
         </div>
         <RaaviEditor :model-value="body" :editable="false" :variable-names="knownNames" />
       </article>
-      <PromptPanels v-if="prompt && !isNew" :key="prompt.id + ':' + prompt.revision" :prompt="prompt" :can-stats="prompt.isOwner" @restored="load" />
+      <PromptPanels v-if="prompt && !isNew" :key="prompt.id" :prompt="prompt" :can-stats="prompt.isOwner" @restored="load" />
       <PromptRunDialog v-if="prompt" v-model:visible="runOpen" :prompt="prompt" />
     </template>
 

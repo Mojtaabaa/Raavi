@@ -1,0 +1,37 @@
+{
+  "schema": "raavi.doc",
+  "schemaVersion": 7,
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "columns",
+        "attrs": {
+          "distribution": "equal"
+        },
+        "content": [
+          {
+            "type": "column",
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": { "textAlign": null, "dir": null },
+                "content": [{ "type": "text", "text": "Left column" }]
+              }
+            ]
+          },
+          {
+            "type": "column",
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": { "textAlign": null, "dir": null },
+                "content": [{ "type": "text", "text": "end" }]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

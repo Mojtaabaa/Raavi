@@ -1,0 +1,22 @@
+{
+  "id": "raavi.roadmap",
+  "name": "roadmap",
+  "version": 1,
+  "kind": "node",
+  "group": "block",
+  "atom": true,
+  "attributes": {
+    "title": {
+      "type": "string",
+      "maxLength": 200,
+      "default": ""
+    },
+    "items": {
+      "type": "string",
+      "maxLength": 8000,
+      "default": "[]"
+    }
+  },
+  "search": "text",
+  "migrations": []
+}

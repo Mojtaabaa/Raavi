@@ -89,9 +89,12 @@ public static class IdentityModule
         services.AddOptions<SystemApiKeyOptions>().Bind(configuration.GetSection(SystemApiKeyOptions.Section));
         services.AddHostedService<BootstrapAdministratorSeeder>();
 
+        services.AddScoped<PersonalAccessTokenService>();
+
         services.AddAuthentication(RaaviSessionAuthenticationHandler.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, RaaviSessionAuthenticationHandler>(RaaviSessionAuthenticationHandler.SchemeName, null)
-            .AddScheme<AuthenticationSchemeOptions, SystemApiKeyAuthenticationHandler>(SystemApiKeyAuthenticationHandler.SchemeName, null);
+            .AddScheme<AuthenticationSchemeOptions, SystemApiKeyAuthenticationHandler>(SystemApiKeyAuthenticationHandler.SchemeName, null)
+            .AddScheme<AuthenticationSchemeOptions, PersonalAccessTokenAuthenticationHandler>(PersonalAccessTokenAuthenticationHandler.SchemeName, null);
 
         services.AddAuthorizationBuilder()
             .AddPolicy(RaaviPolicies.SystemAdministrator, p => p
@@ -103,7 +106,7 @@ public static class IdentityModule
                 .RequireAuthenticatedUser()
                 .RequireRole(RaaviPolicies.TenantAdministratorRole))
             .AddPolicy(RaaviPolicies.AuthenticatedUser, p => p
-                .AddAuthenticationSchemes(RaaviSessionAuthenticationHandler.SchemeName)
+                .AddAuthenticationSchemes(RaaviSessionAuthenticationHandler.SchemeName, PersonalAccessTokenAuthenticationHandler.SchemeName)
                 .RequireAuthenticatedUser()
                 .RequireClaim(RaaviPolicies.ActorTypeClaim, "user"));
 

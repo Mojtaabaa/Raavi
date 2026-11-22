@@ -34,6 +34,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
     public const string BaseDomain = "raavi.test";
     public const string SystemApiKey = "test-system-key-0123456789";
     public const string CollaborationServiceKey = "test-collab-service-key-0123456789abcdef";
+    public const string PublicAttachmentSigningKey = "test-public-attachment-signing-key-0123456789ab";
 
     private readonly string _serverConnectionString =
         Environment.GetEnvironmentVariable("RAAVI_TEST_SQL")
@@ -92,6 +93,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
         ["Raavi:Collaboration:PublicUrl"] = "wss://collab.raavi.test",
         ["Raavi:Collaboration:ServerUrl"] = string.Empty, // no collaboration server in API tests: flush/reset/recheck are no-ops
         ["Raavi:Collaboration:ServiceKey"] = CollaborationServiceKey,
+        ["Raavi:PublicDocumentation:AttachmentSigningKey"] = PublicAttachmentSigningKey,
         ["Raavi:Links:PathRewrites:0:Prefix"] = "vianna",
         ["Raavi:Links:PathRewrites:0:BaseUrl"] = "https://svn.viannacloud.ir",
         ["Raavi:Authentication:Session:AllowInsecureHttp"] = "false", // tests always exercise the strict production cookie mode

@@ -145,6 +145,7 @@ public sealed class SelectionContextProvider(IPageTextReader reader, IPrincipalD
         }
 
         var (values, sources) = await PageContextProvider.Base(page, directory, ct).ConfigureAwait(false);
+        values["page.content"] = page.Text;
         values["selected.text"] = text;
         sources.Add(new PromptSource("selection", page.Title, values["page.url"], text.Length));
         return Result<ProvidedContext>.Success(new ProvidedContext(values, sources));
@@ -348,6 +349,91 @@ public sealed class TemplarReportContextProvider : IPromptContextProvider
     public IReadOnlyList<PromptVariableInfo> Variables { get; } = [new("templar.report", "Templar report (not available: no Templar integration is installed)", "text", ["templar-report"])];
 
     public Task<Result<ProvidedContext>> ResolveAsync(PromptContextRequest request, CancellationToken ct) => Task.FromResult(Result<ProvidedContext>.Failure(PromptContextErrors.Unavailable));
+}
+
+/// <summary>Maps template variables to execution contexts and infers <c>page</c> when a page id is present.</summary>
+public static class PromptContextInference
+{
+    public static bool TemplateUsesPageVariables(PromptTemplate.Parsed parsed) =>
+        parsed.Names.Any(n => n.StartsWith("page.", StringComparison.Ordinal))
+        || parsed.Names.Any(n => n.StartsWith("space.", StringComparison.Ordinal) && !string.Equals(n, "space.pages", StringComparison.Ordinal));
+
+    public static IReadOnlyList<string> MergeDeclaredContexts(IEnumerable<string>? declared, PromptTemplate.Parsed parsed)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in declared ?? ["generic"])
+        {
+            var t = (c ?? string.Empty).Trim().ToLowerInvariant();
+            if (t.Length > 0)
+            {
+                set.Add(t);
+            }
+        }
+
+        if (set.Count == 0)
+        {
+            set.Add("generic");
+        }
+
+        foreach (var name in parsed.Names)
+        {
+            if (name.StartsWith("page.", StringComparison.Ordinal))
+            {
+                set.Add("page");
+            }
+            else if (name.StartsWith("selected.", StringComparison.Ordinal))
+            {
+                set.Add("selection");
+            }
+            else if (name.StartsWith("section.", StringComparison.Ordinal))
+            {
+                set.Add("section");
+            }
+            else if (name.StartsWith("space.", StringComparison.Ordinal))
+            {
+                set.Add("space");
+            }
+            else if (name.StartsWith("jira.", StringComparison.Ordinal))
+            {
+                set.Add("jira-issue");
+            }
+            else if (name.StartsWith("context.", StringComparison.Ordinal))
+            {
+                set.Add("generic");
+            }
+        }
+
+        return [.. set.OrderBy(x => x, StringComparer.Ordinal)];
+    }
+
+  /// <summary>Use page context when the template reads page metadata and a page id was sent (unless a real selection is active).</summary>
+    public static string ResolveKindForPage(string kind, PromptContextRequest ctx, PromptTemplate.Parsed parsed)
+    {
+        var k = (kind ?? "generic").Trim().ToLowerInvariant();
+        if (ctx.PageId is null || !TemplateUsesPageVariables(parsed))
+        {
+            return k;
+        }
+
+        if (string.Equals(k, "selection", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(ctx.SelectedText))
+        {
+            return k;
+        }
+
+        return "page";
+    }
+
+    public static bool AllowsDeclaredContext(IReadOnlyList<string> declared, string kind, PromptContextRequest ctx, PromptTemplate.Parsed parsed)
+    {
+        if (declared.Any(c => string.Equals(c.Trim(), kind, StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        return string.Equals(kind, "page", StringComparison.OrdinalIgnoreCase)
+            && ctx.PageId is not null
+            && TemplateUsesPageVariables(parsed);
+    }
 }
 
 public sealed class GenericContextProvider : IPromptContextProvider

@@ -293,6 +293,11 @@ public sealed partial class EditorSchema
             result["attrs"] = attrs;
         }
 
+        if (type == "embed" && attrs is not null)
+        {
+            EmbedMedia.Validate(attrs["provider"]?.GetValue<string>() ?? string.Empty, attrs["reference"]?.GetValue<string>() ?? string.Empty);
+        }
+
         var children = new List<JsonObject>();
         if (e.TryGetProperty("content", out var content) && content.ValueKind != JsonValueKind.Null)
         {

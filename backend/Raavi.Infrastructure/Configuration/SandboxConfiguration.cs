@@ -32,6 +32,7 @@ public static class SandboxConfiguration
         "integrations",
         "security",
         "feature-flags",
+        "public-documentation",
     ];
 
     /// <summary>Adds the sandbox sources to <paramref name="configuration"/> and returns the resolved sandbox path.</summary>
@@ -67,6 +68,14 @@ public static class SandboxConfiguration
         {
             configuration.AddJsonFile(System.IO.Path.Combine(path, $"{module}.json"), optional: true, reloadOnChange: false);
             configuration.AddJsonFile(System.IO.Path.Combine(path, $"{module}.{environment.EnvironmentName}.json"), optional: true, reloadOnChange: false);
+        }
+
+        // Load secrets/installation.env (KEY=VALUE lines, same RAAVI_ prefix, before OS env so OS wins).
+        var secretsDir = System.IO.Path.Combine(RootOf(path), "secrets");
+        var installationEnv = System.IO.Path.Combine(secretsDir, "installation.env");
+        if (File.Exists(installationEnv))
+        {
+            configuration.Add(new DotEnvConfigurationSource(installationEnv, EnvironmentPrefix));
         }
 
         configuration.AddEnvironmentVariables(EnvironmentPrefix);

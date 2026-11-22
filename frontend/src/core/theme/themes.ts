@@ -5,7 +5,7 @@ import { palette } from '@primeuix/themes'
  * scales and the icon colour are all derived from them, so every component and icon follows the theme. `light` and `dark` are the
  * built-in token sets (no overrides); `system` follows the device.
  */
-export type ThemeId = 'system' | 'light' | 'dark' | 'material' | 'materialdark' | 'chocolate' | 'ocean' | 'forest' | 'rose' | 'midnight' | 'contrast'
+export type ThemeId = 'system' | 'light' | 'dark' | 'material' | 'materialdark' | 'chocolate' | 'ocean' | 'forest' | 'rose' | 'midnight' | 'contrast' | 'amber' | 'slate' | 'violet' | 'ruby' | 'nordic' | 'sunset'
 
 export interface ThemeDef {
   id: ThemeId
@@ -18,6 +18,15 @@ export interface ThemeDef {
   fixed?: { bg: string; surface: string; border: string; text: string; muted: string; icon: string }
   /** Colour swatches for the picker: background, surface, accent. */
   swatch: [string, string, string]
+  /**
+   * Border-radius style. 'sharp' = tight corners (3/6/10 px), 'rounded' = default (6/10/14 px),
+   * 'pill' = very rounded (12/20/999 px). Material themes override this via CSS instead.
+   */
+  radius?: 'sharp' | 'rounded' | 'pill'
+  /**
+   * Shadow style. 'flat' = no shadows (clean, minimal), 'default' = standard, 'soft' = diffused larger shadows.
+   */
+  shadow?: 'flat' | 'default' | 'soft'
 }
 
 export const THEMES: readonly ThemeDef[] = [
@@ -32,7 +41,20 @@ export const THEMES: readonly ThemeDef[] = [
   { id: 'ocean', dark: false, hue: 205, sat: 50, primary: '#0b7fb8', swatch: ['#eaf4fa', '#ffffff', '#0b7fb8'] },
   { id: 'forest', dark: false, hue: 140, sat: 32, primary: '#2e7d4f', swatch: ['#eff6f0', '#ffffff', '#2e7d4f'] },
   { id: 'rose', dark: false, hue: 340, sat: 48, primary: '#d6336c', swatch: ['#fdf0f4', '#ffffff', '#d6336c'] },
-  { id: 'contrast', dark: false, primary: '#0033cc', fixed: { bg: '#ffffff', surface: '#ffffff', border: '#000000', text: '#000000', muted: '#262626', icon: '#0033cc' }, swatch: ['#ffffff', '#ffffff', '#0033cc'] },
+  { id: 'contrast', dark: false, primary: '#0033cc', fixed: { bg: '#ffffff', surface: '#ffffff', border: '#000000', text: '#000000', muted: '#262626', icon: '#0033cc' }, radius: 'sharp', shadow: 'flat', swatch: ['#ffffff', '#ffffff', '#0033cc'] },
+  // — New themes —
+  // Amber: warm golden light theme.
+  { id: 'amber', dark: false, hue: 38, sat: 55, primary: '#d97706', swatch: ['#fffbeb', '#ffffff', '#d97706'] },
+  // Slate: cool steel-blue light theme, clean and corporate.
+  { id: 'slate', dark: false, hue: 215, sat: 38, primary: '#3b6fa0', shadow: 'flat', swatch: ['#f0f4f8', '#ffffff', '#3b6fa0'] },
+  // Violet: rich purple dark theme.
+  { id: 'violet', dark: true, hue: 258, sat: 52, primary: '#a78bfa', swatch: ['#120e1e', '#1b1530', '#a78bfa'] },
+  // Ruby: deep jewel-red dark theme.
+  { id: 'ruby', dark: true, hue: 350, sat: 44, primary: '#f07070', swatch: ['#1a0d0f', '#261318', '#f07070'] },
+  // Nordic: ultra-clean Scandinavian near-white, very low saturation, flat shadows.
+  { id: 'nordic', dark: false, hue: 210, sat: 12, primary: '#4a7fa5', radius: 'rounded', shadow: 'flat', swatch: ['#f4f6f8', '#ffffff', '#4a7fa5'] },
+  // Sunset: warm orange-red dark theme, vivid.
+  { id: 'sunset', dark: true, hue: 18, sat: 60, primary: '#fb923c', swatch: ['#1a0f08', '#271508', '#fb923c'] },
 ]
 
 export const THEME_IDS: readonly ThemeId[] = THEMES.map((t) => t.id)
@@ -55,6 +77,18 @@ const rgb = (hex: string): [number, number, number] => [parseInt(hex.slice(1, 3)
 
 /** Mix weights of the PrimeVue surface scale between white (0) and the tinted near-black (1), taken from the Aura zinc scale. */
 const SURFACE_STEPS: Record<string, number> = { 50: 0.02, 100: 0.045, 200: 0.11, 300: 0.17, 400: 0.37, 500: 0.55, 600: 0.7, 700: 0.77, 800: 0.88, 900: 0.94, 950: 1 }
+
+const RADIUS_PRESETS: Record<NonNullable<ThemeDef['radius']>, [string, string, string]> = {
+  sharp:   ['3px',  '6px',   '10px'],
+  rounded: ['6px',  '10px',  '14px'],
+  pill:    ['12px', '20px', '999px'],
+}
+
+const SHADOW_PRESETS: Record<NonNullable<ThemeDef['shadow']>, [string, string]> = {
+  flat:    ['none', 'none'],
+  default: ['0 1px 2px rgb(15 23 42 / 0.06), 0 1px 3px rgb(15 23 42 / 0.08)', '0 4px 12px rgb(15 23 42 / 0.08)'],
+  soft:    ['0 2px 8px rgb(15 23 42 / 0.06)', '0 8px 24px rgb(15 23 42 / 0.09)'],
+}
 
 /** The CSS custom properties (name → value) a theme sets on the document element. Empty for the built-in light/dark/system. */
 export function themeVariables(def: ThemeDef): Record<string, string> {
@@ -81,8 +115,8 @@ export function themeVariables(def: ThemeDef): Record<string, string> {
       '--raavi-bg': hsl(hue, sat, 8),
       '--raavi-surface': hsl(hue, sat, 12),
       '--raavi-border': hsl(hue, sat * 0.8, 23),
-      '--raavi-text': hsl(hue, 22, 92),
-      '--raavi-text-muted': hsl(hue, 14, 70),
+      '--raavi-text': hsl(hue, 18, 93),
+      '--raavi-text-muted': hsl(hue, 12, 76),
       '--raavi-icon': primary['300']!,
     })
   } else {
@@ -94,6 +128,17 @@ export function themeVariables(def: ThemeDef): Record<string, string> {
       '--raavi-text-muted': hsl(hue, 14, 36),
       '--raavi-icon': def.primary,
     })
+  }
+  if (def.radius) {
+    const [sm, md, lg] = RADIUS_PRESETS[def.radius]
+    vars['--raavi-radius-sm'] = sm
+    vars['--raavi-radius-md'] = md
+    vars['--raavi-radius-lg'] = lg
+  }
+  if (def.shadow) {
+    const [s1, s2] = SHADOW_PRESETS[def.shadow]
+    vars['--raavi-shadow-1'] = s1
+    vars['--raavi-shadow-2'] = s2
   }
   return vars
 }

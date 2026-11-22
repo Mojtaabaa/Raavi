@@ -1,0 +1,22 @@
+{
+  "id": "raavi.countdown",
+  "name": "countdown",
+  "version": 1,
+  "kind": "node",
+  "group": "block",
+  "atom": true,
+  "attributes": {
+    "label": {
+      "type": "string",
+      "default": "",
+      "maxLength": 120
+    },
+    "targetDate": {
+      "type": "string",
+      "default": "",
+      "maxLength": 20
+    }
+  },
+  "search": "text",
+  "insertable": true
+}

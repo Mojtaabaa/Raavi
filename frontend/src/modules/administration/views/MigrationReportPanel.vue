@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import Button from 'primevue/button'
 import { useI18n } from 'vue-i18n'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
@@ -11,6 +12,7 @@ import { useLocaleStore } from '@/stores/locale'
 
 /** Dry-run / execution report: totals per space, what could not be converted, who could not be mapped, and the event log. */
 const props = defineProps<{ report: MigrationReport | null; events: MigrationEvent[]; executed: boolean }>()
+const emit = defineEmits<{ applyAuthorMap: [lines: string] }>()
 const { t } = useI18n()
 const locale = useLocaleStore()
 
@@ -22,6 +24,37 @@ const totals = computed(() => {
 })
 const mb = (n: number) => (n / (1024 * 1024)).toFixed(1)
 const warnLabel = (code: string) => t(`migration.warning.${code.replace('.', '_')}`)
+
+const spacePermLine = computed(() => {
+  const code = props.report?.access?.spacePermissions ?? 'not_imported'
+  if (code === 'not_imported') return t('migration.report.spacePermissions')
+  if (code === 'unavailable') return t('migration.report.spacePermissionsUnavailable')
+  if (code.startsWith('discovered:')) return t('migration.report.spacePermissionsDiscovered', { n: code.split(':')[1] ?? '0' })
+  if (code.startsWith('applied:')) {
+    const [a, d] = (code.split(':')[1] ?? '0/0').split('/')
+    return t('migration.report.spacePermissionsApplied', { applied: a, discovered: d })
+  }
+  return t('migration.report.spacePermissions')
+})
+
+const authorMapSuggestions = computed(() => {
+  const rows = props.report?.authorMappings ?? []
+  const lines: string[] = []
+  for (const row of rows) {
+    if (row.applied || !row.suggestedUser) continue
+    const key = row.userName ?? row.sourceKey
+    if (!key) continue
+    const memberEmail = row.suggestedEmail?.trim()
+    if (!memberEmail) continue
+    lines.push(`${key}=${memberEmail}`)
+  }
+  return [...new Set(lines)]
+})
+
+function applyAuthorSuggestions() {
+  if (authorMapSuggestions.value.length === 0) return
+  emit('applyAuthorMap', authorMapSuggestions.value.join('\n'))
+}
 </script>
 
 <template>
@@ -73,7 +106,7 @@ const warnLabel = (code: string) => t(`migration.warning.${code.replace('.', '_'
           <li v-for="u in report.access.unmappedSubjects.slice(0, 20)" :key="u" dir="auto">{{ u }}</li>
         </ul>
         <p v-if="report.access.unmappedSubjects.length" class="muted small">{{ t('migration.report.unmappedHelp') }}</p>
-        <p class="muted small">{{ t('migration.report.spacePermissions') }}</p>
+        <p class="muted small">{{ spacePermLine }}</p>
       </section>
 
       <section v-if="report.authorMappings?.length" data-testid="author-mappings">
@@ -94,6 +127,14 @@ const warnLabel = (code: string) => t(`migration.warning.${code.replace('.', '_'
           </Column>
         </DataTable>
         <p class="muted small">{{ t('migration.report.matchHelp') }}</p>
+        <Button
+          v-if="authorMapSuggestions.length"
+          size="small"
+          icon="pi pi-user-edit"
+          :label="t('migration.report.applyAuthorMap')"
+          data-testid="apply-author-map"
+          @click="applyAuthorSuggestions"
+        />
       </section>
 
       <div class="cols">

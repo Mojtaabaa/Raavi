@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Raavi.Application.Abstractions.Authorization;
+using Raavi.Application.Abstractions.Features;
 using Raavi.Infrastructure.Http;
 using Raavi.Wiki.Application;
 
@@ -13,7 +14,7 @@ public static class WorkflowEndpoints
     public static void MapWorkflowEndpoints(this RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
-        var g = api.MapGroup("").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser);
+        var g = api.MapGroup("").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser).RequireRaaviFeature(RaaviFeatures.Workflows);
 
         g.MapGet("/workflows/catalog", () => Results.Ok(WorkflowService.Catalog()));
 

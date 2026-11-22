@@ -30,7 +30,7 @@ public sealed record JiraIssueDetailDto(string Id, string Key, string Summary, s
 
 public sealed record JiraRemoteLinkDto(string? Id, string GlobalId);
 
-/// <summary>Jira Data Center / Server REST API v2 write/read helpers used by Page–Issue linking. Reuses the connector HTTP client and SSRF policy.</summary>
+/// <summary>Jira REST helpers (API v2 on Server/DC, v3 on Cloud) used by Page–Issue linking. Reuses the connector HTTP client and SSRF policy.</summary>
 public sealed class JiraIssueClient(
     IHttpClientFactory clients,
     ConnectorHostPolicy policy,
@@ -40,9 +40,16 @@ public sealed class JiraIssueClient(
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
+    private Task<JiraRestApi.Level> LevelAsync(IssueConnector connector, CancellationToken ct) =>
+        JiraRestApi.ResolveAsync(connector, tenant.Tenant.TenantId, (path, method, body, token) => SendAsync(connector, method, path, body, token), ct);
+
+    private async Task<string> ApiRootAsync(IssueConnector connector, CancellationToken ct) =>
+        JiraRestApi.Prefix(await LevelAsync(connector, ct).ConfigureAwait(false));
+
     public async Task<Result<IReadOnlyList<JiraProjectDto>>> ProjectsAsync(IssueConnector connector, CancellationToken ct)
     {
-        var raw = await SendAsync(connector, HttpMethod.Get, "rest/api/2/project", null, ct).ConfigureAwait(false);
+        var root = await ApiRootAsync(connector, ct).ConfigureAwait(false);
+        var raw = await SendAsync(connector, HttpMethod.Get, $"{root}/project", null, ct).ConfigureAwait(false);
         if (!raw.IsSuccess)
         {
             return Result<IReadOnlyList<JiraProjectDto>>.Failure(raw.Error!);
@@ -73,7 +80,8 @@ public sealed class JiraIssueClient(
 
     public async Task<Result<JiraCreateMetaDto>> CreateMetaAsync(IssueConnector connector, string projectKey, string issueTypeId, CancellationToken ct)
     {
-        var path = $"rest/api/2/issue/createmeta?projectKeys={Uri.EscapeDataString(projectKey)}&issuetypeIds={Uri.EscapeDataString(issueTypeId)}&expand=projects.issuetypes.fields";
+        var root = await ApiRootAsync(connector, ct).ConfigureAwait(false);
+        var path = $"{root}/issue/createmeta?projectKeys={Uri.EscapeDataString(projectKey)}&issuetypeIds={Uri.EscapeDataString(issueTypeId)}&expand=projects.issuetypes.fields";
         var raw = await SendAsync(connector, HttpMethod.Get, path, null, ct).ConfigureAwait(false);
         if (!raw.IsSuccess)
         {
@@ -133,7 +141,44 @@ public sealed class JiraIssueClient(
 
     public async Task<Result<IReadOnlyList<JiraIssueTypeDto>>> IssueTypesAsync(IssueConnector connector, string projectKey, CancellationToken ct)
     {
-        var path = $"rest/api/2/issue/createmeta?projectKeys={Uri.EscapeDataString(projectKey)}&expand=projects.issuetypes";
+        var level = await LevelAsync(connector, ct).ConfigureAwait(false);
+        var root = JiraRestApi.Prefix(level);
+
+        // Jira DC 8.4+ and Jira Cloud v3 both support the dedicated issuetypes endpoint; try it first.
+        var newRaw = await SendAsync(connector, HttpMethod.Get, $"{root}/issue/createmeta/{Uri.EscapeDataString(projectKey)}/issuetypes", null, ct).ConfigureAwait(false);
+        if (newRaw.IsSuccess)
+        {
+            try
+            {
+                using var d = JsonDocument.Parse(newRaw.Value);
+                // DC returns { "issueTypes": [...] }, Cloud returns { "issuetypes": [...] } or { "values": [...] }.
+                var types = d.RootElement.TryGetProperty("issueTypes", out var it) ? it
+                            : d.RootElement.TryGetProperty("issuetypes", out var it2) ? it2
+                            : d.RootElement.TryGetProperty("values", out var it3) ? it3
+                            : default;
+                if (types.ValueKind == JsonValueKind.Array)
+                {
+                    var list = new List<JiraIssueTypeDto>();
+                    foreach (var t in types.EnumerateArray())
+                    {
+                        var id = Str(t, "id");
+                        var name = Str(t, "name");
+                        if (id is not null && name is not null)
+                        {
+                            list.Add(new JiraIssueTypeDto(id, name, t.TryGetProperty("subtask", out var st) && st.ValueKind == JsonValueKind.True));
+                        }
+                    }
+                    if (list.Count > 0)
+                    {
+                        return Result<IReadOnlyList<JiraIssueTypeDto>>.Success(list);
+                    }
+                }
+            }
+            catch (JsonException) { }
+        }
+
+        // Fallback: legacy createmeta with expand (Jira DC < 8.4 and older Cloud).
+        var path = $"{root}/issue/createmeta?projectKeys={Uri.EscapeDataString(projectKey)}&expand=projects.issuetypes";
         var raw = await SendAsync(connector, HttpMethod.Get, path, null, ct).ConfigureAwait(false);
         if (!raw.IsSuccess)
         {
@@ -143,22 +188,22 @@ public sealed class JiraIssueClient(
         try
         {
             using var doc = JsonDocument.Parse(raw.Value);
-            var list = new List<JiraIssueTypeDto>();
+            var list2 = new List<JiraIssueTypeDto>();
             if (doc.RootElement.TryGetProperty("projects", out var projects) && projects.GetArrayLength() > 0
-                && projects[0].TryGetProperty("issuetypes", out var types))
+                && projects[0].TryGetProperty("issuetypes", out var types2))
             {
-                foreach (var t in types.EnumerateArray())
+                foreach (var t in types2.EnumerateArray())
                 {
                     var id = Str(t, "id");
                     var name = Str(t, "name");
                     if (id is not null && name is not null)
                     {
-                        list.Add(new JiraIssueTypeDto(id, name, t.TryGetProperty("subtask", out var st) && st.ValueKind == JsonValueKind.True));
+                        list2.Add(new JiraIssueTypeDto(id, name, t.TryGetProperty("subtask", out var st) && st.ValueKind == JsonValueKind.True));
                     }
                 }
             }
 
-            return Result<IReadOnlyList<JiraIssueTypeDto>>.Success(list);
+            return Result<IReadOnlyList<JiraIssueTypeDto>>.Success(list2);
         }
         catch (JsonException)
         {
@@ -168,16 +213,19 @@ public sealed class JiraIssueClient(
 
     public async Task<Result<JiraCreatedIssueDto>> CreateIssueAsync(IssueConnector connector, JsonElement fields, CancellationToken ct)
     {
+        var level = await LevelAsync(connector, ct).ConfigureAwait(false);
+        var normalized = NormalizeCreateFields(level, fields);
         using var stream = new MemoryStream();
         await using (var writer = new Utf8JsonWriter(stream))
         {
             writer.WriteStartObject();
             writer.WritePropertyName("fields");
-            fields.WriteTo(writer);
+            normalized.WriteTo(writer);
             writer.WriteEndObject();
         }
 
-        var raw = await SendAsync(connector, HttpMethod.Post, "rest/api/2/issue", Encoding.UTF8.GetString(stream.ToArray()), ct).ConfigureAwait(false);
+        var root = JiraRestApi.Prefix(level);
+        var raw = await SendAsync(connector, HttpMethod.Post, $"{root}/issue", Encoding.UTF8.GetString(stream.ToArray()), ct).ConfigureAwait(false);
         if (!raw.IsSuccess)
         {
             return Result<JiraCreatedIssueDto>.Failure(raw.Error!);
@@ -228,7 +276,8 @@ public sealed class JiraIssueClient(
             jql = $"summary ~ \"{safe}\" ORDER BY updated DESC";
         }
 
-        var path = $"rest/api/2/search?jql={Uri.EscapeDataString(jql)}&maxResults=25&fields=summary,status,issuetype,priority,assignee,project";
+        var root = await ApiRootAsync(connector, ct).ConfigureAwait(false);
+        var path = $"{root}/search?jql={Uri.EscapeDataString(jql)}&maxResults=25&fields=summary,status,issuetype,priority,assignee,project";
         var raw = await SendAsync(connector, HttpMethod.Get, path, null, ct).ConfigureAwait(false);
         if (!raw.IsSuccess)
         {
@@ -260,7 +309,8 @@ public sealed class JiraIssueClient(
 
     public async Task<Result<JiraIssueDetailDto>> GetIssueAsync(IssueConnector connector, string issueIdOrKey, CancellationToken ct)
     {
-        var path = $"rest/api/2/issue/{Uri.EscapeDataString(issueIdOrKey)}?fields=summary,status,issuetype,priority,assignee,reporter,project,created,updated,duedate";
+        var root = await ApiRootAsync(connector, ct).ConfigureAwait(false);
+        var path = $"{root}/issue/{Uri.EscapeDataString(issueIdOrKey)}?fields=summary,status,issuetype,priority,assignee,reporter,project,created,updated,duedate";
         var raw = await SendAsync(connector, HttpMethod.Get, path, null, ct).ConfigureAwait(false);
         if (!raw.IsSuccess)
         {
@@ -321,15 +371,16 @@ public sealed class JiraIssueClient(
             },
         });
 
+        var root = await ApiRootAsync(connector, ct).ConfigureAwait(false);
         if (existing.Value is { Id: { } rid })
         {
-            var put = await SendAsync(connector, HttpMethod.Put, $"rest/api/2/issue/{Uri.EscapeDataString(issueIdOrKey)}/remotelink/{Uri.EscapeDataString(rid)}", payload, ct).ConfigureAwait(false);
+            var put = await SendAsync(connector, HttpMethod.Put, $"{root}/issue/{Uri.EscapeDataString(issueIdOrKey)}/remotelink/{Uri.EscapeDataString(rid)}", payload, ct).ConfigureAwait(false);
             return put.IsSuccess
                 ? Result<JiraRemoteLinkDto>.Success(new JiraRemoteLinkDto(rid, globalId))
                 : Result<JiraRemoteLinkDto>.Failure(put.Error!);
         }
 
-        var post = await SendAsync(connector, HttpMethod.Post, $"rest/api/2/issue/{Uri.EscapeDataString(issueIdOrKey)}/remotelink", payload, ct).ConfigureAwait(false);
+        var post = await SendAsync(connector, HttpMethod.Post, $"{root}/issue/{Uri.EscapeDataString(issueIdOrKey)}/remotelink", payload, ct).ConfigureAwait(false);
         if (!post.IsSuccess)
         {
             return Result<JiraRemoteLinkDto>.Failure(post.Error!);
@@ -338,7 +389,7 @@ public sealed class JiraIssueClient(
         try
         {
             using var doc = JsonDocument.Parse(post.Value);
-            return Result<JiraRemoteLinkDto>.Success(new JiraRemoteLinkDto(Str(doc.RootElement, "id"), globalId));
+            return Result<JiraRemoteLinkDto>.Success(new JiraRemoteLinkDto(JsonIdStr(doc.RootElement, "id"), globalId));
         }
         catch (JsonException)
         {
@@ -348,13 +399,15 @@ public sealed class JiraIssueClient(
 
     public async Task<Result> DeleteRemoteLinkAsync(IssueConnector connector, string issueIdOrKey, string remoteLinkId, CancellationToken ct)
     {
-        var del = await SendAsync(connector, HttpMethod.Delete, $"rest/api/2/issue/{Uri.EscapeDataString(issueIdOrKey)}/remotelink/{Uri.EscapeDataString(remoteLinkId)}", null, ct).ConfigureAwait(false);
+        var root = await ApiRootAsync(connector, ct).ConfigureAwait(false);
+        var del = await SendAsync(connector, HttpMethod.Delete, $"{root}/issue/{Uri.EscapeDataString(issueIdOrKey)}/remotelink/{Uri.EscapeDataString(remoteLinkId)}", null, ct).ConfigureAwait(false);
         return del.IsSuccess || del.Error!.Code == "issue.not_found" ? Result.Success() : Result.Failure(del.Error!);
     }
 
     private async Task<Result<JiraRemoteLinkDto?>> FindRemoteLinkAsync(IssueConnector connector, string issueIdOrKey, string globalId, CancellationToken ct)
     {
-        var raw = await SendAsync(connector, HttpMethod.Get, $"rest/api/2/issue/{Uri.EscapeDataString(issueIdOrKey)}/remotelink", null, ct).ConfigureAwait(false);
+        var root = await ApiRootAsync(connector, ct).ConfigureAwait(false);
+        var raw = await SendAsync(connector, HttpMethod.Get, $"{root}/issue/{Uri.EscapeDataString(issueIdOrKey)}/remotelink", null, ct).ConfigureAwait(false);
         if (!raw.IsSuccess)
         {
             return Result<JiraRemoteLinkDto?>.Failure(raw.Error!);
@@ -367,7 +420,7 @@ public sealed class JiraIssueClient(
             {
                 if (string.Equals(Str(el, "globalId"), globalId, StringComparison.Ordinal))
                 {
-                    return Result<JiraRemoteLinkDto?>.Success(new JiraRemoteLinkDto(Str(el, "id"), globalId));
+                    return Result<JiraRemoteLinkDto?>.Success(new JiraRemoteLinkDto(JsonIdStr(el, "id"), globalId));
                 }
             }
 
@@ -377,6 +430,42 @@ public sealed class JiraIssueClient(
         {
             return Result<JiraRemoteLinkDto?>.Failure(IssueLookupService.BadResponse);
         }
+    }
+
+    private static JsonElement NormalizeCreateFields(JiraRestApi.Level level, JsonElement fields)
+    {
+        if (level != JiraRestApi.Level.Three || fields.ValueKind != JsonValueKind.Object)
+        {
+            return fields;
+        }
+
+        if (!fields.TryGetProperty("description", out var description) || description.ValueKind != JsonValueKind.String)
+        {
+            return fields;
+        }
+
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            foreach (var prop in fields.EnumerateObject())
+            {
+                if (prop.Name == "description")
+                {
+                    writer.WritePropertyName("description");
+                    JiraRestApi.WriteDescriptionValue(writer, prop.Value.GetString() ?? string.Empty);
+                }
+                else
+                {
+                    writer.WritePropertyName(prop.Name);
+                    prop.Value.WriteTo(writer);
+                }
+            }
+
+            writer.WriteEndObject();
+        }
+
+        return JsonDocument.Parse(stream.ToArray()).RootElement.Clone();
     }
 
     private async Task<Result<string>> SendAsync(IssueConnector connector, HttpMethod method, string path, string? jsonBody, CancellationToken ct)
@@ -572,4 +661,19 @@ public sealed class JiraIssueClient(
 
     private static string? Str(JsonElement el, string name) =>
         el.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private static string? JsonIdStr(JsonElement el, string name)
+    {
+        if (!el.TryGetProperty(name, out var v))
+        {
+            return null;
+        }
+
+        return v.ValueKind switch
+        {
+            JsonValueKind.String => v.GetString(),
+            JsonValueKind.Number => v.GetRawText(),
+            _ => null,
+        };
+    }
 }

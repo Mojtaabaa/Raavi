@@ -1,0 +1,26 @@
+{
+  "id": "raavi.embed",
+  "name": "embed",
+  "version": 1,
+  "kind": "node",
+  "group": "block",
+  "atom": true,
+  "attributes": {
+    "provider": {
+      "type": "string",
+      "enum": ["youtube", "vimeo", "openstreetmap", "googlemaps"]
+    },
+    "reference": {
+      "type": "string",
+      "maxLength": 500,
+      "default": ""
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 200,
+      "default": ""
+    }
+  },
+  "search": "attr:title",
+  "migrations": []
+}

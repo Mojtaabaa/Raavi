@@ -4,6 +4,7 @@ using Raavi.Application.Abstractions.Tenancy;
 using Raavi.Domain.Common;
 using Raavi.Infrastructure.Messaging;
 using Raavi.Infrastructure.Persistence;
+using Raavi.Integrations.Connectors;
 
 namespace Raavi.Integrations.Persistence;
 
@@ -204,7 +205,11 @@ public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext
 
     public DbSet<PageIssueLinkContext> PageIssueLinkContexts => Set<PageIssueLinkContext>();
 
+    public DbSet<TaskIssueLink> TaskIssueLinks => Set<TaskIssueLink>();
+
     public DbSet<OutboxMessage> Outbox => Set<OutboxMessage>();
+
+    public DbSet<MessagingConnector> MessagingConnectors => Set<MessagingConnector>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -284,6 +289,43 @@ public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext
             b.Property(x => x.AnchorJson).HasMaxLength(PageIssueLinkContext.MaxAnchorLength);
             b.HasIndex(x => new { x.TenantId, x.LinkId });
             b.HasOne<PageIssueLink>().WithMany().HasForeignKey(x => new { x.TenantId, x.LinkId }).HasPrincipalKey(l => new { l.TenantId, l.Id }).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TaskIssueLink>(b =>
+        {
+            b.ToTable("TaskIssueLinks", HistorySchema);
+            Keys(b);
+            b.Property(x => x.IssueId).HasMaxLength(TaskIssueLink.MaxIssueIdLength).IsUnicode(false);
+            b.Property(x => x.IssueKey).HasMaxLength(TaskIssueLink.MaxKeyLength).IsUnicode(false);
+            b.Property(x => x.Summary).HasMaxLength(TaskIssueLink.MaxTitleLength);
+            b.Property(x => x.Status).HasMaxLength(TaskIssueLink.MaxStatusLength);
+            b.Property(x => x.IssueType).HasMaxLength(TaskIssueLink.MaxTypeLength);
+            b.Property(x => x.Priority).HasMaxLength(TaskIssueLink.MaxPriorityLength);
+            b.Property(x => x.Assignee).HasMaxLength(TaskIssueLink.MaxAssigneeLength);
+            b.Property(x => x.ProjectKey).HasMaxLength(TaskIssueLink.MaxProjectLength).IsUnicode(false);
+            b.Property(x => x.IssueUrl).HasMaxLength(TaskIssueLink.MaxUrlLength);
+            b.Property(x => x.Source).HasConversion<string>().HasMaxLength(32).IsUnicode(false);
+            b.Property(x => x.StatusFlag).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
+            b.Property(x => x.SyncState).HasConversion<string>().HasMaxLength(32).IsUnicode(false);
+            b.Property(x => x.RemoteLinkGlobalId).HasMaxLength(TaskIssueLink.MaxGlobalIdLength).IsUnicode(false);
+            b.Property(x => x.RemoteLinkId).HasMaxLength(64).IsUnicode(false);
+            b.Property(x => x.LastSyncError).HasMaxLength(TaskIssueLink.MaxErrorLength);
+            b.HasIndex(x => new { x.TenantId, x.TaskId, x.StatusFlag });
+            b.HasIndex(x => new { x.TenantId, x.ConnectorId, x.IssueId, x.StatusFlag });
+            b.HasIndex(x => new { x.TenantId, x.TaskId, x.ConnectorId, x.IssueId, x.StatusFlag }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.SyncState, x.UpdatedAt });
+            b.HasOne<IssueConnector>().WithMany().HasForeignKey(x => new { x.TenantId, x.ConnectorId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<MessagingConnector>(b =>
+        {
+            b.ToTable("MessagingConnectors", HistorySchema);
+            Keys(b);
+            b.Property(x => x.Name).HasMaxLength(MessagingConnector.MaxNameLength);
+            b.Property(x => x.Kind).HasConversion<int>();
+            b.Property(x => x.ProtectedWebhookUrl).HasMaxLength(MessagingConnector.MaxUrlLength * 4).IsUnicode(false);
+            b.Property(x => x.Revision).IsConcurrencyToken();
+            b.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
         });
 
         modelBuilder.ConfigureOutbox(HistorySchema);

@@ -1,0 +1,380 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Raavi.Application.Abstractions.Authorization;
+using Raavi.Application.Abstractions.Identity;
+using Raavi.Application.Abstractions.Time;
+using Raavi.Application.Common;
+using Raavi.Domain.Common;
+using Raavi.Wiki.Configuration;
+using Raavi.Wiki.ContentTypes;
+using Raavi.Wiki.Domain;
+using Raavi.Wiki.Persistence;
+using Raavi.Wiki.Security;
+
+namespace Raavi.Wiki.Application;
+
+public sealed class PublicDocumentationAdminService(
+    WikiDbContext db,
+    SpaceService spaces,
+    IPublicReadAuthorizer publicAuth,
+    ICurrentUser current,
+    IClock clock,
+    PublicPreviewTokenService previewTokens,
+    IOptions<PublicDocumentationOptions> options)
+{
+    public static readonly Error CannotPublishUnpublishedWiki = new("public_docs.wiki_not_published", "Publish the wiki page before making it public.", ErrorKind.Validation);
+    public static readonly Error HomeMustBePublic = new("public_docs.home_not_public", "The portal home page must be a published public page.", ErrorKind.Validation);
+    public static readonly Error RestrictionsBlock = new("public_docs.restrictions_block", "View restrictions block anonymous readers on this page.", ErrorKind.Validation);
+    public static readonly Error SigningKeyMissing = new(
+        "public_docs.signing_key_missing",
+        "Public documentation signing is not configured on this server.",
+        ErrorKind.Unavailable);
+
+    public async Task<Result<PublicPortalAdminDto>> GetPortalAsync(string spaceKey, CancellationToken ct)
+    {
+        var space = await LoadAdministeredAsync(spaceKey, ct).ConfigureAwait(false);
+        if (!space.IsSuccess)
+        {
+            return Result<PublicPortalAdminDto>.Failure(space.Error!);
+        }
+
+        var portal = await db.SpacePublicPortals.AsNoTracking().FirstOrDefaultAsync(p => p.Id == space.Value.Space.Id, ct).ConfigureAwait(false);
+        return Result<PublicPortalAdminDto>.Success(ToAdminDto(portal, options.Value.Enabled));
+    }
+
+    public async Task<Result<PublicPortalAdminDto>> UpdatePortalAsync(string spaceKey, UpdatePublicPortalRequest body, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var space = await LoadAdministeredAsync(spaceKey, ct, track: true).ConfigureAwait(false);
+        if (!space.IsSuccess)
+        {
+            return Result<PublicPortalAdminDto>.Failure(space.Error!);
+        }
+
+        if (body.HomePageContentId is { } homeId)
+        {
+            if (!await db.Nodes.AsNoTracking().AnyAsync(n => n.Id == homeId && n.SpaceId == space.Value.Space.Id && n.Status == ContentStatus.Current, ct).ConfigureAwait(false))
+            {
+                return Result<PublicPortalAdminDto>.Failure(WikiErrors.ContentNotFound);
+            }
+
+            if (body.Enabled)
+            {
+                var homePublic = await db.PagePublicSettings.AsNoTracking().FirstOrDefaultAsync(p => p.Id == homeId, ct).ConfigureAwait(false);
+                if (homePublic is null || !homePublic.IsPublic || await publicAuth.ViewRestrictionsBlockPublicAsync(homeId, ct).ConfigureAwait(false))
+                {
+                    return Result<PublicPortalAdminDto>.Failure(HomeMustBePublic);
+                }
+            }
+        }
+
+        var now = clock.UtcNow;
+        var userId = current.UserId;
+        var portal = await db.SpacePublicPortals.FirstOrDefaultAsync(p => p.Id == space.Value.Space.Id, ct).ConfigureAwait(false);
+        if (portal is null)
+        {
+            portal = SpacePublicPortal.Create(space.Value.Space.TenantId, space.Value.Space.Id, userId, now);
+            db.SpacePublicPortals.Add(portal);
+        }
+
+        portal.Apply(
+            body.Enabled,
+            body.PortalTitle,
+            body.PortalDescription,
+            body.DefaultLocale ?? "fa",
+            body.HomePageContentId,
+            body.ShowSearch,
+            body.ShowToc,
+            body.ShowBreadcrumbs,
+            body.ShowLastUpdated,
+            body.ShowContributors,
+            body.FooterMarkdown,
+            userId,
+            now);
+
+        db.Publish(WikiEventTypes.PublicPortalUpdated, new WikiEvent(space.Value.Space.Id, null, userId, space.Value.Space.Name, null), now);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Result<PublicPortalAdminDto>.Success(ToAdminDto(portal, options.Value.Enabled));
+    }
+
+    public async Task<Result<IReadOnlyList<PublicPageMatrixItemDto>>> ListPagesAsync(string spaceKey, CancellationToken ct)
+    {
+        var space = await LoadAdministeredAsync(spaceKey, ct).ConfigureAwait(false);
+        if (!space.IsSuccess)
+        {
+            return Result<IReadOnlyList<PublicPageMatrixItemDto>>.Failure(space.Error!);
+        }
+
+        var nodes = await db.Nodes.AsNoTracking()
+            .Where(n => n.SpaceId == space.Value.Space.Id && n.ContentType == PageContentProvider.Type && n.Status == ContentStatus.Current)
+            .OrderBy(n => n.Title)
+            .Select(n => new { n.Id, n.Title, n.Slug, n.CurrentVersionId })
+            .ToListAsync(ct).ConfigureAwait(false);
+        var ids = nodes.Select(n => n.Id).ToList();
+        var settings = await db.PagePublicSettings.AsNoTracking().Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct).ConfigureAwait(false);
+        var rows = new List<PublicPageMatrixItemDto>(nodes.Count);
+        foreach (var n in nodes)
+        {
+            settings.TryGetValue(n.Id, out var s);
+            var blocked = await publicAuth.ViewRestrictionsBlockPublicAsync(n.Id, ct).ConfigureAwait(false);
+            rows.Add(new PublicPageMatrixItemDto(
+                n.Id,
+                n.Title,
+                n.Slug,
+                n.CurrentVersionId != null,
+                s?.IsPublic ?? false,
+                s?.AllowSearchIndexing ?? true,
+                blocked,
+                s?.MetaDescription,
+                s?.Revision ?? 0));
+        }
+
+        return Result<IReadOnlyList<PublicPageMatrixItemDto>>.Success(rows);
+    }
+
+    public async Task<Result<PublicPageMatrixItemDto>> UpdatePageSettingsAsync(Guid contentId, UpdatePagePublicSettingsRequest body, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var node = await db.Nodes.FirstOrDefaultAsync(n => n.Id == contentId && n.ContentType == PageContentProvider.Type, ct).ConfigureAwait(false);
+        if (node is null || node.Status != ContentStatus.Current)
+        {
+            return Result<PublicPageMatrixItemDto>.Failure(WikiErrors.ContentNotFound);
+        }
+
+        var spaceKey = await db.Spaces.AsNoTracking().Where(s => s.Id == node.SpaceId).Select(s => s.Key).FirstAsync(ct).ConfigureAwait(false);
+        var space = await LoadAdministeredAsync(spaceKey, ct).ConfigureAwait(false);
+        if (!space.IsSuccess)
+        {
+            return Result<PublicPageMatrixItemDto>.Failure(space.Error!);
+        }
+
+        var now = clock.UtcNow;
+        var userId = current.UserId;
+        if (body.IsPublic)
+        {
+            if (node.CurrentVersionId is null)
+            {
+                return Result<PublicPageMatrixItemDto>.Failure(CannotPublishUnpublishedWiki);
+            }
+
+            if (await publicAuth.ViewRestrictionsBlockPublicAsync(contentId, ct).ConfigureAwait(false))
+            {
+                return Result<PublicPageMatrixItemDto>.Failure(RestrictionsBlock);
+            }
+
+            await EnsurePortalEnabledForPublicPageAsync(space.Value.Space, userId, now, ct).ConfigureAwait(false);
+        }
+
+        var row = await db.PagePublicSettings.FirstOrDefaultAsync(p => p.Id == contentId, ct).ConfigureAwait(false);
+        if (row is null)
+        {
+            row = PagePublicSettings.Create(space.Value.Space.TenantId, contentId, node.SpaceId);
+            db.PagePublicSettings.Add(row);
+        }
+
+        var wasPublic = row.IsPublic;
+        if (body.IsPublic)
+        {
+            row.Publish(userId, now, body.AllowSearchIndexing, body.MetaDescription);
+        }
+        else
+        {
+            row.Unpublish(userId, now);
+        }
+
+        db.Publish(
+            body.IsPublic ? WikiEventTypes.PublicPagePublished : WikiEventTypes.PublicPageUnpublished,
+            new WikiEvent(node.SpaceId, contentId, userId, node.Title, node.CurrentVersionNumber),
+            now);
+
+        var portal = await db.SpacePublicPortals.FirstOrDefaultAsync(p => p.Id == node.SpaceId, ct).ConfigureAwait(false);
+        if (portal is not null && portal.HomePageContentId == contentId && !body.IsPublic && wasPublic)
+        {
+            portal.Apply(
+                portal.Enabled,
+                portal.PortalTitle,
+                portal.PortalDescription,
+                portal.DefaultLocale,
+                homePageContentId: null,
+                portal.ShowSearch,
+                portal.ShowToc,
+                portal.ShowBreadcrumbs,
+                portal.ShowLastUpdated,
+                portal.ShowContributors,
+                portal.FooterMarkdown,
+                userId,
+                now);
+        }
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        var blocked = await publicAuth.ViewRestrictionsBlockPublicAsync(contentId, ct).ConfigureAwait(false);
+        return Result<PublicPageMatrixItemDto>.Success(new PublicPageMatrixItemDto(
+            contentId,
+            node.Title,
+            node.Slug,
+            node.CurrentVersionId != null,
+            row.IsPublic,
+            row.AllowSearchIndexing,
+            blocked,
+            row.MetaDescription,
+            row.Revision));
+    }
+
+    public async Task<Result<PublicPreviewTokenDto>> CreatePreviewTokenAsync(string spaceKey, CreatePublicPreviewTokenRequest body, CancellationToken ct)
+    {
+        if (!options.Value.Enabled)
+        {
+            return Result<PublicPreviewTokenDto>.Failure(new Error("public_docs.disabled", "Public documentation is disabled for this installation.", ErrorKind.Validation));
+        }
+
+        if (string.IsNullOrWhiteSpace(options.Value.AttachmentSigningKey))
+        {
+            return Result<PublicPreviewTokenDto>.Failure(SigningKeyMissing);
+        }
+
+        var space = await LoadAdministeredAsync(spaceKey, ct).ConfigureAwait(false);
+        if (!space.IsSuccess)
+        {
+            return Result<PublicPreviewTokenDto>.Failure(space.Error!);
+        }
+
+        var node = await db.Nodes.AsNoTracking().FirstOrDefaultAsync(n => n.Id == body.ContentId && n.SpaceId == space.Value.Space.Id && n.Status == ContentStatus.Current, ct).ConfigureAwait(false);
+        if (node is null || node.CurrentVersionId is null)
+        {
+            return Result<PublicPreviewTokenDto>.Failure(WikiErrors.ContentNotFound);
+        }
+
+        var now = clock.UtcNow;
+        var payload = previewTokens.MintFor(body.ContentId, current.UserId, now);
+        try
+        {
+            return Result<PublicPreviewTokenDto>.Success(new PublicPreviewTokenDto(previewTokens.Mint(payload), payload.ExpiresAt));
+        }
+        catch (InvalidOperationException)
+        {
+            return Result<PublicPreviewTokenDto>.Failure(SigningKeyMissing);
+        }
+    }
+
+    public async Task<Result<BulkPublishPagesResult>> BulkPublishSpaceAsync(string spaceKey, CancellationToken ct)
+    {
+        var space = await LoadAdministeredAsync(spaceKey, ct, track: true).ConfigureAwait(false);
+        if (!space.IsSuccess)
+        {
+            return Result<BulkPublishPagesResult>.Failure(space.Error!);
+        }
+
+        var nodes = await db.Nodes.AsNoTracking()
+            .Where(n => n.SpaceId == space.Value.Space.Id && n.Status == ContentStatus.Current
+                        && n.ContentType == PageContentProvider.Type && n.CurrentVersionId != null)
+            .Select(n => new { n.Id, n.Title, n.Slug, n.CurrentVersionNumber })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        if (nodes.Count == 0)
+        {
+            return Result<BulkPublishPagesResult>.Success(new BulkPublishPagesResult(0, 0));
+        }
+
+        var existingSettings = await db.PagePublicSettings
+            .Where(p => p.SpaceId == space.Value.Space.Id)
+            .ToDictionaryAsync(p => p.Id, ct).ConfigureAwait(false);
+
+        var now = clock.UtcNow;
+        var userId = current.UserId;
+        var published = 0;
+        var skipped = 0;
+
+        await EnsurePortalEnabledForPublicPageAsync(space.Value.Space, userId, now, ct).ConfigureAwait(false);
+
+        foreach (var node in nodes)
+        {
+            if (await publicAuth.ViewRestrictionsBlockPublicAsync(node.Id, ct).ConfigureAwait(false))
+            {
+                skipped++;
+                continue;
+            }
+
+            if (!existingSettings.TryGetValue(node.Id, out var row))
+            {
+                row = PagePublicSettings.Create(space.Value.Space.TenantId, node.Id, space.Value.Space.Id);
+                db.PagePublicSettings.Add(row);
+                existingSettings[node.Id] = row;
+            }
+
+            if (!row.IsPublic)
+            {
+                row.Publish(userId, now, row.AllowSearchIndexing, row.MetaDescription);
+                db.Publish(WikiEventTypes.PublicPagePublished,
+                    new WikiEvent(space.Value.Space.Id, node.Id, userId, node.Title, node.CurrentVersionNumber), now);
+                published++;
+            }
+        }
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Result<BulkPublishPagesResult>.Success(new BulkPublishPagesResult(published, skipped));
+    }
+
+    private async Task EnsurePortalEnabledForPublicPageAsync(Space space, Guid userId, DateTimeOffset now, CancellationToken ct)
+    {
+        if (!options.Value.Enabled)
+        {
+            return;
+        }
+
+        var portal = await db.SpacePublicPortals.FirstOrDefaultAsync(p => p.Id == space.Id, ct).ConfigureAwait(false);
+        if (portal is null)
+        {
+            portal = SpacePublicPortal.Create(space.TenantId, space.Id, userId, now);
+            portal.Apply(true, null, null, "fa", null, true, true, true, true, false, null, userId, now);
+            db.SpacePublicPortals.Add(portal);
+            return;
+        }
+
+        if (!portal.Enabled)
+        {
+            portal.Apply(
+                true,
+                portal.PortalTitle,
+                portal.PortalDescription,
+                portal.DefaultLocale,
+                portal.HomePageContentId,
+                portal.ShowSearch,
+                portal.ShowToc,
+                portal.ShowBreadcrumbs,
+                portal.ShowLastUpdated,
+                portal.ShowContributors,
+                portal.FooterMarkdown,
+                userId,
+                now);
+        }
+    }
+
+    private async Task<Result<SpaceRights>> LoadAdministeredAsync(string spaceKey, CancellationToken ct, bool track = false)
+    {
+        var loaded = await spaces.LoadAsync(spaceKey, requireView: false, ct, track).ConfigureAwait(false);
+        if (loaded is null || !(loaded.CanView || loaded.CanAdminister))
+        {
+            return Result<SpaceRights>.Failure(WikiErrors.SpaceNotFound);
+        }
+
+        return loaded.CanAdminister ? Result<SpaceRights>.Success(loaded) : Result<SpaceRights>.Failure(WikiErrors.Forbidden);
+    }
+
+    private static PublicPortalAdminDto ToAdminDto(SpacePublicPortal? portal, bool tenantEnabled) => portal is null
+        ? new PublicPortalAdminDto(tenantEnabled, false, null, null, "fa", null, true, true, true, true, false, null, 0, DateTimeOffset.MinValue)
+        : new PublicPortalAdminDto(
+            tenantEnabled,
+            portal.Enabled,
+            portal.PortalTitle,
+            portal.PortalDescription,
+            portal.DefaultLocale,
+            portal.HomePageContentId,
+            portal.ShowSearch,
+            portal.ShowToc,
+            portal.ShowBreadcrumbs,
+            portal.ShowLastUpdated,
+            portal.ShowContributors,
+            portal.FooterMarkdown,
+            portal.PortalRevision,
+            portal.UpdatedAt);
+}

@@ -58,6 +58,12 @@ async function textSearch() {
   await router.push({ name: 'search', query: text ? { q: text } : {} })
 }
 
+async function fulltextSearch() {
+  const text = q.value.trim()
+  visible.value = false
+  await router.push({ name: 'wiki-search', query: text ? { q: text } : {} })
+}
+
 async function open(item: Item | undefined) {
   if (!item) {
     // Enter with no title match: look in the page TEXT instead
@@ -126,6 +132,11 @@ function onKey(e: KeyboardEvent) {
         <i class="pi pi-sparkles" aria-hidden="true" />
         <span class="title">{{ t('wiki.quickFind.textSearch', { q: q.trim() }) }}</span>
         <small class="muted">{{ t('smartSearch.nav') }}</small>
+      </li>
+      <li v-if="q.trim().length >= 2" class="text-search" role="option" aria-selected="false" data-testid="palette-fulltext-search" @mousedown.prevent="fulltextSearch">
+        <i class="pi pi-search" aria-hidden="true" />
+        <span class="title">{{ t('wiki.quickFind.fulltextSearch', { q: q.trim() }) }}</span>
+        <small class="muted">{{ t('wiki.quickFind.fulltextSearchHint') }}</small>
       </li>
     </ul>
     <p class="hint muted">{{ t('wiki.quickFind.hint') }}</p>

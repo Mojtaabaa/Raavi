@@ -9,6 +9,12 @@ public enum WfField
     Title = 1,
     ContentType = 2,
     Label = 3,
+    /// <summary>Task title (task.* triggers only).</summary>
+    TaskTitle = 4,
+    /// <summary>Task priority name: Lowest|Low|Normal|High|Highest.</summary>
+    TaskPriority = 5,
+    /// <summary>Lifecycle Open|Done (not workflow status).</summary>
+    TaskLifecycle = 6,
 }
 
 public enum WfOperator
@@ -32,6 +38,8 @@ public enum WfRecipients
 {
     Watchers = 1,
     Actor = 2,
+    TaskWatchers = 3,
+    TaskAssignees = 4,
 }
 
 /// <summary>An action: <c>AddLabel</c> uses <see cref="Label"/>; <c>Notify</c> uses <see cref="Recipients"/> and <see cref="Message"/>.</summary>
@@ -46,13 +54,21 @@ public static class WorkflowTriggers
     /// <summary>Time-based trigger: a current page has not been updated for <see cref="Workflow.StaleDays"/> days. Fired by a daily sweep, not by an outbox event.</summary>
     public const string Stale = "content.stale";
 
-    /// <summary>Wiki events a workflow can start from (page events only; no workflow action emits any of them, so rules cannot loop).</summary>
+    /// <summary>Page and task outbox events a workflow can start from (no action re-emits them).</summary>
     public static readonly IReadOnlyList<string> All =
     [
         "content.created", "content.updated", "content.moved", "content.archived", "content.trashed", "content.published", "content.publish_requested", Stale,
+        "task.created", "task.assigned", "task.completed", "task.reopened", "task.archived", "task.status.changed",
     ];
 
+    public static readonly IReadOnlySet<string> TaskEventTypes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "task.created", "task.assigned", "task.completed", "task.reopened", "task.archived", "task.status.changed",
+    };
+
     public static bool IsValid(string? trigger) => trigger is not null && All.Contains(trigger);
+
+    public static bool IsTaskTrigger(string? trigger) => trigger is not null && TaskEventTypes.Contains(trigger);
 }
 
 internal static class WorkflowJson
@@ -128,7 +144,7 @@ public sealed class Workflow : Entity, ITenantOwned
 
         if (!WorkflowTriggers.IsValid(trigger))
         {
-            throw new DomainException("workflow.trigger_invalid", "The trigger is not a supported page event.");
+            throw new DomainException("workflow.trigger_invalid", "The trigger is not a supported event.");
         }
 
         if (trigger == WorkflowTriggers.Stale ? staleDays is not (>= 1 and <= 3650) : staleDays is not null)
@@ -146,8 +162,9 @@ public sealed class Workflow : Entity, ITenantOwned
             throw new DomainException("workflow.actions_invalid", $"A workflow needs 1–{MaxActions} actions.");
         }
 
-        var cs = conditions.Select(ToCondition).ToList();
-        var acts = actions.Select(ToAction).ToList();
+        var isTask = WorkflowTriggers.IsTaskTrigger(trigger);
+        var cs = conditions.Select(c => ToCondition(c, isTask)).ToList();
+        var acts = actions.Select(a => ToAction(a, isTask)).ToList();
         Name = n;
         Enabled = enabled;
         Trigger = trigger!;
@@ -156,17 +173,27 @@ public sealed class Workflow : Entity, ITenantOwned
         ActionsJson = JsonSerializer.Serialize(acts, WorkflowJson.Options);
     }
 
-    private static WfCondition ToCondition(WfConditionInput c)
+    private static WfCondition ToCondition(WfConditionInput c, bool isTaskTrigger)
     {
         if (!Enum.IsDefined(c.Field) || !Enum.IsDefined(c.Operator))
         {
             throw new DomainException("workflow.condition_invalid", "The condition is not supported.");
         }
 
+        if (isTaskTrigger && c.Field is WfField.Title or WfField.ContentType or WfField.Label)
+        {
+            throw new DomainException("workflow.condition_invalid", "That condition field does not apply to task triggers.");
+        }
+
+        if (!isTaskTrigger && c.Field is WfField.TaskTitle or WfField.TaskPriority or WfField.TaskLifecycle)
+        {
+            throw new DomainException("workflow.condition_invalid", "That condition field does not apply to page triggers.");
+        }
+
         var allowed = c.Field switch
         {
-            WfField.Title => new[] { WfOperator.Contains, WfOperator.Equals, WfOperator.StartsWith },
-            WfField.ContentType => new[] { WfOperator.Equals },
+            WfField.Title or WfField.TaskTitle => new[] { WfOperator.Contains, WfOperator.Equals, WfOperator.StartsWith },
+            WfField.ContentType or WfField.TaskPriority or WfField.TaskLifecycle => new[] { WfOperator.Equals },
             _ => new[] { WfOperator.Has },
         };
         var value = (c.Value ?? string.Empty).Trim();
@@ -180,10 +207,30 @@ public sealed class Workflow : Entity, ITenantOwned
             value = Label.Normalize(value);
         }
 
+        if (c.Field == WfField.TaskPriority && !Enum.TryParse<WorkTaskPriority>(value, true, out _))
+        {
+            throw new DomainException("workflow.condition_invalid", "Task priority must be Lowest, Low, Normal, High, or Highest.");
+        }
+
+        if (c.Field == WfField.TaskLifecycle && !value.Equals("Open", StringComparison.OrdinalIgnoreCase) && !value.Equals("Done", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DomainException("workflow.condition_invalid", "Task lifecycle must be Open or Done.");
+        }
+
+        if (c.Field == WfField.TaskLifecycle)
+        {
+            value = value.Equals("done", StringComparison.OrdinalIgnoreCase) ? "Done" : "Open";
+        }
+
+        if (c.Field == WfField.TaskPriority && Enum.TryParse<WorkTaskPriority>(value, true, out var p))
+        {
+            value = p.ToString();
+        }
+
         return new WfCondition(c.Field, c.Operator, value);
     }
 
-    private static WfAction ToAction(WfActionInput a)
+    private static WfAction ToAction(WfActionInput a, bool isTaskTrigger)
     {
         switch (a.Type)
         {
@@ -194,6 +241,16 @@ public sealed class Workflow : Entity, ITenantOwned
                 if (a.Recipients is not { } r || !Enum.IsDefined(r) || message.Length is 0 or > MaxMessageLength || message.Any(char.IsControl))
                 {
                     throw new DomainException("workflow.action_invalid", "A notification needs recipients and a message of up to 200 characters.");
+                }
+
+                if (isTaskTrigger && r is WfRecipients.Watchers)
+                {
+                    throw new DomainException("workflow.action_invalid", "Page watchers do not apply to task triggers.");
+                }
+
+                if (!isTaskTrigger && r is WfRecipients.TaskWatchers or WfRecipients.TaskAssignees)
+                {
+                    throw new DomainException("workflow.action_invalid", "Those recipients apply only to task triggers.");
                 }
 
                 return new WfAction(a.Type, null, r, message);
@@ -230,6 +287,8 @@ public sealed class WorkflowRun : Entity, ITenantOwned
 
     public Guid? ContentId { get; private set; }
 
+    public Guid? TaskId { get; private set; }
+
     public WorkflowRunStatus Status { get; private set; }
 
     public string Message { get; private set; } = string.Empty;
@@ -240,8 +299,8 @@ public sealed class WorkflowRun : Entity, ITenantOwned
 
     public DateTimeOffset FinishedAt { get; private set; }
 
-    public static WorkflowRun Start(Guid workflowId, Guid eventId, string eventType, Guid? contentId, DateTimeOffset now) =>
-        new() { WorkflowId = workflowId, EventId = eventId, EventType = eventType, ContentId = contentId, StartedAt = now, FinishedAt = now };
+    public static WorkflowRun Start(Guid workflowId, Guid eventId, string eventType, Guid? contentId, Guid? taskId, DateTimeOffset now) =>
+        new() { WorkflowId = workflowId, EventId = eventId, EventType = eventType, ContentId = contentId, TaskId = taskId, StartedAt = now, FinishedAt = now };
 
     public void Finish(WorkflowRunStatus status, string message, DateTimeOffset now)
     {

@@ -29,9 +29,9 @@ const report = {
   attachments: { found: 5, bytes: 3 * 1024 * 1024, imported: 4, tooLarge: 1, failed: 0, maxBytes: 10 * 1024 * 1024 },
   access: { restrictedPages: 2, restrictionsApplied: 2, unmappedSubjects: ['user: Ghost'], spacePermissions: 'not_imported' },
   authorMappings: [
-    { sourceKey: 'sara', userName: 'sara', displayName: 'Sara Source', email: 'sara@example.com', suggestedUser: 'Sara Ahmadi', applied: false },
-    { sourceKey: 'ali', userName: 'ali', displayName: 'Ali Source', email: 'ali@example.com', suggestedUser: 'Ali Rezaei', applied: true },
-    { sourceKey: 'ghost', userName: 'ghost', displayName: 'Ghost', email: null, suggestedUser: null, applied: false },
+    { sourceKey: 'sara', userName: 'sara', displayName: 'Sara Source', email: 'sara@example.com', suggestedUser: 'Sara Ahmadi', suggestedEmail: 'sara@workspace.io', applied: false },
+    { sourceKey: 'ali', userName: 'ali', displayName: 'Ali Source', email: 'ali@example.com', suggestedUser: 'Ali Rezaei', suggestedEmail: 'ali@workspace.io', applied: true },
+    { sourceKey: 'ghost', userName: 'ghost', displayName: 'Ghost', email: null, suggestedUser: null, suggestedEmail: null, applied: false },
   ],
 }
 const events = [{ at: '2026-11-07T08:01:00Z', level: 'Warning', code: 'macro.unsupported', sourceRef: 'eng/12 Guide', message: "Unsupported macro 'roadmap' was kept as text." }]

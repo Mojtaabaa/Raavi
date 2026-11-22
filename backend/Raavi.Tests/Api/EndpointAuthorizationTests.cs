@@ -48,6 +48,16 @@ public sealed class EndpointAuthorizationTests(SqlServerFixture fx, ITestOutputH
         "POST /internal/collaboration/check",
         "POST /internal/collaboration/documents/{name}/snapshot",
         "POST /internal/collaboration/documents/{name}/updates",
+        // Public documentation portal (ADR-058): read-only GET/HEAD, tenant-resolved, rate-limited
+        "GET /api/v1/public/docs/spaces",
+        "GET /api/v1/public/docs/spaces/{spaceKey}",
+        "GET /api/v1/public/docs/spaces/{spaceKey}/navigation",
+        "GET /api/v1/public/docs/spaces/{spaceKey}/pages/{slug}",
+        "HEAD /api/v1/public/docs/spaces/{spaceKey}/pages/{slug}",
+        "GET /api/v1/public/docs/attachments/{token}",
+        "GET /api/v1/public/docs/spaces/{spaceKey}/search",
+        "GET /api/v1/public/docs/robots.txt",
+        "GET /api/v1/public/docs/spaces/{spaceKey}/sitemap.xml",
     ];
 
     private static bool IsAllowed(string verb, string pattern) =>

@@ -76,14 +76,15 @@ public sealed class PageIssueLinkOutboxHandler(
                 continue;
             }
 
-            var remote = await jira.UpsertRemoteLinkAsync(connector, link.IssueId, link.RemoteLinkGlobalId, page.Title, pageUrl, cancellationToken).ConfigureAwait(false);
+            var remote = await jira.UpsertRemoteLinkAsync(connector, link.IssueKey, link.RemoteLinkGlobalId, page.Title, pageUrl, cancellationToken).ConfigureAwait(false);
             if (remote.IsSuccess)
             {
                 link.MarkRemoteLink(remote.Value.Id, clock.UtcNow);
             }
             else
             {
-                link.MarkSyncFailure(remote.Error!.Code, clock.UtcNow);
+                var err = remote.Error!;
+                link.MarkSyncFailure(string.IsNullOrWhiteSpace(err.Message) ? err.Code : $"{err.Code}: {err.Message}", clock.UtcNow);
             }
         }
 

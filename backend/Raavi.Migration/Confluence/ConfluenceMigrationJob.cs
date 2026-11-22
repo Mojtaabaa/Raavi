@@ -43,7 +43,7 @@ public sealed record MigrationJobOptions(IReadOnlyList<string>? Spaces, IReadOnl
 public sealed record AttachmentReport(int Found, long Bytes, int Imported, int TooLarge, int Failed, long MaxBytes, int Replaced = 0, int SizeMismatch = 0);
 
 /// <summary>One source author and what the workspace could match: a suggestion is only applied when the administrator confirmed it.</summary>
-public sealed record AuthorMapping(string SourceKey, string? UserName, string? DisplayName, string? Email, string? SuggestedUser, bool Applied);
+public sealed record AuthorMapping(string SourceKey, string? UserName, string? DisplayName, string? Email, string? SuggestedUser, string? SuggestedEmail, bool Applied);
 
 /// <summary>Restrictions and permissions: pages that were restricted in the source, how many restrictions were applied, who could not be mapped, and the status of space permissions.</summary>
 /// <summary>Comments of the source pages: found, stored, left out (empty or invalid) and the pages whose comments could not be read.</summary>
@@ -183,6 +183,9 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
         private bool _reconvert;
         private MigrationJobOptions _o = new(null, null);
         private int _restrictedPages, _restrictionsApplied, _comFound, _comImported, _comSkipped, _comFailed;
+        private int _spacePermDiscovered, _spacePermApplied;
+        private bool _spacePermTried;
+        private bool _spacePermUnavailable;
         private readonly HashSet<string> _unmappedSubjects = new(StringComparer.Ordinal);
         private readonly Dictionary<string, ResolvedUser> _users = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Guid?> _groups = new(StringComparer.OrdinalIgnoreCase);
@@ -318,6 +321,11 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
                     {
                         await owner.importer.SetHomePageAsync(system, space.Key, home, job.CreatedBy, ct).ConfigureAwait(false);
                     }
+
+                    if (!conflict)
+                    {
+                        await ProcessSpacePermissionsAsync(source, space.Key, spaceId, execute, ct).ConfigureAwait(false);
+                    }
                 }
 
                 _spacesDone++;
@@ -352,9 +360,9 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
                 job.Mode.ToString(), job.SourceVersion, _spaceReports, _macros, _warningCodes, _attachmentRefs, _pageLinks,
                 [.. _authors.Order(StringComparer.Ordinal).Take(500)], resolved, unresolved, validation,
                 new AttachmentReport(_attFound, _attBytes, _attImported, _attTooLarge, _attFailed, MaxAttachmentBytes, _attReplaced, _attMismatch),
-                new AccessReport(_restrictedPages, _restrictionsApplied, [.. _unmappedSubjects.Order(StringComparer.Ordinal).Take(200)], "not_imported"),
+                new AccessReport(_restrictedPages, _restrictionsApplied, [.. _unmappedSubjects.Order(StringComparer.Ordinal).Take(200)], SpacePermissionsStatus()),
                 [.. _users.Values.Where(u => u.Source is not null).OrderBy(u => u.Source!.DisplayName ?? u.Source.Key, StringComparer.Ordinal).Take(200)
-                    .Select(u => new AuthorMapping(u.Source!.Key, u.Source.UserName, u.Source.DisplayName, u.Source.Email, u.Match?.DisplayName, u.Applied))],
+                    .Select(u => new AuthorMapping(u.Source!.Key, u.Source.UserName, u.Source.DisplayName, u.Source.Email, u.Match?.DisplayName, u.Match?.Detail, u.Applied))],
                 new CommentReport(_comFound, _comImported, _comSkipped, _comFailed));
             var status = _pagesFailed > 0 || _attFailed > 0 || validation.Count > 0 ? MigrationStatus.CompletedWithErrors : MigrationStatus.Completed;
             await FinishAsync(status, JsonSerializer.Serialize(report, MigrationJobOptions.Json), ct).ConfigureAwait(false);
@@ -362,11 +370,12 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
 
         private async Task<(int Imported, int Seen)> ProcessPageAsync(IConfluenceSourceProvider source, string system, Guid spaceId, SourcePage page, bool execute, CancellationToken ct)
         {
-            var result = await ProcessVersionsAsync(source, system, spaceId, page, execute, ct).ConfigureAwait(false);
+            var (imported, seen, externalImages) = await ProcessVersionsAsync(source, system, spaceId, page, execute, ct).ConfigureAwait(false);
             await ProcessAttachmentsAsync(source, system, page, execute, ct).ConfigureAwait(false);
+            await ProcessExternalImagesAsync(source, system, page, externalImages, execute, ct).ConfigureAwait(false);
             await ProcessRestrictionsAsync(source, system, page, execute, ct).ConfigureAwait(false);
             await ProcessCommentsAsync(source, system, page, execute, ct).ConfigureAwait(false);
-            return result;
+            return (imported, seen);
         }
 
         /// <summary>
@@ -529,6 +538,66 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
         /// Page restrictions. Mapped users and groups are restricted <i>to</i>, the importing administrator is always included, and
         /// subjects that cannot be mapped are left out and reported — so the imported restriction is never wider than the source one.
         /// </summary>
+        private string SpacePermissionsStatus()
+        {
+            if (!_spacePermTried || (_spacePermDiscovered == 0 && !_spacePermUnavailable))
+            {
+                return "not_imported";
+            }
+
+            if (_spacePermUnavailable)
+            {
+                return "unavailable";
+            }
+
+            return _spacePermApplied > 0 ? $"applied:{_spacePermApplied}/{_spacePermDiscovered}" : $"discovered:{_spacePermDiscovered}";
+        }
+
+        private async Task ProcessSpacePermissionsAsync(IConfluenceSourceProvider source, string spaceKey, Guid spaceId, bool execute, CancellationToken ct)
+        {
+            var perms = await source.GetSpacePermissionsAsync(spaceKey, ct).ConfigureAwait(false);
+            _spacePermTried = true;
+            if (!perms.Readable)
+            {
+                _spacePermUnavailable = true;
+                return;
+            }
+
+            if (perms.ViewSubjects.Count == 0)
+            {
+                return;
+            }
+
+            _spacePermDiscovered += perms.ViewSubjects.Count;
+            var mapped = new List<ImportSubject>();
+            foreach (var subject in perms.ViewSubjects)
+            {
+                Guid? id;
+                if (subject.Kind == SourceSubjectKind.Group)
+                {
+                    id = await ResolveGroupAsync(subject.Key, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    id = (await ResolveUserAsync(source, subject.Key, ct).ConfigureAwait(false)).RaaviId;
+                }
+
+                if (id is { } g)
+                {
+                    mapped.Add(new ImportSubject(subject.Kind == SourceSubjectKind.Group ? ImportSubjectKind.Group : ImportSubjectKind.User, g));
+                }
+                else
+                {
+                    _unmappedSubjects.Add((subject.Kind == SourceSubjectKind.Group ? "group: " : "user: ") + (subject.DisplayName ?? subject.Key));
+                }
+            }
+
+            if (execute && spaceId != Guid.Empty && mapped.Count > 0)
+            {
+                _spacePermApplied += await owner.importer.ApplySpaceViewGrantsAsync(spaceId, mapped, ct).ConfigureAwait(false);
+            }
+        }
+
         private async Task ProcessRestrictionsAsync(IConfluenceSourceProvider source, string system, SourcePage page, bool execute, CancellationToken ct)
         {
             SourceRestrictions restrictions;
@@ -584,11 +653,12 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
             }
         }
 
-        private async Task<(int Imported, int Seen)> ProcessVersionsAsync(IConfluenceSourceProvider source, string system, Guid spaceId, SourcePage page, bool execute, CancellationToken ct)
+        private async Task<(int Imported, int Seen, IReadOnlyList<SourceReference> ExternalImages)> ProcessVersionsAsync(IConfluenceSourceProvider source, string system, Guid spaceId, SourcePage page, bool execute, CancellationToken ct)
         {
             var skip = execute && !_reconvert ? await owner.importer.ImportedVersionsAsync(system, page.SourceContentId, ct).ConfigureAwait(false) : null;
             var versions = new List<ImportVersion>();
             var seen = 0;
+            IReadOnlyList<SourceReference> externalImages = [];
             await foreach (var v in source.StreamVersionsAsync(page.SourceContentId, ct, skip).ConfigureAwait(false))
             {
                 seen++;
@@ -612,6 +682,7 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
                 {
                     _attachmentRefs += converted.References.Count(r => r.Kind == ReferenceKind.Attachment);
                     _pageLinks += converted.References.Count(r => r.Kind == ReferenceKind.Page);
+                    externalImages = [.. converted.References.Where(r => r.Kind == ReferenceKind.ExternalImage)];
                 }
 
                 if (v.AuthorKey is not null || v.AuthorDisplayName is not null)
@@ -625,12 +696,12 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
 
             if (!execute)
             {
-                return (0, seen);
+                return (0, seen, externalImages);
             }
 
             if (versions.Count == 0)
             {
-                return (0, 0); // everything was imported before
+                return (0, 0, externalImages); // everything was imported before
             }
 
             var result = await owner.importer.ImportPageAsync(new ImportPageRequest(
@@ -642,7 +713,53 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
                 await EventAsync(MigrationEventLevel.Warning, "label.skipped", $"{page.SpaceKey}/{page.SourceContentId}", w, ct).ConfigureAwait(false);
             }
 
-            return (result.VersionsImported + result.VersionsRewritten, seen);
+            return (result.VersionsImported + result.VersionsRewritten, seen, externalImages);
+        }
+
+        private async Task ProcessExternalImagesAsync(IConfluenceSourceProvider source, string system, SourcePage page, IReadOnlyList<SourceReference> refs, bool execute, CancellationToken ct)
+        {
+            if (refs.Count == 0 || !execute)
+            {
+                return;
+            }
+
+            var have = await owner.importer.ImportedAttachmentIdsAsync(system, page.SourceContentId, ct).ConfigureAwait(false);
+            var batch = new List<ImportAttachment>();
+            var max = MaxAttachmentBytes;
+            foreach (var r in refs)
+            {
+                if (string.IsNullOrEmpty(r.FileName) || string.IsNullOrEmpty(r.Title))
+                {
+                    continue;
+                }
+
+                var id = Raavi.Application.Abstractions.Content.ImportIds.Attachment(owner.tenant.Tenant.TenantId, system, page.SourceContentId, r.FileName);
+                if (!_reconvert && have.Contains(id))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var url = new Uri(r.Title); // Title holds the original URL
+                    var bytes = await source.DownloadExternalAsync(url, max, ct).ConfigureAwait(false);
+                    _attFound++;
+                    _attBytes += bytes.LongLength;
+                    batch.Add(new ImportAttachment(r.FileName, bytes, DateTimeOffset.UtcNow));
+                }
+                catch (ConfluenceSourceException ex) when (ex.Code is not ("source.unauthorized" or "source.forbidden" or "source.unreachable"))
+                {
+                    _attFailed++;
+                    await EventAsync(MigrationEventLevel.Warning, ex.Code, $"{page.SpaceKey}/{page.SourceContentId} {r.Title}", ex.Message, ct).ConfigureAwait(false);
+                }
+            }
+
+            if (batch.Count > 0)
+            {
+                var stored = await owner.importer.ImportAttachmentsAsync(system, page.SourceContentId, batch, job.CreatedBy, _reconvert, ct).ConfigureAwait(false);
+                _attImported += stored.Created;
+                _attReplaced += stored.Replaced;
+            }
         }
 
         /// <summary>Pages whose parent is already earlier in the list (a page can only be imported below an existing parent).</summary>

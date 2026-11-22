@@ -39,3 +39,8 @@ app.config.errorHandler = (err, _instance, info) => {
   reportClientError(err, info)
 }
 app.mount('#app')
+
+// Register service worker: offline caching + Web Push (non-blocking)
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => { /* optional */ })
+}

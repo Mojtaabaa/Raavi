@@ -8,7 +8,7 @@ import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import { notificationsApi } from '@/core/api/comments'
 import Message from 'primevue/message'
-import { identityApi, safeExternalUrl, type LinkedIdentity, type ProviderSummary } from '@/core/api/identity'
+import { identityApi, patApi, safeExternalUrl, type LinkedIdentity, type ProviderSummary, type PersonalAccessToken, type PersonalAccessTokenCreated } from '@/core/api/identity'
 import { errorMessage } from '@/core/api/errors'
 import { ApiError } from '@/core/api/http'
 import { formatDate } from '@/core/i18n/locales'
@@ -21,6 +21,8 @@ import UserAvatar from '@/app/UserAvatar.vue'
 import PictureCropDialog from '@/app/PictureCropDialog.vue'
 import ThemePicker from '@/app/ThemePicker.vue'
 import { useLocaleStore } from '@/stores/locale'
+import { useFeatureStore } from '@/stores/features'
+import PersonalCalendarSettings from '@/modules/integrations/PersonalCalendarSettings.vue'
 
 const { t, te } = useI18n()
 const route = useRoute()
@@ -30,6 +32,7 @@ const localeStore = useLocaleStore()
 
 const avatars = useAvatarStore()
 const host = useHostStore()
+const features = useFeatureStore()
 const picture = ref<HTMLInputElement | null>(null)
 const savingPicture = ref(false)
 const cropFile = ref<File | null>(null)
@@ -79,6 +82,8 @@ const providers = ref<ProviderSummary[]>([])
 const notice = ref<{ severity: 'success' | 'error'; text: string } | null>(null)
 const emailEnabled = ref(true)
 const emailAvailable = ref(false)
+const browserPushEnabled = ref(true)
+const browserPushAvailable = ref(false)
 const prefsLoaded = ref(false)
 
 async function loadPreferences() {
@@ -86,6 +91,8 @@ async function loadPreferences() {
     const p = await notificationsApi.preferences()
     emailEnabled.value = p.emailEnabled
     emailAvailable.value = p.emailAvailable
+    browserPushEnabled.value = p.browserPushEnabled
+    browserPushAvailable.value = p.browserPushAvailable
     prefsLoaded.value = true
   } catch {
     prefsLoaded.value = false
@@ -94,7 +101,23 @@ async function loadPreferences() {
 
 async function setEmail(value: boolean) {
   try {
-    emailEnabled.value = (await notificationsApi.setPreferences(value)).emailEnabled
+    emailEnabled.value = (await notificationsApi.setPreferences(value, browserPushEnabled.value)).emailEnabled
+    toast.add({ severity: 'success', summary: t('profile.notifications.saved'), life: 3000 })
+  } catch (e) {
+    toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 5000 })
+  }
+}
+
+async function setBrowserPush(value: boolean) {
+  try {
+    const { subscribePush, unsubscribePush } = await import('@/core/notifications/webPush')
+    if (value) {
+      const ok = await subscribePush()
+      if (!ok) return
+    } else {
+      await unsubscribePush()
+    }
+    browserPushEnabled.value = (await notificationsApi.setPreferences(emailEnabled.value, value)).browserPushEnabled
     toast.add({ severity: 'success', summary: t('profile.notifications.saved'), life: 3000 })
   } catch (e) {
     toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 5000 })
@@ -130,11 +153,54 @@ async function unlink(i: LinkedIdentity) {
   }
 }
 
+// ── Personal Access Tokens ────────────────────────────────────────────────────
+const pats = ref<PersonalAccessToken[]>([])
+const newPatName = ref('')
+const createdPat = ref<PersonalAccessTokenCreated | null>(null)
+const creatingPat = ref(false)
+const isTenant = computed(() => host.context?.kind === 'tenant')
+
+async function loadPats() {
+  if (!isTenant.value) return
+  try {
+    pats.value = await patApi.list()
+  } catch { /* silent */ }
+}
+
+async function createPat() {
+  if (!newPatName.value.trim()) return
+  creatingPat.value = true
+  try {
+    createdPat.value = await patApi.create(newPatName.value.trim())
+    newPatName.value = ''
+    await loadPats()
+  } catch (e) {
+    toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 5000 })
+  } finally {
+    creatingPat.value = false
+  }
+}
+
+async function revokePat(id: string) {
+  try {
+    await patApi.revoke(id)
+    if (createdPat.value?.id === id) createdPat.value = null
+    await loadPats()
+  } catch (e) {
+    toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 5000 })
+  }
+}
+
+function copyToken(token: string) {
+  navigator.clipboard.writeText(token).catch(() => {})
+  toast.add({ severity: 'success', summary: t('profile.pat.copied', 'Token copied'), life: 2000 })
+}
+
 onMounted(async () => {
   if (typeof route.query.linked === 'string') notice.value = { severity: 'success', text: t('profile.linked') }
   const code = route.query.error
   if (typeof code === 'string' && /^[a-z_.]{3,64}$/.test(code)) notice.value = { severity: 'error', text: errorMessage(new ApiError(400, code, code), t, te) }
-  await Promise.all([load(), loadPreferences()])
+  await Promise.all([load(), loadPreferences(), loadPats()])
 })
 </script>
 
@@ -190,6 +256,42 @@ onMounted(async () => {
       </div>
       <p v-if="!emailAvailable" class="muted small">{{ t('profile.notifications.emailUnavailable') }}</p>
       <p v-else class="muted small">{{ t('profile.notifications.emailHelp') }}</p>
+      <div v-if="browserPushAvailable" class="pref">
+        <Checkbox :model-value="browserPushEnabled" binary input-id="pref-push" data-testid="pref-push" @update:model-value="setBrowserPush" />
+        <label for="pref-push">{{ t('profile.notifications.browserPush', 'Browser push notifications') }}</label>
+      </div>
+      <p v-if="browserPushAvailable" class="muted small">{{ t('profile.notifications.browserPushHelp', 'Receive OS-level notifications even when this tab is in the background.') }}</p>
+    </template>
+    <template v-if="features.on('Calendar')">
+      <h2>{{ t('calendar.connections.title') }}</h2>
+      <p class="muted small">{{ t('calendar.connections.help') }}</p>
+      <PersonalCalendarSettings />
+    </template>
+    <template v-if="isTenant">
+      <h2>{{ t('profile.pat.title', 'Personal Access Tokens') }}</h2>
+      <p class="muted small">{{ t('profile.pat.help', 'Use tokens to access the Raavi API from scripts and integrations without sharing your password.') }}</p>
+      <Message v-if="createdPat" severity="success" :closable="false" class="pat-created">
+        <strong>{{ t('profile.pat.saveNow', 'Save this token — it will not be shown again.') }}</strong><br />
+        <code dir="ltr" class="token-text">{{ createdPat.token }}</code>
+        <Button size="small" text icon="pi pi-copy" :label="t('common.copy', 'Copy')" @click="copyToken(createdPat!.token)" />
+      </Message>
+      <ul class="list" data-testid="pat-list">
+        <li v-for="p in pats" :key="p.id">
+          <div>
+            <strong>{{ p.name }}</strong>
+            <div class="muted small">{{ t('profile.pat.created', 'Created') }} {{ formatDate(p.createdAt, localeStore.locale) }}
+              <span v-if="p.lastUsedAt"> · {{ t('profile.pat.lastUsed', 'Last used') }} {{ formatDate(p.lastUsedAt, localeStore.locale) }}</span>
+              <span v-if="p.expiresAt"> · {{ t('profile.pat.expires', 'Expires') }} {{ formatDate(p.expiresAt, localeStore.locale) }}</span>
+            </div>
+          </div>
+          <Button text severity="danger" size="small" icon="pi pi-trash" :label="t('common.revoke', 'Revoke')" @click="revokePat(p.id)" />
+        </li>
+        <li v-if="pats.length === 0" class="muted">{{ t('profile.pat.none', 'No tokens yet.') }}</li>
+      </ul>
+      <div class="actions" style="margin-block-start: var(--raavi-space-2)">
+        <input v-model="newPatName" class="pat-input" :placeholder="t('profile.pat.namePlaceholder', 'Token name')" maxlength="200" @keyup.enter="createPat" />
+        <Button size="small" icon="pi pi-plus" :label="t('profile.pat.create', 'Create token')" :loading="creatingPat" :disabled="!newPatName.trim()" @click="createPat" />
+      </div>
     </template>
     <PictureCropDialog :file="cropFile" round @cancel="cropFile = null" @confirm="savePicture" />
   </section>
@@ -210,4 +312,7 @@ h2 { margin: var(--raavi-space-2) 0 0; font-size: 1.1rem; }
 .actions { display: flex; gap: var(--raavi-space-2); flex-wrap: wrap; }
 .muted { color: var(--raavi-text-muted); }
 .small { font-size: 0.85rem; }
+.pat-input { border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-md); padding: 0.4rem 0.75rem; background: var(--raavi-surface); color: inherit; font-size: 0.9rem; min-inline-size: 14rem; }
+.pat-created { display: flex; flex-direction: column; gap: var(--raavi-space-2); }
+.token-text { font-family: monospace; word-break: break-all; display: block; }
 </style>

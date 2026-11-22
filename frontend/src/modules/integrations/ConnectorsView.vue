@@ -6,6 +6,7 @@ import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
+import Message from 'primevue/message'
 import { connectorsApi, type Connector, type ConnectorKind, type IssueInfo } from '@/core/api/integrations'
 import { errorMessage } from '@/core/api/errors'
 
@@ -18,6 +19,11 @@ const toast = useToast()
 const confirm = useConfirm()
 
 const kinds: ConnectorKind[] = ['GitHub', 'GitLab', 'Jira']
+
+function kindLabel(k: ConnectorKind) {
+  const key = `connectors.kinds.${k}`
+  return te(key) ? t(key) : k
+}
 const list = ref<Connector[]>([])
 const hostPolicy = ref(true)
 const editing = ref(false)
@@ -117,7 +123,7 @@ async function lookup() {
       <li v-for="c in list" :key="c.id" class="item" data-testid="connector">
         <div class="main">
           <strong dir="auto">{{ c.name }}</strong>
-          <span class="muted">{{ c.kind }} · <span dir="ltr">{{ c.baseUrl }}</span></span>
+          <span class="muted">{{ kindLabel(c.kind) }} · <span dir="ltr">{{ c.baseUrl }}</span></span>
           <span class="muted">{{ c.hasToken ? t('connectors.hasToken') : t('connectors.noToken') }}</span>
           <span v-if="!c.enabled" class="warn" data-testid="connector-off">{{ t('connectors.off') }}</span>
         </div>
@@ -132,7 +138,7 @@ async function lookup() {
       <h2 id="check-title">{{ t('connectors.check') }}</h2>
       <p class="muted">{{ t('connectors.checkHint') }}</p>
       <form class="inline" @submit.prevent="lookup">
-        <select v-model="checkConnector" :aria-label="t('connectors.kind')" data-testid="check-connector">
+        <select v-model="checkConnector" :aria-label="t('connectors.selectConnector')" data-testid="check-connector">
           <option v-for="c in enabledList" :key="c.id" :value="c.id">{{ c.name }}</option>
         </select>
         <InputText v-model="checkReference" :aria-label="t('connectors.reference')" dir="ltr" maxlength="300" data-testid="check-reference" />
@@ -151,8 +157,9 @@ async function lookup() {
         <InputText id="cn-name" v-model="form.name" maxlength="100" dir="auto" data-testid="cn-name" />
         <label for="cn-kind">{{ t('connectors.kind') }}</label>
         <select id="cn-kind" v-model="form.kind" data-testid="cn-kind">
-          <option v-for="k in kinds" :key="k" :value="k">{{ k }}</option>
+          <option v-for="k in kinds" :key="k" :value="k">{{ kindLabel(k) }}</option>
         </select>
+        <Message v-if="form.kind === 'Jira'" severity="info" :closable="false">{{ t('connectors.jiraWriteHint') }}</Message>
         <label for="cn-url">{{ t('connectors.baseUrl') }}</label>
         <InputText id="cn-url" v-model="form.baseUrl" maxlength="300" dir="ltr" placeholder="https://" data-testid="cn-url" />
         <small class="muted">{{ t('connectors.baseUrlHint') }}</small>

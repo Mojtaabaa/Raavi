@@ -1,0 +1,17 @@
+{
+  "id": "raavi.pageProps",
+  "name": "pageProps",
+  "version": 1,
+  "kind": "node",
+  "group": "block",
+  "atom": true,
+  "attributes": {
+    "props": {
+      "type": "string",
+      "default": "[]",
+      "maxLength": 8000
+    }
+  },
+  "search": "text",
+  "insertable": true
+}

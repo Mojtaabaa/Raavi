@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Raavi.Application.Abstractions.Authorization;
+using Raavi.Application.Abstractions.Features;
 using Raavi.Infrastructure.Http;
 using Raavi.Wiki.Application;
 
@@ -13,7 +14,7 @@ public static class DatabaseEndpoints
     public static void MapDatabaseEndpoints(this RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
-        var g = api.MapGroup("").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser);
+        var g = api.MapGroup("").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser).RequireRaaviFeature(RaaviFeatures.Databases);
 
         g.MapGet("/spaces/{key}/databases", async (string key, DatabaseService svc, CancellationToken ct) => (await svc.ListAsync(key, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 

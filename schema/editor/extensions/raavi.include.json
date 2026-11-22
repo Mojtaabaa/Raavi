@@ -1,0 +1,34 @@
+{
+  "id": "raavi.include",
+  "name": "include",
+  "version": 2,
+  "kind": "node",
+  "group": "block",
+  "atom": true,
+  "attributes": {
+    "pageId": {
+      "type": "string",
+      "nullable": true,
+      "format": "guid",
+      "default": null
+    },
+    "spaceKey": {
+      "type": "string",
+      "maxLength": 50,
+      "default": ""
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 500,
+      "default": ""
+    },
+    "useExcerpt": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "search": "none",
+  "migrations": [
+    { "version": 2, "add": { "useExcerpt": false } }
+  ]
+}

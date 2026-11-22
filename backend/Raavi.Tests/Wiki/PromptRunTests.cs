@@ -146,8 +146,34 @@ public sealed class PromptRunTests(SqlServerFixture fx)
 
         // a kind the prompt does not declare, and a kind that has no integration
         using (var other = await RenderAsync(member, id, new { context = new { kind = "space", spaceKey = open } })) { Assert.Equal(HttpStatusCode.BadRequest, other.StatusCode); }
+        using (var inferred = await RenderAsync(member, id, new { context = new { kind = "generic", pageId = Id(openPage) }, inputs = new Dictionary<string, object> { ["input.audience"] = "team" } }))
+        {
+            var body = await ReadAsync(inferred);
+            Assert.True(body.GetProperty("ready").GetBoolean());
+            Assert.Equal("page", body.GetProperty("contextKind").GetString());
+            Assert.Contains("Roadmap", body.GetProperty("text").GetString(), StringComparison.Ordinal);
+        }
+
         var report = await PromptAsync(member, "Report", "Analyse {{templar.report}}", contexts: ["templar-report"]);
         using (var no = await RenderAsync(member, PId(report), new { context = new { kind = "templar-report" } })) { Assert.True(no.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Conflict); }
+    }
+
+    [Fact]
+    public async Task Page_variables_resolve_from_page_chrome_even_when_only_generic_context_declared()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin, name: "Ops")).GetProperty("key").GetString()!;
+        var page = await CreatePageAsync(admin, key, "Runbook", body: Doc("Step one.", "Step two."));
+        using (var pub = await admin.PostAsync($"api/v1/content/{Id(page)}/publish", new { })) { _ = pub.StatusCode; }
+        var prompt = await PromptAsync(admin, "From page", "T={{page.title}} C={{page.content}}", contexts: ["generic"]);
+        var id = PId(prompt);
+        await PublishAsync(admin, id);
+        using var r = await RenderAsync(admin, id, new { context = new { kind = "generic", pageId = Id(page) } });
+        var body = await ReadAsync(r);
+        Assert.True(body.GetProperty("ready").GetBoolean());
+        Assert.Equal("page", body.GetProperty("contextKind").GetString());
+        Assert.Contains("Runbook", body.GetProperty("text").GetString(), StringComparison.Ordinal);
+        Assert.Contains("Step two.", body.GetProperty("text").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -162,6 +188,16 @@ public sealed class PromptRunTests(SqlServerFixture fx)
         using (var r = await RenderAsync(admin, PId(sel), new { context = new { kind = "selection", pageId = Id(page), selectedText = "Intro text." } }))
         {
             Assert.Equal("Explain: Intro text. (from Guide)", (await ReadAsync(r)).GetProperty("text").GetString());
+        }
+
+        var both = await PromptAsync(admin, "Sel+body", "Sel={{selected.text}} Body={{page.content}}", contexts: ["selection"]);
+        await PublishAsync(admin, PId(both));
+        using (var r = await RenderAsync(admin, PId(both), new { context = new { kind = "selection", pageId = Id(page), selectedText = "Intro text." } }))
+        {
+            var body = await ReadAsync(r);
+            Assert.True(body.GetProperty("ready").GetBoolean());
+            Assert.Contains("Intro text.", body.GetProperty("text").GetString(), StringComparison.Ordinal);
+            Assert.Contains("More text.", body.GetProperty("text").GetString(), StringComparison.Ordinal);
         }
 
         using (var empty = await RenderAsync(admin, PId(sel), new { context = new { kind = "selection", pageId = Id(page), selectedText = "" } })) { Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode); }

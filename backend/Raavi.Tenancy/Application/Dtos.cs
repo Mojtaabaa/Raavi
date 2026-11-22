@@ -8,6 +8,8 @@ namespace Raavi.Tenancy.Application;
 
 public sealed record CreateTenantRequest(string Code, string Slug, string DisplayNameFa, string DisplayNameEn, string? DefaultLocale, string? TimeZone, string? Calendar);
 
+public sealed record UpdateTenantRequest(string Code, string Slug, string DisplayNameFa, string DisplayNameEn);
+
 public sealed record ChangeStatusRequest(string? Reason);
 
 public sealed record AddDomainRequest(string Host);
@@ -29,6 +31,15 @@ public sealed record TenantSettingsDto(string DefaultLocale, string TimeZone, st
 
 public sealed record TenantBrandingDto(string? PrimaryColor, string? SecondaryColor, string? WelcomeMessageFa, string? WelcomeMessageEn, int LogoVersion = 0);
 
+public sealed record TenantWebPresentationDto(
+    string? PageBodyExtraClass, string PageBodyDirection, string? PageBodyExtraCss, string? GoogleAnalyticsMeasurementId);
+
+public sealed record UpdateTenantWebPresentationRequest(
+    string? PageBodyExtraClass, string PageBodyDirection, string? PageBodyExtraCss, string? GoogleAnalyticsMeasurementId);
+
+public sealed record TenantPublicPresentationDto(
+    string? PageBodyExtraClass, string PageBodyDirection, string? PageBodyExtraCss, string? GoogleAnalyticsMeasurementId);
+
 public sealed record RequestDeletionRequest(string? Reason, string? ConfirmCode);
 
 public sealed record PurgeTenantRequest(string? ConfirmCode);
@@ -36,7 +47,15 @@ public sealed record PurgeTenantRequest(string? ConfirmCode);
 public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Total, int Skip, int Take);
 
 /// <summary>Public, anonymous bootstrap information for the SPA on a tenant host. Contains no ids or internal state.</summary>
-public sealed record TenantPublicContextDto(string Slug, LocalizedText DisplayName, string DefaultLocale, string TimeZone, string Calendar, TenantBrandingDto Branding);
+public sealed record TenantPublicContextDto(
+    string Slug,
+    LocalizedText DisplayName,
+    string DefaultLocale,
+    string TimeZone,
+    string Calendar,
+    TenantBrandingDto Branding,
+    IReadOnlyDictionary<string, bool> Features,
+    TenantPublicPresentationDto Presentation);
 
 public sealed record LocalizedText(string Fa, string En);
 

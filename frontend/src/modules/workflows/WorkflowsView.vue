@@ -8,7 +8,7 @@ import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import WorkflowFlow from './WorkflowFlow.vue'
-import { OPERATORS, workflowsApi, type WfAction, type WfCondition, type WfField, type Workflow, type WorkflowRun } from '@/core/api/workflows'
+import { OPERATORS, fieldsForTrigger, isTaskTrigger, recipientsForTrigger, workflowsApi, type WfAction, type WfCondition, type WfField, type Workflow, type WorkflowRun } from '@/core/api/workflows'
 import { wikiApi, type Space } from '@/core/api/wiki'
 import { errorMessage } from '@/core/api/errors'
 import { formatDate } from '@/core/i18n/locales'
@@ -70,10 +70,22 @@ function openEditor(w: Workflow | null) {
 
 function triggerChanged() {
   form.value.staleDays = form.value.trigger === 'content.stale' ? (form.value.staleDays ?? 90) : null
+  const allowed = new Set(fieldsForTrigger(form.value.trigger))
+  form.value.conditions = form.value.conditions.filter((c) => allowed.has(c.field))
+  for (const a of form.value.actions) {
+    if (a.type === 'Notify' && a.recipients && !recipientsForTrigger(form.value.trigger).includes(a.recipients)) {
+      a.recipients = recipientsForTrigger(form.value.trigger)[0]!
+    }
+  }
 }
 
+const fields = computed(() => fieldsForTrigger(form.value.trigger))
+const notifyRecipients = computed(() => recipientsForTrigger(form.value.trigger))
+const subjectHint = computed(() => (isTaskTrigger(form.value.trigger) ? t('workflows.subjectTask') : t('workflows.page')))
+
 function addCondition() {
-  form.value.conditions.push({ field: 'Title', operator: 'Contains', value: '' })
+  const f = fields.value[0] ?? 'Title'
+  form.value.conditions.push({ field: f, operator: OPERATORS[f][0]!, value: '' })
 }
 
 function fieldChanged(c: WfCondition) {
@@ -86,7 +98,7 @@ function addAction() {
 
 function actionChanged(a: WfAction) {
   if (a.type === 'AddLabel') Object.assign(a, { recipients: null, message: null, label: a.label ?? '' })
-  else Object.assign(a, { label: null, recipients: a.recipients ?? 'Watchers', message: a.message ?? '' })
+  else Object.assign(a, { label: null, recipients: a.recipients ?? recipientsForTrigger(form.value.trigger)[0], message: a.message ?? '' })
 }
 
 const valid = computed(
@@ -158,7 +170,6 @@ async function showRuns(w: Workflow) {
 }
 
 const runMessage = (m: string) => (te(`workflows.reasons.${m}`) ? t(`workflows.reasons.${m}`) : m)
-const fields: WfField[] = ['Title', 'ContentType', 'Label']
 </script>
 
 <template>
@@ -230,9 +241,8 @@ const fields: WfField[] = ['Title', 'ContentType', 'Label']
             </select>
             <InputText v-if="a.type === 'AddLabel'" v-model="a.label" maxlength="100" :placeholder="t('workflows.labelName')" :aria-label="t('workflows.labelName')" data-testid="wf-action-label" />
             <template v-else>
-              <select v-model="a.recipients" :aria-label="t('workflows.recipients')">
-                <option value="Watchers">{{ t('workflows.recipientsWatchers') }}</option>
-                <option value="Actor">{{ t('workflows.recipientsActor') }}</option>
+              <select v-model="a.recipients" :aria-label="t('workflows.recipientsLabel')">
+                <option v-for="r in notifyRecipients" :key="r" :value="r">{{ t(`workflows.recipients.${r}`) }}</option>
               </select>
               <InputText v-model="a.message" maxlength="200" dir="auto" :placeholder="t('workflows.message')" :aria-label="t('workflows.message')" data-testid="wf-action-message" />
             </template>
@@ -256,7 +266,7 @@ const fields: WfField[] = ['Title', 'ContentType', 'Label']
         <thead>
           <tr>
             <th scope="col">{{ t('workflows.time') }}</th>
-            <th scope="col">{{ t('workflows.page') }}</th>
+            <th scope="col">{{ t('workflows.subject') }}</th>
             <th scope="col">{{ t('common.status') }}</th>
             <th scope="col">{{ t('workflows.result') }}</th>
           </tr>

@@ -38,5 +38,14 @@ public static class ExportEndpoints
         })
             .DisableAntiforgery()
             .WithMetadata(new RequestSizeLimitAttribute(SpaceImportService.MaxTotalBytes), new RequestFormLimitsAttribute { MultipartBodyLengthLimit = SpaceImportService.MaxTotalBytes });
+
+        // Page export: HTML (PDF-ready) or Word .docx
+        var content = api.MapGroup("/content").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser);
+        content.MapGet("/{id:guid}/export", async (Guid id, string? format, PageExportService svc, HttpContext http, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return (await svc.ExportPageAsync(id, format ?? "html", ct).ConfigureAwait(false))
+                .ToHttp(r => Results.File(r.Data, r.ContentType, r.FileName));
+        });
     }
 }

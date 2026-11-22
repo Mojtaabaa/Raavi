@@ -170,7 +170,7 @@ public sealed class ConfluenceRestSource : IConfluenceSourceProvider, IDisposabl
     public async Task<IReadOnlyList<SourceSpace>> ListSpacesAsync(CancellationToken cancellationToken)
     {
         var spaces = new List<SourceSpace>();
-        await foreach (var item in PagedAsync("rest/api/space?type=global&status=current&expand=description.plain,homepage", cancellationToken).ConfigureAwait(false))
+        await foreach (var item in PagedAsync("rest/api/space?type=global,personal&status=current&expand=description.plain,homepage", cancellationToken).ConfigureAwait(false))
         {
             var key = item.GetProperty("key").GetString()!;
             var name = item.GetProperty("name").GetString() ?? key;
@@ -204,6 +204,38 @@ public sealed class ConfluenceRestSource : IConfluenceSourceProvider, IDisposabl
 
             yield return new SourcePage(id, spaceKey, item.GetProperty("title").GetString() ?? string.Empty, parent, position, item.GetProperty("version").GetProperty("number").GetInt32(), labels);
         }
+    }
+
+    public async Task<SourcePageContent> GetCurrentPageByIdAsync(string sourceContentId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceContentId);
+        using var doc = await GetAsync($"rest/api/content/{Uri.EscapeDataString(sourceContentId)}?expand=body.storage,space", cancellationToken).ConfigureAwait(false);
+        return ReadPageContent(doc.RootElement, sourceContentId);
+    }
+
+    public async Task<SourcePageContent> GetCurrentPageByTitleAsync(string spaceKey, string title, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(spaceKey);
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        var path = $"rest/api/content?spaceKey={Uri.EscapeDataString(spaceKey)}&title={Uri.EscapeDataString(title)}&expand=body.storage,space";
+        using var doc = await GetAsync(path, cancellationToken).ConfigureAwait(false);
+        var results = doc.RootElement.GetProperty("results");
+        if (results.GetArrayLength() == 0)
+        {
+            throw new ConfluenceSourceException("confluence.page_not_found", "No page with this title was found in that space.");
+        }
+
+        return ReadPageContent(results[0], results[0].GetProperty("id").GetString()!);
+    }
+
+    private static SourcePageContent ReadPageContent(JsonElement root, string sourceContentId)
+    {
+        var body = root.TryGetProperty("body", out var b) && b.TryGetProperty("storage", out var s) && s.TryGetProperty("value", out var value)
+            ? value.GetString() ?? string.Empty
+            : string.Empty;
+        var spaceKey = root.TryGetProperty("space", out var sp) && sp.TryGetProperty("key", out var sk) ? sk.GetString() ?? string.Empty : string.Empty;
+        var title = root.GetProperty("title").GetString() ?? string.Empty;
+        return new SourcePageContent(sourceContentId, spaceKey, title, body);
     }
 
     public async IAsyncEnumerable<SourceVersion> StreamVersionsAsync(string sourceContentId, [EnumeratorCancellation] CancellationToken cancellationToken, IReadOnlySet<int>? skip = null)
@@ -438,6 +470,76 @@ public sealed class ConfluenceRestSource : IConfluenceSourceProvider, IDisposabl
             root.TryGetProperty("update", out var update) ? Subjects(update) : []);
     }
 
+    public async Task<SourceSpacePermissions> GetSpacePermissionsAsync(string spaceKey, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(spaceKey);
+        try
+        {
+            using var doc = await GetAsync($"rest/api/space/{Uri.EscapeDataString(spaceKey)}/permission", cancellationToken).ConfigureAwait(false);
+            static IEnumerable<SourceSubject> CollectSubjects(JsonElement item)
+            {
+                if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("subjects", out var subjects) || subjects.ValueKind != JsonValueKind.Object)
+                {
+                    yield break;
+                }
+
+                if (subjects.TryGetProperty("user", out var users) && users.TryGetProperty("results", out var ur))
+                {
+                    foreach (var u in ur.EnumerateArray())
+                    {
+                        var key = (u.TryGetProperty("userKey", out var k) ? k.GetString() : null) ?? (u.TryGetProperty("username", out var n) ? n.GetString() : null);
+                        if (!string.IsNullOrEmpty(key))
+                        {
+                            yield return new SourceSubject(SourceSubjectKind.User, key, u.TryGetProperty("displayName", out var d) ? d.GetString() : null);
+                        }
+                    }
+                }
+
+                if (subjects.TryGetProperty("group", out var groups) && groups.TryGetProperty("results", out var gr))
+                {
+                    foreach (var g in gr.EnumerateArray())
+                    {
+                        if (g.TryGetProperty("name", out var gn) && !string.IsNullOrEmpty(gn.GetString()))
+                        {
+                            yield return new SourceSubject(SourceSubjectKind.Group, gn.GetString()!, gn.GetString());
+                        }
+                    }
+                }
+            }
+
+            static bool IsViewOperation(JsonElement op)
+            {
+                if (op.ValueKind != JsonValueKind.Object)
+                {
+                    return false;
+                }
+
+                var key = op.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() : null;
+                var target = op.TryGetProperty("targetType", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+                return key is "read" or "viewspace" || (key is "space" && target is "space");
+            }
+
+            var view = new List<SourceSubject>();
+            var root = doc.RootElement;
+            if (root.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in root.EnumerateArray())
+                {
+                    if (item.TryGetProperty("operation", out var op) && IsViewOperation(op))
+                    {
+                        view.AddRange(CollectSubjects(item));
+                    }
+                }
+            }
+
+            return new SourceSpacePermissions(true, view);
+        }
+        catch (ConfluenceSourceException ex) when (ex.Code is "source.not_found" or "source.forbidden" or "source.error")
+        {
+            return SourceSpacePermissions.Unavailable;
+        }
+    }
+
     public async Task<SourceUser?> GetUserAsync(string keyOrUserName, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(keyOrUserName);
@@ -547,6 +649,68 @@ public sealed class ConfluenceRestSource : IConfluenceSourceProvider, IDisposabl
         finally
         {
             _gate.Release();
+        }
+    }
+
+    public async Task<byte[]> DownloadExternalAsync(Uri url, long maxBytes, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        if (url.Scheme is not ("http" or "https"))
+        {
+            throw new ConfluenceSourceException("attachment.external_failed", "Only http/https external images are supported.");
+        }
+
+        // Use a fresh client without the Confluence auth header; SSRF protection still applies via the handler.
+        using var client = new HttpClient(SourceHostPolicy.CreateHandler(), disposeHandler: true)
+        {
+            Timeout = _options.RequestTimeout,
+        };
+        client.DefaultRequestHeaders.Add("User-Agent", "Raavi/1.0 (migration image fetcher)");
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ConfluenceSourceException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new ConfluenceSourceException("attachment.external_failed", $"External image download failed: {ex.Message}");
+        }
+
+        using (response)
+        {
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new ConfluenceSourceException("attachment.external_failed", $"External image returned HTTP {(int)response.StatusCode}.");
+            }
+
+            if (response.Content.Headers.ContentLength > maxBytes)
+            {
+                throw new ConfluenceSourceException("attachment.too_large", "The external image is larger than the allowed size.");
+            }
+
+            var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            await using (stream.ConfigureAwait(false))
+            {
+                using var buffer = new MemoryStream();
+                var chunk = new byte[81920];
+                int read;
+                while ((read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
+                {
+                    if (buffer.Length + read > maxBytes)
+                    {
+                        throw new ConfluenceSourceException("attachment.too_large", "The external image is larger than the allowed size.");
+                    }
+
+                    buffer.Write(chunk, 0, read);
+                }
+
+                return buffer.ToArray();
+            }
         }
     }
 

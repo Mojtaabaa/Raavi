@@ -16,7 +16,7 @@ export type SpaceType = 'Team' | 'Project' | 'Documentation' | 'Personal' | 'Kno
 export const SPACE_TYPES: SpaceType[] = ['Team', 'Project', 'Documentation', 'KnowledgeBase', 'Personal']
 export type SpaceVisibility = 'Open' | 'Private'
 export type SubjectType = 'User' | 'Group' | 'AllMembers'
-export type PermissionAction = 'View' | 'Create' | 'Edit' | 'Move' | 'Archive' | 'Delete' | 'Comment' | 'ManageTemplates' | 'ManagePermissions'
+export type PermissionAction = 'View' | 'Create' | 'Edit' | 'Move' | 'Archive' | 'Delete' | 'Comment' | 'Publish' | 'ManageTemplates' | 'ManagePermissions'
 export type ContentStatus = 'Current' | 'Archived' | 'Trashed' | 'Draft'
 
 export interface SpaceSummary {
@@ -36,6 +36,12 @@ export interface Space extends SpaceSummary {
   revision: number
   rights: { canView: boolean; canCreate: boolean; canAdminister: boolean; canManageTemplates: boolean }
   requirePublishApproval: boolean
+  showPageGovernance: boolean
+  showPageRelationships: boolean
+  showPageRelatedTasks: boolean
+  showPageApprovals: boolean
+  pageBodyDirection: 'auto' | 'rtl' | 'ltr'
+  pageBodyExtraClass: string | null
 }
 export interface Grant {
   subjectType: SubjectType
@@ -52,6 +58,7 @@ export interface TreeNode {
   slug: string
   position: number
   hasChildren: boolean
+  revision: number
 }
 export interface Breadcrumb {
   id: string
@@ -70,6 +77,97 @@ export interface ContentRights {
   canComment: boolean
   canModerateComments: boolean
 }
+export interface LabelInfo {
+  id: string
+  name: string
+  displayName: string
+  slug: string
+  description: string | null
+  color: string | null
+  parentId: string | null
+  displayOrder: number
+  isActive: boolean
+  archivedAt: string | null
+  usageCount: number
+  aliases: string[]
+  createdAt: string
+  updatedAt: string
+}
+export interface LabelDetail extends LabelInfo {
+  parentSlug: string | null
+  parentDisplayName: string | null
+  children: LabelInfo[]
+  related: LabelInfo[]
+}
+export interface LabelPageSearch {
+  items: ContentListItem[]
+  total: number
+}
+export interface LabelWrite {
+  displayName: string
+  description?: string | null
+  color?: string | null
+  parentId?: string | null
+  displayOrder?: number
+  aliases?: string[]
+}
+export interface LabelMergePreview {
+  sourceId: string
+  sourceDisplayName: string
+  destinationId: string
+  destinationDisplayName: string
+  pageLinks: number
+  aliasesToMove: number
+  duplicateLinks: number
+}
+export interface LabelAnalytics {
+  totalActive: number
+  archived: number
+  unused: number
+  pagesWithoutLabels: number
+  mostUsed: LabelInfo[]
+  recentlyCreated: LabelInfo[]
+}
+/** EKOS-8 maintenance suggestion (tenant admin). */
+export interface KnowledgeMaintenanceSuggestion {
+  kind: string
+  contentId: string
+  title: string
+  spaceKey: string
+  spaceName: string
+  updatedAt: string
+  reviewAt: string | null
+  relatedContentId: string | null
+  relatedTitle: string | null
+  score: number | null
+  reason: string
+}
+export interface KnowledgeRelationship {
+  id: string
+  relationshipType: string
+  direction: 'Outgoing' | 'Incoming'
+  origin: string
+  sourceSystem: string | null
+  targetKind: string
+  targetContentId: string | null
+  targetExternalKey: string | null
+  title: string | null
+  spaceKey: string | null
+  slug: string | null
+  canRemove: boolean
+  createdAt: string
+}
+export interface PageGovernance {
+  ownerUserId: string
+  ownerName: string | null
+  reviewOwnerUserId: string | null
+  reviewOwnerName: string | null
+  reviewAt: string | null
+  lastReviewedAt: string | null
+  classification: string
+  lifecycleStatus: string
+  reviewDue: boolean
+}
 export interface Page {
   id: string
   spaceId: string
@@ -82,6 +180,7 @@ export interface Page {
   status: ContentStatus
   body: RaaviDoc | null
   version: number
+  publishedChangeSummary: string | null
   labels: string[]
   breadcrumbs: Breadcrumb[]
   isRestricted: boolean
@@ -99,6 +198,11 @@ export interface Page {
   scheduledPublishAt: string | null
   pendingApproval: boolean
   requirePublishApproval: boolean
+  governance: PageGovernance | null
+  showPageGovernance: boolean
+  showPageRelationships: boolean
+  showPageRelatedTasks: boolean
+  showPageApprovals: boolean
 }
 export type VersionType = 'Published' | 'Restore' | 'Import' | 'Draft'
 export interface VersionSummary {
@@ -184,7 +288,20 @@ export interface ContentListItem {
   spaceKey: string
   spaceName: string
   updatedAt: string
+  ownerUserId?: string | null
+  classification?: string | null
+  lifecycleStatus?: string | null
+  reviewAt?: string | null
+  reviewDue?: boolean
 }
+export interface TemplateVariable {
+  key: string
+  label: string
+  kind: string
+  required: boolean
+  defaultValue: string | null
+}
+
 export interface Template {
   id: string
   spaceId: string | null
@@ -194,6 +311,9 @@ export interface Template {
   updatedAt: string
   revision: number
   canManage: boolean
+  isSystem?: boolean
+  systemKey?: string | null
+  variables?: TemplateVariable[] | null
 }
 export interface Activity {
   id: string
@@ -253,6 +373,9 @@ export const wikiApi = {
   activity: () => api<Activity[]>('GET', '/activity?limit=20'),
   createContent: (key: string, body: { title: string; parentId: string | null; contentType: 'page' | 'folder'; body?: RaaviDoc; templateId?: string | null; publish?: boolean }) =>
     api<Page>('POST', `/spaces/${enc(key)}/content`, body),
+  confluenceImportOptions: (key: string) => api<{ baseUrl: string; hasToken: boolean } | null>('GET', `/spaces/${enc(key)}/confluence-import`),
+  importConfluencePage: (key: string, body: { pageUrl: string; token?: string | null }, parentId?: string | null) =>
+    api<{ title: string; body: RaaviDoc; warnings: string[] }>('POST', `/spaces/${enc(key)}/confluence-import${parentId ? `?parentId=${enc(parentId)}` : ''}`, body),
   content: (id: string) => versioned(apiRequest<Page>('GET', `/content/${enc(id)}`)),
   updateContent: (id: string, etag: string | null, body: { title: string; body: RaaviDoc | null; changeSummary: string | null }) =>
     versioned(apiRequest<Page>('PUT', `/content/${enc(id)}`, body, { ifMatch: etag })),
@@ -269,15 +392,72 @@ export const wikiApi = {
     }),
   addLabel: (id: string, name: string) => api<string[]>('POST', `/content/${enc(id)}/labels`, { name }),
   removeLabel: (id: string, name: string) => api<string[]>('DELETE', `/content/${enc(id)}/labels/${enc(name)}`),
+  updateGovernance: (id: string, body: {
+    ownerUserId?: string | null
+    reviewOwnerUserId?: string | null
+    clearReviewOwner?: boolean
+    reviewAt?: string | null
+    clearReviewAt?: boolean
+    classification?: string | null
+    lifecycleStatus?: string | null
+    markReviewed?: boolean
+  }) => api<Page>('PUT', `/content/${enc(id)}/governance`, body),
+  reviewDue: (opts: { ownerUserId?: string; take?: number } = {}) => {
+    const p = new URLSearchParams()
+    if (opts.ownerUserId) p.set('ownerUserId', opts.ownerUserId)
+    if (opts.take != null) p.set('take', String(opts.take))
+    const qs = p.toString()
+    return api<ContentListItem[]>('GET', `/content/review-due${qs ? `?${qs}` : ''}`)
+  },
+  relationships: (id: string) => api<KnowledgeRelationship[]>('GET', `/content/${enc(id)}/relationships`),
+  createRelationship: (id: string, body: { relationshipType: string; targetContentId: string }) =>
+    api<KnowledgeRelationship>('POST', `/content/${enc(id)}/relationships`, body),
+  removeRelationship: (id: string, relationshipId: string) =>
+    api<void>('DELETE', `/content/${enc(id)}/relationships/${enc(relationshipId)}`),
   suggestLabels: (prefix: string) => api<string[]>('GET', `/labels?prefix=${enc(prefix)}`),
   labelContent: (name: string) => api<ContentListItem[]>('GET', `/labels/${enc(name)}/content`),
+  labelDetail: (slug: string) => api<LabelDetail>('GET', `/labels/${enc(slug)}`),
+  labelSearch: (q: { tags: string; tagMode?: 'any' | 'all'; includeDescendants?: boolean; spaceKey?: string; skip?: number; take?: number }) => {
+    const p = new URLSearchParams()
+    p.set('tags', q.tags)
+    if (q.tagMode) p.set('tagMode', q.tagMode)
+    if (q.includeDescendants) p.set('includeDescendants', 'true')
+    if (q.spaceKey) p.set('spaceKey', q.spaceKey)
+    if (q.skip != null) p.set('skip', String(q.skip))
+    if (q.take != null) p.set('take', String(q.take))
+    return api<LabelPageSearch>('GET', `/labels/search?${p}`)
+  },
+  /** Heuristic suggestions (EKOS-9); AI suggestions come from `aiApi.labelSuggestions`. */
+  labelSuggestionsForPage: (id: string) =>
+    api<{ slug: string; displayName: string; source: string }[]>('GET', `/content/${enc(id)}/label-suggestions`),
+  adminLabels: (q?: { q?: string; archived?: boolean; skip?: number; take?: number }) => {
+    const p = new URLSearchParams()
+    if (q?.q) p.set('q', q.q)
+    if (q?.archived != null) p.set('archived', String(q.archived))
+    if (q?.skip != null) p.set('skip', String(q.skip))
+    if (q?.take != null) p.set('take', String(q.take))
+    const qs = p.toString()
+    return api<LabelInfo[]>('GET', `/admin/labels${qs ? `?${qs}` : ''}`)
+  },
+  adminCreateLabel: (body: LabelWrite) => api<LabelInfo>('POST', '/admin/labels', body),
+  adminUpdateLabel: (id: string, body: LabelWrite) => api<LabelInfo>('PUT', `/admin/labels/${enc(id)}`, body),
+  adminArchiveLabel: (id: string) => api<LabelInfo>('POST', `/admin/labels/${enc(id)}/archive`),
+  adminRestoreLabel: (id: string) => api<LabelInfo>('POST', `/admin/labels/${enc(id)}/restore`),
+  adminDeleteLabel: (id: string) => api<void>('DELETE', `/admin/labels/${enc(id)}`),
+  adminMergeLabelsPreview: (sourceId: string, destinationId: string) =>
+    api<LabelMergePreview>('POST', '/admin/labels/merge/preview', { sourceId, destinationId }),
+  adminMergeLabels: (sourceId: string, destinationId: string) =>
+    api<LabelInfo>('POST', '/admin/labels/merge', { sourceId, destinationId }),
+  adminLabelAnalytics: () => api<LabelAnalytics>('GET', '/admin/labels/analytics'),
+  knowledgeMaintenance: (take = 50) =>
+    api<KnowledgeMaintenanceSuggestion[]>('GET', `/admin/knowledge-maintenance?take=${take}`),
   quickFind: (q: string) => api<{ spaces: SpaceSummary[]; content: ContentListItem[] }>('GET', `/quick-find?q=${enc(q)}&limit=10`),
   spaceTemplates: (key: string) => api<Template[]>('GET', `/spaces/${enc(key)}/templates`),
-  createSpaceTemplate: (key: string, body: { name: string; description: string | null; body: RaaviDoc }) => api<Template>('POST', `/spaces/${enc(key)}/templates`, body),
+  createSpaceTemplate: (key: string, body: { name: string; description: string | null; body: RaaviDoc; variables?: TemplateVariable[] | null }) => api<Template>('POST', `/spaces/${enc(key)}/templates`, body),
   globalTemplates: () => api<Template[]>('GET', '/templates'),
-  createGlobalTemplate: (body: { name: string; description: string | null; body: RaaviDoc }) => api<Template>('POST', '/templates', body),
+  createGlobalTemplate: (body: { name: string; description: string | null; body: RaaviDoc; variables?: TemplateVariable[] | null }) => api<Template>('POST', '/templates', body),
   template: (id: string) => versioned(apiRequest<Template>('GET', `/templates/${enc(id)}`)),
-  updateTemplate: (id: string, etag: string | null, body: { name: string; description: string | null; body: RaaviDoc }) =>
+  updateTemplate: (id: string, etag: string | null, body: { name: string; description: string | null; body: RaaviDoc; variables?: TemplateVariable[] | null }) =>
     versioned(apiRequest<Template>('PUT', `/templates/${enc(id)}`, body, { ifMatch: etag })),
   deleteTemplate: (id: string) => api<void>('DELETE', `/templates/${enc(id)}`),
   tenantPermissions: () => api<{ grants: Grant[] }>('GET', '/tenant/permissions'),
@@ -297,6 +477,26 @@ export const wikiApi = {
   decide: (requestId: string, approve: boolean, comment: string | null) =>
     api<{ outcome: PublishOutcome; page: Page }>('POST', `/publish-requests/${enc(requestId)}/${approve ? 'approve' : 'reject'}`, { comment }),
   setPublishing: (key: string, etag: string | null, requireApproval: boolean) => versioned(apiRequest<Space>('PUT', `/spaces/${enc(key)}/publishing`, { requireApproval }, { ifMatch: etag })),
+  setPageSidebar: (
+    key: string,
+    etag: string | null,
+    body: { showGovernance: boolean; showRelationships: boolean; showRelatedTasks: boolean; showApprovals: boolean },
+  ) =>
+    versioned(
+      apiRequest<Space>(
+        'PUT',
+        `/spaces/${enc(key)}/page-sidebar`,
+        {
+          showGovernance: body.showGovernance,
+          showRelationships: body.showRelationships,
+          showRelatedTasks: body.showRelatedTasks,
+          showApprovals: body.showApprovals,
+        },
+        { ifMatch: etag },
+      ),
+    ),
+  setSpacePresentation: (key: string, etag: string | null, body: { pageBodyDirection: string; pageBodyExtraClass: string | null }) =>
+    versioned(apiRequest<Space>('PUT', `/spaces/${enc(key)}/presentation`, body, { ifMatch: etag })),
   trashList: (key: string) => api<TrashItem[]>('GET', `/spaces/${enc(key)}/trash`),
   restoreFromTrash: (id: string) => api<Page>('POST', `/content/${enc(id)}/restore-from-trash`),
   purge: (id: string) => api<void>('DELETE', `/content/${enc(id)}/purge`),
@@ -313,6 +513,138 @@ export const wikiApi = {
     form.append('file', file, file.name)
     return apiUpload<Attachment>(`/content/${enc(contentId)}/attachments`, form)
   },
+  publicPortalAdmin: (key: string) => api<PublicPortalAdmin>('GET', `/spaces/${enc(key)}/public-portal`),
+  updatePublicPortal: (key: string, body: UpdatePublicPortalRequest) => api<PublicPortalAdmin>('PUT', `/spaces/${enc(key)}/public-portal`, body),
+  publicPagesMatrix: (key: string) => api<PublicPageMatrixItem[]>('GET', `/spaces/${enc(key)}/public-pages`),
+  updatePagePublicSettings: (contentId: string, body: UpdatePagePublicSettingsRequest) =>
+    api<PublicPageMatrixItem>('PUT', `/content/${enc(contentId)}/public-settings`, body),
+  createPublicPreviewToken: (key: string, contentId: string) =>
+    api<{ token: string; expiresAt: string }>('POST', `/spaces/${enc(key)}/public-portal/preview-token`, { contentId }),
+  bulkPublishSpacePages: (key: string) =>
+    api<{ published: number; skipped: number }>('POST', `/spaces/${enc(key)}/public-pages/bulk-publish`),
+  shortcuts: (key: string) => api<Shortcut[]>('GET', `/spaces/${enc(key)}/shortcuts`),
+  saveShortcuts: (key: string, items: { label: string; href: string; icon?: string | null }[]) =>
+    api<Shortcut[]>('PUT', `/spaces/${enc(key)}/shortcuts`, items),
+  blogPosts: (key: string, page = 1, pageSize = 20) =>
+    api<BlogPostSummary[]>('GET', `/spaces/${enc(key)}/blog?page=${page}&pageSize=${pageSize}`),
+  createBlogPost: (key: string, body: { title: string; body?: unknown; featured?: boolean }) =>
+    api<BlogPost>('POST', `/spaces/${enc(key)}/blog`, body),
+  blogPost: (id: string) => api<BlogPost>('GET', `/blog/${enc(id)}`),
+  unfurl: (url: string) => api<{ url: string; title: string | null; description: string | null; image: string | null; provider: string | null }>('GET', `/content/unfurl?url=${enc(url)}`),
+  search: (
+    q: string,
+    spaces?: string[],
+    page = 1,
+    pageSize = 20,
+    facets?: { authorId?: string; updatedAfter?: string; updatedBefore?: string; contentType?: string; labels?: string[] },
+  ) => {
+    const p = new URLSearchParams({ q, page: String(page), pageSize: String(pageSize) })
+    spaces?.forEach(s => p.append('spaces', s))
+    if (facets?.authorId) p.set('authorId', facets.authorId)
+    if (facets?.updatedAfter) p.set('updatedAfter', facets.updatedAfter)
+    if (facets?.updatedBefore) p.set('updatedBefore', facets.updatedBefore)
+    if (facets?.contentType) p.set('contentType', facets.contentType)
+    if (facets?.labels?.length) p.set('labels', facets.labels.join(','))
+    return api<WikiSearchPage>('GET', `/search?${p}`)
+  },
+  attachmentQuota: () => api<AttachmentQuota>('GET', '/attachments/quota'),
+  pushKey: () => api<{ publicKey: string }>('GET', '/notifications/push/key'),
+  pushSubscribe: (body: { endpoint: string; p256dh: string; auth: string }) =>
+    api<void>('POST', '/notifications/push/subscribe', body),
+  pushUnsubscribe: (body: { endpoint: string }) =>
+    api<void>('DELETE', '/notifications/push/subscribe', body),
+  recentlyUpdated: (spaceKey: string, limit: number) =>
+    api<{ id: string; title: string; slug: string; spaceKey: string; updatedAt: string }[]>(
+      'GET', `/spaces/${enc(spaceKey)}/recent?limit=${limit}`),
+  getExcerpt: (pageId: string) =>
+    api<{ pageId: string; title: string; html: string }>('GET', `/content/${enc(pageId)}/excerpt`),
+  searchPages: (q: string, limit = 10) =>
+    api<{ id: string; title: string; spaceKey: string }[]>('GET', `/content/search-titles?q=${enc(q)}&limit=${limit}`),
+  exportPageUrl: (contentId: string, format: 'html' | 'docx' = 'html') =>
+    `/api/v1/content/${enc(contentId)}/export?format=${format}`,
+  pageAnalytics: (contentId: string) =>
+    api<{ totalViews: number; last30DaysViews: number; daily: { date: string; views: number }[] }>('GET', `/content/${enc(contentId)}/analytics`),
+  popularPages: (spaceKey: string, days = 30) =>
+    api<{ contentId: string; title: string | null; spaceKey: string | null; views: number }[]>('GET', `/spaces/${enc(spaceKey)}/analytics/popular?days=${days}`),
+}
+
+export interface Shortcut {
+  id: string
+  label: string
+  href: string
+  icon: string | null
+  order: number
+}
+
+export interface BlogPostSummary {
+  id: string
+  spaceKey: string
+  title: string
+  slug: string
+  status: ContentStatus
+  createdBy: string
+  createdByName: string | null
+  createdAt: string
+  updatedAt: string
+  featured: boolean
+  version: number
+}
+
+export interface BlogPost extends BlogPostSummary {
+  spaceId: string
+  spaceName: string
+  body: unknown | null
+  revision: number
+  rights: ContentRights
+}
+
+export interface PublicPortalAdmin {
+  tenantFeatureEnabled: boolean
+  enabled: boolean
+  portalTitle: string | null
+  portalDescription: string | null
+  defaultLocale: string
+  homePageContentId: string | null
+  showSearch: boolean
+  showToc: boolean
+  showBreadcrumbs: boolean
+  showLastUpdated: boolean
+  showContributors: boolean
+  footerMarkdown: string | null
+  portalRevision: number
+  updatedAt: string
+}
+
+export interface UpdatePublicPortalRequest {
+  enabled: boolean
+  portalTitle: string | null
+  portalDescription: string | null
+  defaultLocale: string
+  homePageContentId: string | null
+  showSearch: boolean
+  showToc: boolean
+  showBreadcrumbs: boolean
+  showLastUpdated: boolean
+  showContributors: boolean
+  footerMarkdown: string | null
+}
+
+export interface PublicPageMatrixItem {
+  contentId: string
+  title: string
+  slug: string
+  wikiPublished: boolean
+  isPublic: boolean
+  allowSearchIndexing: boolean
+  viewRestrictionsBlockPublic: boolean
+  metaDescription: string | null
+  settingsRevision: number
+}
+
+export interface UpdatePagePublicSettingsRequest {
+  isPublic: boolean
+  allowSearchIndexing: boolean
+  metaDescription: string | null
 }
 
 /** Router location of a content item (ids identify content; the slug only decorates the URL). */
@@ -323,4 +655,24 @@ export function contentRoute(item: { id: string; slug?: string; spaceKey: string
 /** Same-site href stored in the document for a page (opaque path; no structured pageId attrs). */
 export function contentHref(item: { id: string; spaceKey: string }) {
   return `/spaces/${item.spaceKey}/pages/${item.id}`
+}
+
+export interface WikiSearchHit {
+  contentId: string
+  spaceId: string
+  spaceKey: string
+  title: string
+  score: number
+}
+
+export interface WikiSearchPage {
+  items: WikiSearchHit[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+export interface AttachmentQuota {
+  usedBytes: number
+  limitBytes: number
 }

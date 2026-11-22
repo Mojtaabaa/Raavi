@@ -6,20 +6,57 @@ using Raavi.Wiki.Persistence;
 
 namespace Raavi.Wiki.Application;
 
-/// <summary>Plain text of the current published version of a page, after the normal View check of <see cref="PageService.LoadAsync"/>.</summary>
+/// <summary>
+/// Plain text of a page for AI/Prompt context, after <see cref="PageService.LoadAsync"/>.
+/// Readers get the published version only; editors with no publish yet may read the shared draft text (never visible to readers).
+/// </summary>
 public sealed class PageTextReader(PageService pages, WikiDbContext db) : IPageTextReader
 {
     public async Task<PageText?> ReadAsync(Guid contentId, CancellationToken cancellationToken)
     {
         var loaded = await pages.LoadAsync(contentId, track: false, cancellationToken).ConfigureAwait(false);
-        if (!loaded.IsSuccess || loaded.Value.Node.ContentType != PageContentProvider.Type || loaded.Value.Node.Status != ContentStatus.Current)
+        if (!loaded.IsSuccess || loaded.Value.Node.ContentType != PageContentProvider.Type)
         {
             return null;
         }
 
         var node = loaded.Value.Node;
-        var json = await db.PageVersions.AsNoTracking().Where(v => v.Id == node.CurrentVersionId).Select(v => v.ContentJson).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (node.Status is ContentStatus.Trashed or ContentStatus.Archived)
+        {
+            return null;
+        }
+
+        string? json;
+        string title;
+        Guid? updatedBy;
+        DateTimeOffset? updatedAt;
+
+        if (node.Status == ContentStatus.Current)
+        {
+            json = await db.PageVersions.AsNoTracking().Where(v => v.Id == node.CurrentVersionId).Select(v => v.ContentJson).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            title = node.Title;
+            updatedBy = node.UpdatedBy;
+            updatedAt = node.UpdatedAt;
+        }
+        else if (node.Status == ContentStatus.Draft && loaded.Value.Rights.CanEdit)
+        {
+            var draft = await db.Drafts.AsNoTracking().Where(d => d.ContentId == node.Id).Select(d => new { d.Title, d.ContentJson, d.UpdatedBy, d.UpdatedAt }).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            if (draft is null)
+            {
+                return null;
+            }
+
+            json = draft.ContentJson;
+            title = draft.Title;
+            updatedBy = draft.UpdatedBy;
+            updatedAt = draft.UpdatedAt;
+        }
+        else
+        {
+            return null;
+        }
+
         var text = json is null ? string.Empty : RaaviDocument.Parse(json).PlainText;
-        return new PageText(node.Id, node.Title, loaded.Value.Space.Space.Key, text, loaded.Value.Space.Space.Name, node.CreatedBy, node.UpdatedAt, loaded.Value.Space.Space.Id);
+        return new PageText(node.Id, title, loaded.Value.Space.Space.Key, text, loaded.Value.Space.Space.Name, node.CreatedBy, updatedAt ?? node.UpdatedAt, loaded.Value.Space.Space.Id);
     }
 }

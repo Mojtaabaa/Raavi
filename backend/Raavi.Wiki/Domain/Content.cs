@@ -351,16 +351,50 @@ public sealed class PageVersion : Entity, ITenantOwned
 public sealed class Label : Entity, ITenantOwned
 {
     public const int MaxLength = 100;
+    public const int MaxDisplayLength = 200;
+    public const int MaxDescriptionLength = 1000;
+    public const int MaxColorLength = 32;
+    public const int MaxDepth = 5;
+    public const int MaxAliases = 20;
 
     private Label() { }
 
     public Guid TenantId { get; private set; }
 
-    /// <summary>Lower-case, no white space (Confluence semantics).</summary>
+    /// <summary>Confluence-safe token (= <see cref="Slug"/>). Kept for import, workflows and contentByLabel.</summary>
     public string Name { get; private set; } = string.Empty;
+
+    public string DisplayName { get; private set; } = string.Empty;
+
+    /// <summary>Folded uniqueness key (Persian/Arabic letter folding via SearchText).</summary>
+    public string NormalizedName { get; private set; } = string.Empty;
+
+    /// <summary>Stable URL key; frozen after create.</summary>
+    public string Slug { get; private set; } = string.Empty;
+
+    public string? Description { get; private set; }
+
+    public string? Color { get; private set; }
+
+    public Guid? ParentId { get; private set; }
+
+    public int DisplayOrder { get; private set; }
+
+    public bool IsSystem { get; private set; }
+
+    public bool IsActive { get; private set; } = true;
+
+    public DateTimeOffset? ArchivedAt { get; private set; }
+
+    public Guid CreatedBy { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
 
+    public Guid UpdatedBy { get; private set; }
+
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    /// <summary>Confluence-style token: lower-case, no whitespace or , # / \ ? &amp;.</summary>
     public static string Normalize(string? name)
     {
         var n = (name ?? string.Empty).Trim().ToLowerInvariant();
@@ -372,7 +406,211 @@ public sealed class Label : Entity, ITenantOwned
         return n;
     }
 
-    public static Label Create(string name, DateTimeOffset now) => new() { Name = Normalize(name), CreatedAt = now };
+    public static string FoldDisplay(string? display)
+    {
+        var folded = Raavi.Application.Common.SearchText.Normalize(display).Trim();
+        while (folded.Contains("  ", StringComparison.Ordinal))
+        {
+            folded = folded.Replace("  ", " ", StringComparison.Ordinal);
+        }
+
+        return folded;
+    }
+
+    /// <summary>Legacy create from a Confluence-style name (import, page assign, workflows).</summary>
+    public static Label Create(string name, DateTimeOffset now) => Create(name, Guid.Empty, now);
+
+    public static Label Create(string name, Guid userId, DateTimeOffset now)
+    {
+        var token = Normalize(name);
+        return new()
+        {
+            Name = token,
+            DisplayName = token,
+            NormalizedName = FoldDisplay(token),
+            Slug = token,
+            IsActive = true,
+            CreatedBy = userId,
+            CreatedAt = now,
+            UpdatedBy = userId,
+            UpdatedAt = now,
+        };
+    }
+
+    /// <summary>Admin create with a display name; slug/name derived and frozen.</summary>
+    public static Label CreateFromDisplay(string displayName, string? description, string? color, Guid? parentId, int displayOrder, Guid userId, DateTimeOffset now)
+    {
+        var display = RequireDisplay(displayName);
+        var slug = SlugFromDisplay(display);
+        var label = new Label
+        {
+            Name = slug,
+            DisplayName = display,
+            NormalizedName = FoldDisplay(display),
+            Slug = slug,
+            ParentId = parentId is { } p && p != Guid.Empty ? p : null,
+            DisplayOrder = displayOrder,
+            IsActive = true,
+            CreatedBy = userId,
+            CreatedAt = now,
+            UpdatedBy = userId,
+            UpdatedAt = now,
+        };
+        label.SetDescription(description);
+        label.SetColor(color);
+        return label;
+    }
+
+    public void UpdateMeta(string displayName, string? description, string? color, int displayOrder, Guid userId, DateTimeOffset now)
+    {
+        DisplayName = RequireDisplay(displayName);
+        NormalizedName = FoldDisplay(DisplayName);
+        SetDescription(description);
+        SetColor(color);
+        DisplayOrder = displayOrder;
+        Touch(userId, now);
+    }
+
+    public void Move(Guid? parentId, int displayOrder, Guid userId, DateTimeOffset now)
+    {
+        ParentId = parentId is { } p && p != Guid.Empty ? p : null;
+        DisplayOrder = displayOrder;
+        Touch(userId, now);
+    }
+
+    public void Archive(Guid userId, DateTimeOffset now)
+    {
+        if (ArchivedAt is not null)
+        {
+            return;
+        }
+
+        ArchivedAt = now;
+        IsActive = false;
+        Touch(userId, now);
+    }
+
+    public void Restore(Guid userId, DateTimeOffset now)
+    {
+        ArchivedAt = null;
+        IsActive = true;
+        Touch(userId, now);
+    }
+
+    private void Touch(Guid userId, DateTimeOffset now)
+    {
+        UpdatedBy = userId;
+        UpdatedAt = now;
+    }
+
+    private void SetDescription(string? description)
+    {
+        var d = description?.Trim();
+        if (d is { Length: > MaxDescriptionLength })
+        {
+            throw new DomainException("label.description_too_long", "Description is too long.");
+        }
+
+        Description = string.IsNullOrEmpty(d) ? null : d;
+    }
+
+    private void SetColor(string? color)
+    {
+        var c = color?.Trim();
+        if (c is { Length: > MaxColorLength })
+        {
+            throw new DomainException("label.color_invalid", "Colour is not valid.");
+        }
+
+        Color = string.IsNullOrEmpty(c) ? null : c;
+    }
+
+    private static string RequireDisplay(string? displayName)
+    {
+        var d = (displayName ?? string.Empty).Trim();
+        if (d.Length is 0 or > MaxDisplayLength || d.Any(char.IsControl))
+        {
+            throw new DomainException("label.display_invalid", "Display name is required (max 200 characters).");
+        }
+
+        return d;
+    }
+
+    internal static string SlugFromDisplay(string display)
+    {
+        // Prefer letter/digit slug; if Normalize would fail on dashes, keep dashes (allowed).
+        var sb = new StringBuilder(display.Length);
+        var dash = false;
+        foreach (var ch in display.Normalize(NormalizationForm.FormKC).ToLowerInvariant())
+        {
+            if (char.IsLetterOrDigit(ch))
+            {
+                sb.Append(ch);
+                dash = false;
+            }
+            else if (!dash && sb.Length > 0)
+            {
+                sb.Append('-');
+                dash = true;
+            }
+
+            if (sb.Length >= MaxLength)
+            {
+                break;
+            }
+        }
+
+        var slug = sb.ToString().TrimEnd('-');
+        if (slug.Length == 0 || slug.Any(c => c is ',' or '#' or '/' or '\\' or '?' or '&' || char.IsWhiteSpace(c) || char.IsControl(c)))
+        {
+            throw new DomainException("label.invalid", "Could not derive a URL slug from the display name.");
+        }
+
+        return slug;
+    }
+}
+
+public sealed class LabelAlias : Entity, ITenantOwned
+{
+    public const int MaxAliasLength = 200;
+
+    private LabelAlias() { }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid LabelId { get; private set; }
+
+    public string Alias { get; private set; } = string.Empty;
+
+    public string NormalizedAlias { get; private set; } = string.Empty;
+
+    public Guid CreatedBy { get; private set; }
+
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public static LabelAlias Create(Guid labelId, string alias, Guid userId, DateTimeOffset now)
+    {
+        var a = (alias ?? string.Empty).Trim();
+        if (a.Length is 0 or > MaxAliasLength || a.Any(char.IsControl))
+        {
+            throw new DomainException("label.alias_invalid", "Alias is required (max 200 characters).");
+        }
+
+        var folded = Label.FoldDisplay(a);
+        if (folded.Length == 0)
+        {
+            throw new DomainException("label.alias_invalid", "Alias is required (max 200 characters).");
+        }
+
+        return new()
+        {
+            LabelId = labelId,
+            Alias = a,
+            NormalizedAlias = folded,
+            CreatedBy = userId,
+            CreatedAt = now,
+        };
+    }
 }
 
 public sealed class ContentLabel : ITenantOwned
@@ -394,6 +632,45 @@ public sealed class ContentLabel : ITenantOwned
 }
 
 /// <summary>A page template of one space, or of the whole tenant when <see cref="SpaceId"/> is null.</summary>
+/// <summary>A variable placeholder in a template (Confluence Blueprint style). Stored as JSON on the template.</summary>
+/// <param name="Key">Token in the document, e.g. <c>{{project_name}}</c>.</param>
+/// <param name="Label">Human-readable prompt shown in the fill-in form.</param>
+/// <param name="Kind">Input type: <c>text</c>, <c>number</c>, <c>date</c>, <c>multiline</c>.</param>
+/// <param name="Required">Whether the field must be filled before creating the page.</param>
+/// <param name="DefaultValue">Pre-filled default.</param>
+public sealed record TemplateVariable(string Key, string Label, string Kind, bool Required, string? DefaultValue)
+{
+    public const string KindText = "text";
+    public const string KindMultiline = "multiline";
+    public const string KindNumber = "number";
+    public const string KindDate = "date";
+
+    private static readonly HashSet<string> ValidKinds = new(StringComparer.Ordinal) { KindText, KindMultiline, KindNumber, KindDate };
+
+    public static TemplateVariable Validate(string? key, string? label, string? kind, bool required, string? defaultValue)
+    {
+        var k = (key ?? string.Empty).Trim();
+        if (k.Length is 0 or > 100 || !System.Text.RegularExpressions.Regex.IsMatch(k, @"^[a-z][a-z0-9_]*$"))
+        {
+            throw new DomainException("template_variable.key_invalid", "Variable key must be lowercase letters, digits and underscores, starting with a letter (max 100 chars).");
+        }
+
+        var l = (label ?? string.Empty).Trim();
+        if (l.Length is 0 or > 200)
+        {
+            throw new DomainException("template_variable.label_invalid", "Variable label is required (max 200 chars).");
+        }
+
+        var t = (kind ?? KindText).Trim().ToLowerInvariant();
+        if (!ValidKinds.Contains(t))
+        {
+            throw new DomainException("template_variable.kind_invalid", $"Variable kind must be one of: {string.Join(", ", ValidKinds)}.");
+        }
+
+        return new TemplateVariable(k, l, t, required, string.IsNullOrWhiteSpace(defaultValue) ? null : defaultValue.Trim());
+    }
+}
+
 public sealed class Template : Entity, ITenantOwned
 {
     public const int MaxNameLength = 200;
@@ -412,6 +689,9 @@ public sealed class Template : Entity, ITenantOwned
 
     public int SchemaVersion { get; private set; }
 
+    /// <summary>Variable definitions stored as JSON. Null means no variables.</summary>
+    public string? VariablesJson { get; private set; }
+
     public Guid CreatedBy { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
@@ -422,15 +702,39 @@ public sealed class Template : Entity, ITenantOwned
 
     public int Revision { get; private set; } = 1;
 
-    public static Template Create(Guid? spaceId, string name, string? description, RaaviDocument body, Guid userId, DateTimeOffset now)
+    public IReadOnlyList<TemplateVariable> GetVariables()
+    {
+        if (string.IsNullOrWhiteSpace(VariablesJson))
+        {
+            return [];
+        }
+
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<List<TemplateVariable>>(VariablesJson) ?? [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    public void SetVariables(IReadOnlyList<TemplateVariable>? variables)
+    {
+        VariablesJson = variables is { Count: > 0 }
+            ? System.Text.Json.JsonSerializer.Serialize(variables)
+            : null;
+    }
+
+    public static Template Create(Guid? spaceId, string name, string? description, RaaviDocument body, Guid userId, DateTimeOffset now, IReadOnlyList<TemplateVariable>? variables = null)
     {
         var t = new Template { SpaceId = spaceId, CreatedBy = userId, CreatedAt = now };
-        t.Update(name, description, body, userId, now);
+        t.Update(name, description, body, userId, now, variables);
         t.Revision = 1;
         return t;
     }
 
-    public void Update(string name, string? description, RaaviDocument body, Guid userId, DateTimeOffset now)
+    public void Update(string name, string? description, RaaviDocument body, Guid userId, DateTimeOffset now, IReadOnlyList<TemplateVariable>? variables = null)
     {
         ArgumentNullException.ThrowIfNull(body);
         var n = (name ?? string.Empty).Trim();
@@ -449,6 +753,7 @@ public sealed class Template : Entity, ITenantOwned
         Description = string.IsNullOrEmpty(d) ? null : d;
         ContentJson = body.Json;
         SchemaVersion = body.SchemaVersion;
+        SetVariables(variables);
         UpdatedBy = userId;
         UpdatedAt = now;
         Revision++;
@@ -468,6 +773,9 @@ public sealed class ActivityEntry : ITenantOwned
 
     public Guid? ContentId { get; private set; }
 
+    /// <summary>When set, the entry belongs to a WorkTask (B4 collaboration / task.* events).</summary>
+    public Guid? TaskId { get; private set; }
+
     public Guid ActorId { get; private set; }
 
     /// <summary>Event type, e.g. <c>page.updated</c>.</summary>
@@ -480,6 +788,37 @@ public sealed class ActivityEntry : ITenantOwned
 
     public DateTimeOffset OccurredAt { get; private set; }
 
-    public static ActivityEntry Create(Guid id, Guid spaceId, Guid? contentId, Guid actorId, string kind, string title, int? version, DateTimeOffset at) =>
-        new() { Id = id, SpaceId = spaceId, ContentId = contentId, ActorId = actorId, Kind = kind, Title = title, VersionNumber = version, OccurredAt = at };
+    public static ActivityEntry Create(Guid id, Guid spaceId, Guid? contentId, Guid actorId, string kind, string title, int? version, DateTimeOffset at, Guid? taskId = null) =>
+        new() { Id = id, SpaceId = spaceId, ContentId = contentId, TaskId = taskId, ActorId = actorId, Kind = kind, Title = title, VersionNumber = version, OccurredAt = at };
+}
+
+/// <summary>
+/// One anonymous page-view event (ADR-051). Stored with 1-hour granularity buckets
+/// to avoid high-cardinality rows; the same viewer only increments the bucket once per hour.
+/// </summary>
+public sealed class PageViewBucket : ITenantOwned
+{
+    private PageViewBucket() { }
+
+    public Guid Id { get; private set; }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid ContentId { get; private set; }
+
+    /// <summary>UTC hour the bucket belongs to (minutes/seconds zeroed).</summary>
+    public DateTimeOffset BucketHour { get; private set; }
+
+    public int Views { get; private set; }
+
+    public void Increment() => Views++;
+
+    public static PageViewBucket Create(Guid contentId, Guid tenantId, DateTimeOffset bucketHour) => new()
+    {
+        Id = Guid.NewGuid(),
+        ContentId = contentId,
+        TenantId = tenantId,
+        BucketHour = bucketHour,
+        Views = 1,
+    };
 }

@@ -46,13 +46,13 @@ export interface CommentsResponse {
   watching: boolean
   reactions: string[]
 }
-export type NotificationKind = 'mention' | 'comment.reply' | 'comment.created' | 'comment.resolved' | 'page.published'
+export type NotificationKind = 'mention' | 'comment.reply' | 'comment.created' | 'comment.resolved' | 'page.published' | 'calendar.reminder'
 export interface AppNotification {
   id: string
   kind: NotificationKind
   spaceId: string
   spaceKey: string | null
-  contentId: string
+  contentId: string | null
   commentId: string | null
   actorId: string
   actorName: string | null
@@ -81,6 +81,7 @@ export const notificationsApi = {
   unreadCount: () => api<{ count: number }>('GET', '/notifications/unread-count'),
   markRead: (id: string) => api<void>('POST', `/notifications/${enc(id)}/read`),
   markAllRead: () => api<void>('POST', '/notifications/read-all'),
-  preferences: () => api<{ emailEnabled: boolean; emailAvailable: boolean }>('GET', '/notifications/preferences'),
-  setPreferences: (emailEnabled: boolean) => api<{ emailEnabled: boolean; emailAvailable: boolean }>('PUT', '/notifications/preferences', { emailEnabled }),
+  preferences: () => api<{ emailEnabled: boolean; emailAvailable: boolean; browserPushEnabled: boolean; browserPushAvailable: boolean }>('GET', '/notifications/preferences'),
+  setPreferences: (emailEnabled: boolean, browserPushEnabled = true) =>
+    api<{ emailEnabled: boolean; emailAvailable: boolean; browserPushEnabled: boolean; browserPushAvailable: boolean }>('PUT', '/notifications/preferences', { emailEnabled, browserPushEnabled }),
 }

@@ -3,6 +3,7 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Raavi.Application.Abstractions.Email;
 using Raavi.Application.Abstractions.Identity;
+using Raavi.Application.Abstractions.Notifications;
 using Raavi.Application.Abstractions.Tenancy;
 using Raavi.Application.Abstractions.Time;
 using Raavi.Application.Common;
@@ -15,14 +16,18 @@ using Raavi.Wiki.Security;
 namespace Raavi.Wiki.Application;
 
 public sealed record NotificationDto(
-    Guid Id, string Kind, Guid SpaceId, string? SpaceKey, Guid ContentId, Guid? CommentId, Guid ActorId, string? ActorName,
+    Guid Id, string Kind, Guid SpaceId, string? SpaceKey, Guid? ContentId, Guid? CommentId, Guid ActorId, string? ActorName,
     string Title, string Excerpt, DateTimeOffset CreatedAt, DateTimeOffset? ReadAt);
 
 public sealed record NotificationListDto(IReadOnlyList<NotificationDto> Items, int UnreadCount);
 
-public sealed record NotificationPreferencesDto(bool EmailEnabled, bool EmailAvailable);
+public sealed record NotificationPreferencesDto(bool EmailEnabled, bool EmailAvailable, bool BrowserPushEnabled, bool BrowserPushAvailable);
 
-public sealed record UpdateNotificationPreferencesRequest(bool EmailEnabled);
+public sealed record UpdateNotificationPreferencesRequest(bool EmailEnabled, bool BrowserPushEnabled = true);
+
+public sealed record PushSubscribeRequest(string Endpoint, string P256dh, string Auth);
+
+public sealed record PushUnsubscribeRequest(string Endpoint);
 
 /// <summary>Payload of the e-mail step: the notifications of one source event that still need an e-mail.</summary>
 public sealed record NotificationEmailEvent(Guid SourceEventId);
@@ -44,12 +49,14 @@ public sealed class NotificationFanOut(
     IPrincipalDirectory directory,
     ContentProviderRegistry providers,
     IEmailSender email,
-    IClock clock) : IOutboxHandler
+    IClock clock,
+    IWebPushSender? webPush = null) : IOutboxHandler
 {
     public const int MaxRecipients = 500;
 
     public bool CanHandle(string eventType) =>
-        eventType is CommentEventTypes.Created or CommentEventTypes.Resolved or WikiEventTypes.ContentPublished or WikiEventTypes.ContentCreated;
+        eventType is CommentEventTypes.Created or CommentEventTypes.Resolved or WikiEventTypes.ContentPublished or WikiEventTypes.ContentCreated
+            or TaskCommentEventTypes.Created or TaskCommentEventTypes.MentionsAdded or TaskCommentEventTypes.AttachmentAdded;
 
     public async Task HandleAsync(OutboxEvent outboxEvent, CancellationToken cancellationToken)
     {
@@ -57,6 +64,12 @@ public sealed class NotificationFanOut(
         var ct = cancellationToken;
         if (await db.Notifications.AnyAsync(n => n.EventId == outboxEvent.Id, ct).ConfigureAwait(false))
         {
+            return;
+        }
+
+        if (outboxEvent.Type is TaskCommentEventTypes.Created or TaskCommentEventTypes.MentionsAdded or TaskCommentEventTypes.AttachmentAdded)
+        {
+            await HandleTaskAsync(outboxEvent, ct).ConfigureAwait(false);
             return;
         }
 
@@ -170,15 +183,172 @@ public sealed class NotificationFanOut(
         }
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        if (webPush is { IsEnabled: true })
+        {
+            var pageUrl = $"/spaces/{space.Key}/pages/{node.Id}";
+            await SendBrowserPushAsync(candidates, recipients, node.Title, excerpt, pageUrl, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task SendBrowserPushAsync(List<Guid> userIds, Dictionary<Guid, string> kindMap, string title, string excerpt, string url, CancellationToken ct)
+    {
+        if (webPush is null || !webPush.IsEnabled)
+        {
+            return;
+        }
+
+        var pushPrefs = await db.NotificationPreferences.AsNoTracking()
+            .Where(p => userIds.Contains(p.UserId) && p.BrowserPushEnabled)
+            .Select(p => p.UserId)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        // users with no preference row default to push enabled
+        var pushEnabled = userIds.Where(id => !db.NotificationPreferences.Local.Any(p => p.UserId == id) || pushPrefs.Contains(id)).ToList();
+
+        if (pushEnabled.Count == 0)
+        {
+            return;
+        }
+
+        var subs = await db.PushSubscriptions.AsNoTracking()
+            .Where(s => pushEnabled.Contains(s.UserId))
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var staleEndpoints = new List<Guid>();
+        foreach (var sub in subs)
+        {
+            try
+            {
+                var ok = await webPush.SendAsync(sub.Endpoint, sub.P256dh, sub.Auth, title, excerpt, url, ct).ConfigureAwait(false);
+                if (!ok)
+                {
+                    staleEndpoints.Add(sub.Id);
+                }
+            }
+            catch
+            {
+                // push delivery is best-effort
+            }
+        }
+
+        if (staleEndpoints.Count > 0)
+        {
+            await db.PushSubscriptions.Where(s => staleEndpoints.Contains(s.Id)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Task collaboration notify (ADR-056): only when the task has a linked page (ContentId) so Notification.ContentId stays valid.
+    /// Mentions always notify; watchers get comment/attachment kinds. View is re-checked on the linked page + space.
+    /// </summary>
+    private async Task HandleTaskAsync(OutboxEvent outboxEvent, CancellationToken ct)
+    {
+        var e = outboxEvent.Payload<TaskCommentEvent>();
+        if (e.ContentId is not { } contentId)
+        {
+            return;
+        }
+
+        var now = clock.UtcNow;
+        var recipients = new Dictionary<Guid, string>();
+        var direct = new HashSet<Guid>();
+        if (outboxEvent.Type is TaskCommentEventTypes.Created or TaskCommentEventTypes.MentionsAdded)
+        {
+            foreach (var m in e.Mentions)
+            {
+                recipients.TryAdd(m, NotificationKinds.Mention);
+                direct.Add(m);
+            }
+        }
+
+        if (outboxEvent.Type == TaskCommentEventTypes.Created)
+        {
+            if (e.IsReply && e.ThreadId != Guid.Empty)
+            {
+                foreach (var p in await TaskParticipantsAsync(e.ThreadId, ct).ConfigureAwait(false))
+                {
+                    recipients.TryAdd(p, NotificationKinds.Reply);
+                }
+            }
+
+            foreach (var w in await TaskWatchersAsync(e.TaskId, ct).ConfigureAwait(false))
+            {
+                recipients.TryAdd(w, NotificationKinds.Comment);
+            }
+        }
+        else if (outboxEvent.Type == TaskCommentEventTypes.AttachmentAdded)
+        {
+            foreach (var w in await TaskWatchersAsync(e.TaskId, ct).ConfigureAwait(false))
+            {
+                recipients.TryAdd(w, NotificationKinds.Comment);
+            }
+        }
+
+        recipients.Remove(e.ActorId);
+        var node = await db.Nodes.AsNoTracking().FirstOrDefaultAsync(n => n.Id == contentId, ct).ConfigureAwait(false);
+        if (node is null || node.Status != ContentStatus.Current || recipients.Count == 0)
+        {
+            return;
+        }
+
+        var muted = await db.TaskWatchers.AsNoTracking()
+            .Where(w => w.TaskId == e.TaskId && w.State == WatchState.Muted).Select(w => w.UserId).ToListAsync(ct).ConfigureAwait(false);
+        foreach (var m in muted.Where(m => !direct.Contains(m)))
+        {
+            recipients.Remove(m);
+        }
+
+        var space = await db.Spaces.AsNoTracking().FirstAsync(s => s.Id == node.SpaceId, ct).ConfigureAwait(false);
+        var provider = providers.Get(node.ContentType);
+        var candidates = recipients.Keys.Take(MaxRecipients).ToList();
+        var contacts = await directory.GetContactsAsync(candidates, ct).ConfigureAwait(false);
+        var prefs = await db.NotificationPreferences.AsNoTracking().Where(p => candidates.Contains(p.UserId)).ToDictionaryAsync(p => p.UserId, p => p.EmailEnabled, ct).ConfigureAwait(false);
+        var anyEmail = false;
+        var commentId = e.CommentId == Guid.Empty ? (Guid?)null : e.CommentId;
+        foreach (var userId in candidates.Where(contacts.ContainsKey))
+        {
+            var principal = await directory.GetPrincipalAsync(userId, fresh: true, ct).ConfigureAwait(false);
+            var spaceRights = await authz.GetSpaceRightsAsync(space, principal, ct).ConfigureAwait(false);
+            if (!spaceRights.CanView)
+            {
+                continue;
+            }
+
+            var rights = await authz.GetContentRightsAsync(node, spaceRights, provider, principal, ct).ConfigureAwait(false);
+            if (!rights.CanView)
+            {
+                continue;
+            }
+
+            var sendEmail = email.IsEnabled && prefs.GetValueOrDefault(userId, true) && contacts[userId].VerifiedEmail is not null;
+            anyEmail |= sendEmail;
+            db.Notifications.Add(Notification.Create(outboxEvent.Id, userId, recipients[userId], e.SpaceId, contentId, commentId, e.ActorId, e.Title, e.Excerpt, sendEmail, now));
+        }
+
+        if (anyEmail)
+        {
+            db.Outbox.Add(OutboxMessage.Create(db.CurrentTenantId, NotificationEventTypes.Email, new NotificationEmailEvent(outboxEvent.Id), now));
+        }
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
     private async Task<List<Guid>> WatchersAsync(Guid contentId, CancellationToken ct) =>
         await db.Watches.AsNoTracking().Where(w => w.ContentId == contentId && w.State == WatchState.Watching)
             .Select(w => w.UserId).Take(MaxRecipients).ToListAsync(ct).ConfigureAwait(false);
 
+    private async Task<List<Guid>> TaskWatchersAsync(Guid taskId, CancellationToken ct) =>
+        await db.TaskWatchers.AsNoTracking().Where(w => w.TaskId == taskId && w.State == WatchState.Watching)
+            .Select(w => w.UserId).Take(MaxRecipients).ToListAsync(ct).ConfigureAwait(false);
+
     private async Task<List<Guid>> ParticipantsAsync(Guid threadId, CancellationToken ct) =>
         await db.Comments.AsNoTracking().Where(c => c.ThreadId == threadId && c.DeletedAt == null)
             .Where(c => c.AuthorId != null).Select(c => c.AuthorId!.Value).Distinct().Take(MaxRecipients).ToListAsync(ct).ConfigureAwait(false);
+
+    private async Task<List<Guid>> TaskParticipantsAsync(Guid threadId, CancellationToken ct) =>
+        await db.TaskComments.AsNoTracking().Where(c => c.ThreadId == threadId && c.DeletedAt == null)
+            .Select(c => c.AuthorId).Distinct().Take(MaxRecipients).ToListAsync(ct).ConfigureAwait(false);
 }
 
 /// <summary>
@@ -229,8 +399,10 @@ public sealed class NotificationEmailer(
                 continue;
             }
 
-            var link = new Uri(baseUrl, $"/spaces/{Uri.EscapeDataString(spaceKeys.GetValueOrDefault(n.SpaceId, string.Empty))}/pages/{n.ContentId:D}"
-                + (n.CommentId is { } c ? $"#comment-{c:D}" : string.Empty));
+            var link = n.ContentId.HasValue
+                ? new Uri(baseUrl, $"/spaces/{Uri.EscapeDataString(spaceKeys.GetValueOrDefault(n.SpaceId, string.Empty))}/pages/{n.ContentId.Value:D}"
+                    + (n.CommentId is { } c ? $"#comment-{c:D}" : string.Empty))
+                : new Uri(baseUrl, "/calendar");
             var message = NotificationEmailTemplate.Build(n, contact, actors.GetValueOrDefault(n.ActorId) ?? "—", link);
             await sender.SendAsync(message, ct).ConfigureAwait(false);
             n.Emailed(EmailDelivery.Sent, clock.UtcNow);
@@ -285,7 +457,7 @@ public static class NotificationEmailTemplate
 }
 
 /// <summary>The signed-in user's notification inbox and preferences (current tenant only).</summary>
-public sealed class NotificationService(WikiDbContext db, WikiAuthorizer authz, IPrincipalDirectory directory, IEmailSender email, ICurrentUser current, IClock clock)
+public sealed class NotificationService(WikiDbContext db, WikiAuthorizer authz, IPrincipalDirectory directory, IEmailSender email, ICurrentUser current, IClock clock, IWebPushSender? webPush = null)
 {
     public const int PageSize = 30;
     public const int MaxUnreadCounted = 99;
@@ -307,8 +479,12 @@ public sealed class NotificationService(WikiDbContext db, WikiAuthorizer authz, 
         var rows = await query.OrderByDescending(n => n.CreatedAt).Take(PageSize * 2).ToListAsync(ct).ConfigureAwait(false);
 
         // Titles are snapshots: hide notifications about content the user can no longer view.
-        var viewable = await authz.FilterViewableAsync(rows.Select(r => (r.ContentId, r.SpaceId)).Distinct().ToList(), ct).ConfigureAwait(false);
-        rows = rows.Where(r => viewable.Contains(r.ContentId)).Take(PageSize).ToList();
+        // Calendar reminders (no ContentId) are always visible — the user owns their own reminders.
+        var withContent = rows.Where(r => r.ContentId.HasValue).ToList();
+        var viewable = withContent.Count > 0
+            ? await authz.FilterViewableAsync(withContent.Select(r => (r.ContentId!.Value, r.SpaceId)).Distinct().ToList(), ct).ConfigureAwait(false)
+            : [];
+        rows = rows.Where(r => !r.ContentId.HasValue || viewable.Contains(r.ContentId.Value)).Take(PageSize).ToList();
         var actors = await directory.GetUserNamesAsync(rows.Select(r => r.ActorId).Distinct().ToList(), ct).ConfigureAwait(false);
         var spaceIds = rows.Select(r => r.SpaceId).Distinct().ToList();
         var keys = await db.Spaces.AsNoTracking().Where(s => spaceIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Key, ct).ConfigureAwait(false);
@@ -328,8 +504,11 @@ public sealed class NotificationService(WikiDbContext db, WikiAuthorizer authz, 
             return 0;
         }
 
-        var viewable = await authz.FilterViewableAsync(unread.Select(u => (u.ContentId, u.SpaceId)).Distinct().ToList(), ct).ConfigureAwait(false);
-        return Math.Min(MaxUnreadCounted, unread.Count(u => viewable.Contains(u.ContentId)));
+        var withContent = unread.Where(u => u.ContentId.HasValue).ToList();
+        var viewable = withContent.Count > 0
+            ? await authz.FilterViewableAsync(withContent.Select(u => (u.ContentId!.Value, u.SpaceId)).Distinct().ToList(), ct).ConfigureAwait(false)
+            : [];
+        return Math.Min(MaxUnreadCounted, unread.Count(u => !u.ContentId.HasValue || viewable.Contains(u.ContentId!.Value)));
     }
 
     public async Task<Result> MarkReadAsync(Guid id, CancellationToken ct)
@@ -358,7 +537,7 @@ public sealed class NotificationService(WikiDbContext db, WikiAuthorizer authz, 
     {
         var me = current.UserId;
         var pref = await db.NotificationPreferences.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == me, ct).ConfigureAwait(false);
-        return new NotificationPreferencesDto(pref?.EmailEnabled ?? true, email.IsEnabled);
+        return new NotificationPreferencesDto(pref?.EmailEnabled ?? true, email.IsEnabled, pref?.BrowserPushEnabled ?? true, webPush?.IsEnabled ?? false);
     }
 
     public async Task<NotificationPreferencesDto> SetPreferencesAsync(UpdateNotificationPreferencesRequest request, CancellationToken ct)
@@ -373,7 +552,30 @@ public sealed class NotificationService(WikiDbContext db, WikiAuthorizer authz, 
         }
 
         pref.SetEmail(request.EmailEnabled, clock.UtcNow);
+        pref.SetBrowserPush(request.BrowserPushEnabled, clock.UtcNow);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return new NotificationPreferencesDto(pref.EmailEnabled, email.IsEnabled);
+        return new NotificationPreferencesDto(pref.EmailEnabled, email.IsEnabled, pref.BrowserPushEnabled, webPush?.IsEnabled ?? false);
+    }
+
+    public async Task SubscribePushAsync(PushSubscribeRequest req, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(req);
+        var me = current.UserId;
+        var tenantId = db.CurrentTenantId;
+        var existing = await db.PushSubscriptions.FirstOrDefaultAsync(s => s.UserId == me && s.Endpoint == req.Endpoint, ct).ConfigureAwait(false);
+        if (existing is not null)
+        {
+            return;
+        }
+
+        db.PushSubscriptions.Add(PushSubscription.Create(me, req.Endpoint, req.P256dh, req.Auth, clock.UtcNow));
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task UnsubscribePushAsync(PushUnsubscribeRequest req, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(req);
+        var me = current.UserId;
+        await db.PushSubscriptions.Where(s => s.UserId == me && s.Endpoint == req.Endpoint).ExecuteDeleteAsync(ct).ConfigureAwait(false);
     }
 }

@@ -57,6 +57,20 @@ public sealed partial class Space : Entity, ITenantOwned
     /// <summary>Publishing needs a space administrator's approval (ADR-019 approval foundation).</summary>
     public bool RequirePublishApproval { get; private set; }
 
+    public bool ShowPageGovernance { get; private set; } = true;
+
+    public bool ShowPageRelationships { get; private set; } = true;
+
+    public bool ShowPageRelatedTasks { get; private set; } = true;
+
+    public bool ShowPageApprovals { get; private set; } = true;
+
+    /// <summary>Default direction applied to the page-body element. 'auto' | 'ltr' | 'rtl'. Defaults to 'auto'.</summary>
+    public string PageBodyDirection { get; private set; } = "auto";
+
+    /// <summary>Extra CSS class(es) added to the page-body element (space-admins only, max 128 chars).</summary>
+    public string? PageBodyExtraClass { get; private set; }
+
     /// <summary>Import provenance (e.g. <c>confluence:ab12cd34ef56</c>) and the space's identifier in the source; null for native spaces.</summary>
     public string? SourceSystem { get; private set; }
 
@@ -74,6 +88,26 @@ public sealed partial class Space : Entity, ITenantOwned
     {
         EnsureActive();
         RequirePublishApproval = required;
+        Touch(userId, now);
+    }
+
+    public void SetPresentation(string direction, string? extraClass, Guid userId, DateTimeOffset now)
+    {
+        EnsureActive();
+        var d = direction?.Trim() ?? "auto";
+        PageBodyDirection = d is "ltr" or "rtl" ? d : "auto";
+        var c = extraClass?.Trim();
+        PageBodyExtraClass = string.IsNullOrWhiteSpace(c) ? null : c[..Math.Min(c.Length, 128)];
+        Touch(userId, now);
+    }
+
+    public void SetPageSidebarPanels(bool showGovernance, bool showRelationships, bool showRelatedTasks, bool showApprovals, Guid userId, DateTimeOffset now)
+    {
+        EnsureActive();
+        ShowPageGovernance = showGovernance;
+        ShowPageRelationships = showRelationships;
+        ShowPageRelatedTasks = showRelatedTasks;
+        ShowPageApprovals = showApprovals;
         Touch(userId, now);
     }
 
@@ -165,4 +199,90 @@ public sealed partial class Space : Entity, ITenantOwned
 
     [GeneratedRegex("^[A-Z][A-Z0-9]{1,31}$", RegexOptions.CultureInvariant)]
     private static partial Regex KeyPattern();
+}
+
+/// <summary>A quick link (shortcut) added to a space's sidebar by its administrators.</summary>
+public sealed class SpaceShortcut : Entity, ITenantOwned
+{
+    public const int MaxLabelLength = 200;
+    public const int MaxHrefLength = 2000;
+    public const int MaxIconLength = 100;
+
+    private SpaceShortcut() { }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid SpaceId { get; private set; }
+
+    public int Order { get; set; }
+
+    public string Label { get; private set; } = string.Empty;
+
+    public string Href { get; private set; } = string.Empty;
+
+    /// <summary>PrimeIcons class name or empty string.</summary>
+    public string? Icon { get; private set; }
+
+    public static SpaceShortcut Create(Guid tenantId, Guid spaceId, int order, string label, string href, string? icon)
+    {
+        var l = label?.Trim() ?? string.Empty;
+        if (l.Length is 0 or > MaxLabelLength)
+        {
+            throw new DomainException("shortcut.label_invalid", "Shortcut label is required (max 200 characters).");
+        }
+
+        var h = href?.Trim() ?? string.Empty;
+        if (h.Length is 0 or > MaxHrefLength || !IsValidHref(h))
+        {
+            throw new DomainException("shortcut.href_invalid", "Shortcut URL is required and must be a valid http/https/relative URL.");
+        }
+
+        return new SpaceShortcut
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            SpaceId = spaceId,
+            Order = order,
+            Label = l,
+            Href = h,
+            Icon = string.IsNullOrWhiteSpace(icon) ? null : icon.Trim()[..Math.Min(icon.Trim().Length, MaxIconLength)],
+        };
+    }
+
+    private static bool IsValidHref(string href)
+    {
+        if (href.StartsWith('/'))
+        {
+            return !href.StartsWith("//", StringComparison.Ordinal);
+        }
+
+        if (href.StartsWith('#'))
+        {
+            return true;
+        }
+        try
+        {
+            var u = new Uri(href);
+            return u.Scheme is "http" or "https";
+        }
+        catch
+        {
+            return false;
+        }
+    }
+}
+
+/// <summary>Blog-post metadata (author prominence, featured flag). The page body is stored in wiki.content via the normal page pipeline.</summary>
+public sealed class BlogMeta : Entity, ITenantOwned
+{
+    private BlogMeta() { }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid ContentId { get; private set; }
+
+    public bool Featured { get; set; }
+
+    public static BlogMeta Create(Guid tenantId, Guid contentId) =>
+        new() { Id = Guid.NewGuid(), TenantId = tenantId, ContentId = contentId };
 }

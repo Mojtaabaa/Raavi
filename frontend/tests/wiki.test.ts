@@ -19,7 +19,16 @@ import { fakeFetch, json, problem, type Handler } from './support/fakeApi'
 
 const tenantCtx = {
   kind: 'tenant',
-  tenant: { slug: 'acme', displayName: { fa: 'اکمی', en: 'Acme' }, defaultLocale: 'en', timeZone: 'UTC', calendar: 'gregorian', branding: { primaryColor: null, secondaryColor: null, welcomeMessageFa: null, welcomeMessageEn: null } },
+  tenant: {
+    slug: 'acme',
+    displayName: { fa: 'اکمی', en: 'Acme' },
+    defaultLocale: 'en',
+    timeZone: 'UTC',
+    calendar: 'gregorian',
+    branding: { primaryColor: null, secondaryColor: null, welcomeMessageFa: null, welcomeMessageEn: null },
+    features: {},
+    presentation: { pageBodyExtraClass: null, pageBodyDirection: 'auto', pageBodyExtraCss: null, googleAnalyticsMeasurementId: null },
+  },
 }
 const me = { id: 'u1', displayName: 'Sara', email: 's@x.io', preferredLocale: 'en', hostKind: 'tenant', isTenantAdministrator: false, isSystemAdministrator: false, provider: 'local' }
 const space = {
@@ -30,9 +39,14 @@ const space = {
 const rights = { canEdit: false, canCreateChild: false, canMove: false, canArchive: false, canDelete: false, canRestrict: false, canPublish: false, canApprove: false, canComment: false, canModerateComments: false }
 const page: Page = {
   id: 'p1', spaceId: 's1', spaceKey: 'ENG', spaceName: 'Engineering', parentId: 'a', contentType: 'page', title: 'Runbook', slug: 'runbook', status: 'Current',
-  body: textToDoc('<script>alert(1)</script>\nSecond line'), version: 3, labels: ['ops'], breadcrumbs: [{ id: 'a', title: 'Operations', contentType: 'page' }],
+  body: textToDoc('<script>alert(1)</script>\nSecond line'), version: 3, publishedChangeSummary: null, labels: ['ops'], breadcrumbs: [{ id: 'a', title: 'Operations', contentType: 'page' }],
   isRestricted: true, createdBy: 'u1', createdByName: 'Sara', createdAt: '2026-11-07T08:00:00Z', updatedBy: 'u1', updatedByName: 'Sara', updatedAt: '2026-11-07T08:00:00Z',
   revision: 3, rights, publishedAt: '2026-11-07T08:00:00Z', hasDraft: false, draftUpdatedAt: null, scheduledPublishAt: null, pendingApproval: false, requirePublishApproval: false,
+  governance: null,
+  showPageGovernance: true,
+  showPageRelationships: true,
+  showPageRelatedTasks: true,
+  showPageApprovals: true,
 }
 
 function withETag(body: unknown, etag: string): Response {
@@ -137,7 +151,7 @@ describe('wiki views', () => {
       'GET /api/v1/editor/link-rewrites': () => json([{ prefix: 'vianna', baseUrl: 'https://svn.viannacloud.ir' }]),
     })
     await new Promise((r) => setTimeout(r, 400)) // the editor's initial normalisation is not a user change
-    const editor = wrapper.findComponent(RaaviEditor).vm.editor as Editor
+    const editor = wrapper.findComponent(RaaviEditor).vm.editor as unknown as Editor
     expect(editor.isEditable).toBe(true)
     editor.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'changed text' }] }] }, { emitUpdate: true })
     await new Promise((r) => setTimeout(r, 1700)) // autosave debounce

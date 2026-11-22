@@ -1,0 +1,19 @@
+{
+  "id": "raavi.excerpt",
+  "name": "excerpt",
+  "version": 1,
+  "kind": "node",
+  "group": "block",
+  "content": "block+",
+  "atom": false,
+  "attributes": {
+    "named": {
+      "type": "string",
+      "maxLength": 100,
+      "default": ""
+    }
+  },
+  "search": "text",
+  "insertable": true,
+  "migrations": []
+}

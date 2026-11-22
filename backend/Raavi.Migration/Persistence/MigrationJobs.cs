@@ -205,6 +205,8 @@ public sealed class MigrationDbContext(DbContextOptions<MigrationDbContext> opti
 
     public DbSet<MigrationEvent> Events => Set<MigrationEvent>();
 
+    public DbSet<TenantConfluenceConnection> ConfluenceConnections => Set<TenantConfluenceConnection>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
@@ -225,6 +227,17 @@ public sealed class MigrationDbContext(DbContextOptions<MigrationDbContext> opti
             b.Ignore(x => x.IsActive);
             b.Ignore(x => x.IsFinished);
             b.HasIndex(x => new { x.TenantId, x.CreatedAt });
+        });
+
+        modelBuilder.Entity<TenantConfluenceConnection>(b =>
+        {
+            b.ToTable("ConfluenceConnections", HistorySchema);
+            b.HasKey(x => x.Id).IsClustered(false);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.HasIndex(x => x.TenantId).IsUnique().IsClustered();
+            b.Property(x => x.BaseUrl).HasMaxLength(TenantConfluenceConnection.MaxUrlLength);
+            b.Property(x => x.ProtectedToken).HasMaxLength(TenantConfluenceConnection.MaxProtectedTokenLength);
+            b.Property(x => x.RowVersion).IsRowVersion();
         });
 
         modelBuilder.Entity<MigrationEvent>(b =>

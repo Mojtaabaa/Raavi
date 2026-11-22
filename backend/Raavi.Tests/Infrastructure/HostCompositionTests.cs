@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Raavi.Infrastructure;
 using Raavi.Infrastructure.Jobs;
 using Raavi.Identity;
+using Raavi.Integrations;
 using Raavi.Tenancy;
 using Raavi.Wiki;
 
@@ -27,6 +28,7 @@ public sealed class HostCompositionTests(SqlServerFixture fx)
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddIdentityCore(builder.Configuration);
         builder.Services.AddWikiModule(builder.Configuration, runOutboxPoller: true);
+        builder.Services.AddIntegrationsModule(builder.Configuration, runOutboxPoller: true);
 
         using var provider = builder.Services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
         Assert.NotNull(provider.GetRequiredService<Hangfire.IRecurringJobManager>());

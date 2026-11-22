@@ -400,6 +400,38 @@ namespace Raavi.Tenancy.Persistence.Migrations
                     b.ToTable("TenantDomains", "system");
                 });
 
+            modelBuilder.Entity("Raavi.Tenancy.Domain.TenantFeatureFlags", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DisabledJson")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(4000)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId")
+                        .IsUnique();
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId"));
+
+                    b.ToTable("TenantFeatureFlags", "system");
+                });
+
             modelBuilder.Entity("Raavi.Tenancy.Domain.TenantLogo", b =>
                 {
                     b.Property<Guid>("Id")
@@ -483,6 +515,53 @@ namespace Raavi.Tenancy.Persistence.Migrations
                     b.ToTable("TenantSettings", "system");
                 });
 
+            modelBuilder.Entity("Raavi.Tenancy.Domain.TenantWebPresentation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("GoogleAnalyticsMeasurementId")
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("PageBodyDirection")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("PageBodyExtraClass")
+                        .HasMaxLength(128)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<string>("PageBodyExtraCss")
+                        .HasMaxLength(8000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId")
+                        .IsUnique();
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId"));
+
+                    b.ToTable("TenantWebPresentation", "system");
+                });
+
             modelBuilder.Entity("Raavi.Tenancy.Domain.TenantAuditLog", b =>
                 {
                     b.HasOne("Raavi.Tenancy.Domain.Tenant", null)
@@ -510,6 +589,15 @@ namespace Raavi.Tenancy.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Raavi.Tenancy.Domain.TenantFeatureFlags", b =>
+                {
+                    b.HasOne("Raavi.Tenancy.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Raavi.Tenancy.Domain.TenantLogo", b =>
                 {
                     b.HasOne("Raavi.Tenancy.Domain.Tenant", null)
@@ -520,6 +608,15 @@ namespace Raavi.Tenancy.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Raavi.Tenancy.Domain.TenantSettings", b =>
+                {
+                    b.HasOne("Raavi.Tenancy.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Raavi.Tenancy.Domain.TenantWebPresentation", b =>
                 {
                     b.HasOne("Raavi.Tenancy.Domain.Tenant", null)
                         .WithMany()

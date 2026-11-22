@@ -47,6 +47,45 @@ const userMapText = ref('')
 const reconvert = ref(false)
 const mapUsersByEmail = ref(false)
 const restartToken = ref('')
+const connUrl = ref('')
+const connToken = ref('')
+const connHasToken = ref(false)
+const connSaving = ref(false)
+
+async function loadConnection() {
+  try {
+    const c = await migrationApi.connection()
+    connUrl.value = c.baseUrl
+    connHasToken.value = c.hasToken
+  } catch {
+    connUrl.value = ''
+    connHasToken.value = false
+  }
+}
+
+async function saveConnection() {
+  connSaving.value = true
+  try {
+    const c = await migrationApi.saveConnection({ url: connUrl.value.trim(), token: connToken.value.trim() || undefined })
+    connHasToken.value = c.hasToken
+    connToken.value = ''
+    toast.add({ severity: 'success', summary: t('migration.connection.saved'), life: 3000 })
+  } catch (e) {
+    fail(e)
+  } finally {
+    connSaving.value = false
+  }
+}
+
+function mergeUserMap(lines: string) {
+  const current = parseKeyMap(userMapText.value) ?? {}
+  const incoming = parseKeyMap(lines) ?? {}
+  userMapText.value = Object.entries({ ...current, ...incoming })
+    .map(([k, v]) => `${k}=${v}`)
+    .join('\n')
+  createOpen.value = true
+  toast.add({ severity: 'info', summary: t('migration.report.applyAuthorMapDone'), life: 4000 })
+}
 
 const fail = (e: unknown) => toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 6000 })
 const severity = (s: MigrationStatus) =>
@@ -145,7 +184,7 @@ const executed = computed(() => selected.value?.mode === 'Execute')
 // Progress is polled while a job is active (the worker, not this page, does the work).
 let timer: ReturnType<typeof setInterval> | null = null
 onMounted(async () => {
-  await load()
+  await Promise.all([load(), loadConnection()])
   timer = setInterval(() => {
     if (jobs.value.some((j) => isActive(j.status)) || (selected.value && isActive(selected.value.status))) void load()
   }, 3000)
@@ -162,6 +201,19 @@ onBeforeUnmount(() => {
       <Button icon="pi pi-plus" :label="t('migration.new')" data-testid="new-migration" @click="createOpen = true" />
     </header>
     <Message severity="info" :closable="false">{{ t('migration.intro') }}</Message>
+
+    <section class="connection" data-testid="confluence-connection" :aria-label="t('migration.connection.title')">
+      <h2>{{ t('migration.connection.title') }}</h2>
+      <p class="muted">{{ t('migration.connection.intro') }}</p>
+      <form class="conn-form" @submit.prevent="saveConnection">
+        <label for="conn-url">{{ t('migration.connection.url') }}</label>
+        <InputText id="conn-url" v-model="connUrl" dir="ltr" class="wide" required data-testid="conn-url" />
+        <label for="conn-token">{{ t('migration.connection.token') }}</label>
+        <Password id="conn-token" v-model="connToken" input-id="conn-token" class="wide" :feedback="false" toggle-mask autocomplete="off" :placeholder="connHasToken ? t('migration.connection.tokenKeep') : undefined" data-testid="conn-token" />
+        <p v-if="connHasToken" class="muted small">{{ t('migration.connection.hasToken') }}</p>
+        <Button type="submit" icon="pi pi-save" :label="t('common.save')" :loading="connSaving" data-testid="conn-save" />
+      </form>
+    </section>
 
     <DataTable :value="jobs" :loading="loading" data-key="id" size="small" striped-rows selection-mode="single" @row-click="(e) => show(e.data)">
       <template #empty>{{ t('migration.empty') }}</template>
@@ -221,7 +273,7 @@ onBeforeUnmount(() => {
         />
       </form>
 
-      <MigrationReportPanel :report="report" :events="events" :executed="executed" />
+      <MigrationReportPanel :report="report" :events="events" :executed="executed" @apply-author-map="mergeUserMap" />
     </article>
 
     <Dialog v-model:visible="createOpen" modal :header="t('migration.new')" :style="{ inlineSize: 'min(36rem, 95vw)' }">
@@ -279,5 +331,10 @@ h1 { margin: 0; font-size: 1.6rem; }
 fieldset { border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); display: grid; gap: var(--raavi-space-2); }
 .radio { display: flex; gap: var(--raavi-space-2); align-items: flex-start; }
 .muted { color: var(--raavi-text-muted); margin: 0; }
+.small { font-size: 0.9em; }
 .counters { margin: 0; }
+.connection { display: grid; gap: var(--raavi-space-2); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); padding: var(--raavi-space-4); }
+.connection h2 { margin: 0; font-size: 1.05rem; }
+.conn-form { display: grid; gap: var(--raavi-space-2); max-inline-size: 28rem; }
+.wide { inline-size: 100%; }
 </style>

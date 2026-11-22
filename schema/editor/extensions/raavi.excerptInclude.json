@@ -1,0 +1,27 @@
+{
+  "id": "raavi.excerptInclude",
+  "name": "excerptInclude",
+  "version": 1,
+  "kind": "node",
+  "group": "block",
+  "atom": true,
+  "attributes": {
+    "pageId": {
+      "type": "string",
+      "format": "uuid",
+      "nullable": true,
+      "default": null
+    },
+    "pageTitle": {
+      "type": "string",
+      "maxLength": 300,
+      "default": ""
+    },
+    "noPanelStyle": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "search": "none",
+  "migrations": []
+}

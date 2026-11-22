@@ -12,14 +12,19 @@ import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Textarea from 'primevue/textarea'
 import Select from 'primevue/select'
+import Checkbox from 'primevue/checkbox'
 import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
-import { SPACE_TYPES, wikiApi, type Grant, type PermissionAction, type RaaviDoc, type SpaceType, type Template } from '@/core/api/wiki'
+import { SPACE_TYPES, wikiApi, type Grant, type PermissionAction, type RaaviDoc, type SpaceType, type Template, type TemplateVariable } from '@/core/api/wiki'
 import { errorMessage } from '@/core/api/errors'
 import { downloadFrom } from '@/core/api/ops'
 import GrantMatrix from '../components/GrantMatrix.vue'
 import SpacePublishingPanel from '../components/SpacePublishingPanel.vue'
 import SpaceTrashPanel from '../components/SpaceTrashPanel.vue'
+import SpacePublicDocsPanel from '../components/SpacePublicDocsPanel.vue'
+import SpaceTaskWorkflowPanel from '../components/SpaceTaskWorkflowPanel.vue'
+import SpacePageSidebarPanel from '../components/SpacePageSidebarPanel.vue'
+import SpacePresentationPanel from '../components/SpacePresentationPanel.vue'
 import RaaviEditor from '@/modules/editor/components/RaaviEditor.vue'
 import { useSpaceContext } from '../spaceContext'
 
@@ -34,7 +39,7 @@ const grants = ref<Grant[]>([])
 const actions = ref<PermissionAction[]>([])
 const templates = ref<Template[]>([])
 const tplOpen = ref(false)
-const tplForm = ref({ id: null as string | null, name: '', description: '', body: null as RaaviDoc | null })
+const tplForm = ref({ id: null as string | null, name: '', description: '', body: null as RaaviDoc | null, variables: [] as TemplateVariable[] })
 const busy = ref(false)
 // Panels with live lists load when their tab is opened (and reload each time).
 const tab = ref<string | number>('details')
@@ -115,13 +120,24 @@ function toggleArchive() {
 }
 
 function editTemplate(tpl: Template | null) {
-  tplForm.value = tpl ? { id: tpl.id, name: tpl.name, description: tpl.description ?? '', body: tpl.body } : { id: null, name: '', description: '', body: null }
+  tplForm.value = tpl
+    ? { id: tpl.id, name: tpl.name, description: tpl.description ?? '', body: tpl.body, variables: tpl.variables ? [...tpl.variables] : [] }
+    : { id: null, name: '', description: '', body: null, variables: [] }
   tplOpen.value = true
+}
+
+function addVariable() {
+  tplForm.value.variables.push({ key: '', label: '', kind: 'text', required: false, defaultValue: null })
+}
+
+function removeVariable(i: number) {
+  tplForm.value.variables.splice(i, 1)
 }
 
 async function saveTemplate() {
   const f = tplForm.value
-  const body = { name: f.name, description: f.description || null, body: f.body ?? { schema: 'raavi.doc' as const, schemaVersion: 3, doc: { type: 'doc' as const, content: [{ type: 'paragraph' }] } } }
+  const variables = f.variables.filter((v) => v.key.trim()).map((v) => ({ ...v, key: v.key.trim(), label: v.label.trim() || v.key.trim() }))
+  const body = { name: f.name, description: f.description || null, body: f.body ?? { schema: 'raavi.doc' as const, schemaVersion: 3, doc: { type: 'doc' as const, content: [{ type: 'paragraph' }] } }, variables: variables.length ? variables : null }
   try {
     if (f.id) {
       const current = await wikiApi.template(f.id)
@@ -158,8 +174,12 @@ async function deleteTemplate(tpl: Template) {
         <Tab value="details">{{ t('wiki.settings.details') }}</Tab>
         <Tab value="permissions">{{ t('wiki.settings.permissions') }}</Tab>
         <Tab v-if="space.rights.canManageTemplates" value="templates">{{ t('wiki.settings.templates') }}</Tab>
+        <Tab v-if="space.rights.canAdminister" value="pageSidebar">{{ t('wiki.settings.pageSidebar') }}</Tab>
+        <Tab v-if="space.rights.canAdminister" value="presentation">{{ t('wiki.settings.presentation') }}</Tab>
         <Tab v-if="space.rights.canView" value="publishing">{{ t('wiki.settings.publishing') }}</Tab>
         <Tab v-if="space.rights.canView" value="trash">{{ t('wiki.settings.trash') }}</Tab>
+        <Tab v-if="space.rights.canAdminister" value="publicDocs">{{ t('publicDocs.admin.tab') }}</Tab>
+        <Tab v-if="space.rights.canAdminister" value="taskWorkflow">{{ t('tasks.workflow.tab') }}</Tab>
       </TabList>
       <TabPanels>
         <TabPanel value="details">
@@ -199,8 +219,12 @@ async function deleteTemplate(tpl: Template) {
             </li>
           </ul>
         </TabPanel>
+        <TabPanel v-if="space.rights.canAdminister" value="pageSidebar"><SpacePageSidebarPanel v-if="tab === 'pageSidebar'" /></TabPanel>
+        <TabPanel v-if="space.rights.canAdminister" value="presentation"><SpacePresentationPanel v-if="tab === 'presentation'" /></TabPanel>
         <TabPanel v-if="space.rights.canView" value="publishing"><SpacePublishingPanel v-if="tab === 'publishing'" /></TabPanel>
         <TabPanel v-if="space.rights.canView" value="trash"><SpaceTrashPanel v-if="tab === 'trash'" /></TabPanel>
+        <TabPanel v-if="space.rights.canAdminister" value="publicDocs"><SpacePublicDocsPanel v-if="tab === 'publicDocs'" /></TabPanel>
+        <TabPanel v-if="space.rights.canAdminister" value="taskWorkflow"><SpaceTaskWorkflowPanel v-if="tab === 'taskWorkflow'" /></TabPanel>
       </TabPanels>
     </Tabs>
 
@@ -212,6 +236,25 @@ async function deleteTemplate(tpl: Template) {
         <InputText id="tpl-desc" v-model="tplForm.description" maxlength="1000" />
         <span>{{ t('wiki.edit.body') }}</span>
         <RaaviEditor v-if="tplOpen" v-model="tplForm.body" editable />
+        <details class="tpl-vars-section">
+          <summary>{{ t('wiki.templates.variables') }} ({{ tplForm.variables.length }})</summary>
+          <table v-if="tplForm.variables.length" class="tpl-vars-table">
+            <thead><tr><th>{{ t('wiki.templates.variableKey') }}</th><th>{{ t('wiki.templates.variableLabel') }}</th><th>{{ t('wiki.templates.variableKind') }}</th><th>{{ t('wiki.templates.variableRequired') }}</th><th>{{ t('wiki.templates.variableDefault') }}</th><th></th></tr></thead>
+            <tbody>
+              <tr v-for="(v, i) in tplForm.variables" :key="i">
+                <td><InputText v-model="v.key" :placeholder="t('wiki.templates.variableKey')" size="small" required /></td>
+                <td><InputText v-model="v.label" :placeholder="t('wiki.templates.variableLabel')" size="small" /></td>
+                <td>
+                  <Select v-model="v.kind" :options="[{v:'text',l:'Text'},{v:'number',l:'Number'},{v:'date',l:'Date'},{v:'url',l:'URL'}]" option-label="l" option-value="v" size="small" />
+                </td>
+                <td><Checkbox v-model="v.required" :binary="true" /></td>
+                <td><InputText v-model="v.defaultValue" :placeholder="t('wiki.templates.variableDefault')" size="small" /></td>
+                <td><Button text size="small" icon="pi pi-trash" severity="danger" type="button" @click="removeVariable(i)" /></td>
+              </tr>
+            </tbody>
+          </table>
+          <Button type="button" text size="small" icon="pi pi-plus" :label="t('wiki.templates.addVariable')" @click="addVariable" />
+        </details>
         <Button type="submit" :label="t('common.save')" />
       </form>
     </Dialog>
@@ -230,4 +273,7 @@ h1 { margin: 0; font-size: 1.4rem; }
 .templates { list-style: none; padding: 0; margin: var(--raavi-space-3) 0 0; display: grid; gap: var(--raavi-space-1); }
 .templates li { display: flex; align-items: center; gap: var(--raavi-space-2); }
 .grow { flex: 1; }
+.tpl-vars-section { margin-block-start: var(--raavi-space-2); }
+.tpl-vars-table { border-collapse: collapse; inline-size: 100%; font-size: 0.85rem; }
+.tpl-vars-table th, .tpl-vars-table td { padding: 4px 6px; border-bottom: 1px solid var(--raavi-border); vertical-align: middle; }
 </style>
