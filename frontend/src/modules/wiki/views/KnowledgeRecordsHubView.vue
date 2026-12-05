@@ -16,7 +16,7 @@ import { useLocaleStore } from '@/stores/locale'
 import { useCrumbsStore } from '@/stores/crumbs'
 import { staticTrail } from '@/core/navigation/trail'
 
-const props = defineProps<{ recordKind: 'Decision' | 'Incident' }>()
+const props = defineProps<{ recordKind: 'Decision' | 'Incident' | 'System' }>()
 
 const { t, te } = useI18n()
 const route = useRoute()
@@ -33,10 +33,22 @@ const spaces = ref<SpaceSummary[]>([])
 const createOpen = ref(false)
 const createSpaceKey = ref<string | null>(null)
 
-const systemTemplateKey = computed(() => (props.recordKind === 'Decision' ? 'decision-record' : 'incident-record'))
+const systemTemplateKey = computed(() => {
+  if (props.recordKind === 'Decision') return 'decision-record'
+  if (props.recordKind === 'System') return 'system-catalog'
+  return 'incident-record'
+})
 
-const titleKey = computed(() => (props.recordKind === 'Decision' ? 'wiki.records.decisionsTitle' : 'wiki.records.incidentsTitle'))
-const createLabelKey = computed(() => (props.recordKind === 'Decision' ? 'wiki.records.createDecision' : 'wiki.records.createIncident'))
+const titleKey = computed(() => {
+  if (props.recordKind === 'Decision') return 'wiki.records.decisionsTitle'
+  if (props.recordKind === 'System') return 'wiki.records.systemsTitle'
+  return 'wiki.records.incidentsTitle'
+})
+const createLabelKey = computed(() => {
+  if (props.recordKind === 'Decision') return 'wiki.records.createDecision'
+  if (props.recordKind === 'System') return 'wiki.records.createSystem'
+  return 'wiki.records.createIncident'
+})
 
 const lifeOptions = computed(() => [
   { value: '', label: t('wiki.records.anyLifecycle') },
@@ -110,6 +122,7 @@ function confirmCreate() {
     <nav class="kind-tabs" :aria-label="t('wiki.records.kindNav')">
       <RouterLink :class="{ active: recordKind === 'Decision' }" :to="{ name: 'decisions-hub' }">{{ t('wiki.records.decisionsTitle') }}</RouterLink>
       <RouterLink :class="{ active: recordKind === 'Incident' }" :to="{ name: 'incidents-hub' }">{{ t('wiki.records.incidentsTitle') }}</RouterLink>
+      <RouterLink :class="{ active: recordKind === 'System' }" :to="{ name: 'systems-hub' }">{{ t('wiki.records.systemsTitle') }}</RouterLink>
     </nav>
     <header class="head">
       <div>

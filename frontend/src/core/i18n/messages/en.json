@@ -37,6 +37,7 @@
                 "inbox":  "Inbox",
                 "knowledgeQueue":  "Knowledge queue",
                 "decisions":  "Decisions",
+                "systems":  "System catalog",
                 "tasks":  "Tasks",
                 "calendar":  "Calendar",
                 "approvals":  "Approvals",
@@ -1115,9 +1116,9 @@
                                                    "stale_content":  "Stale page",
                                                    "near_duplicate":  "Near duplicate"
                                                },
-                                     "backfillRecords":  "Backfill decision/incident register",
+                                     "backfillRecords":  "Backfill structured registers",
                                      "backfillRecordsHint":  "Tags older pages whose section headings match system templates (does not change page bodies).",
-                                     "backfillDone":  "Tagged {decision} decisions and {incident} incidents (scanned {scanned}, skipped {skipped})."
+                                     "backfillDone":  "Tagged {decision} decisions, {incident} incidents, and {system} catalog entries (scanned {scanned}, skipped {skipped})."
                                  },
                  "quickFind":  {
                                    "button":  "Search",
@@ -1151,7 +1152,8 @@
                                                "knowledgeQueue":  "Open knowledge queue",
                                                "favorites":  "Open favorites",
                                                "collections":  "My collections",
-                                               "decisions":  "Decision register"
+                                               "decisions":  "Decision register",
+                                               "systems":  "System catalog"
                                            }
                                },
                  "activity":  {
@@ -1331,6 +1333,7 @@
                                     "recordKind":  "Record type",
                                     "record":  {
                                                    "Decision":  "Decision record",
+                                                   "System":  "System catalog entry",
                                                    "Incident":  "Incident record"
                                                },
                                     "reviewAt":  "Review by",
@@ -1387,10 +1390,12 @@
                  "records":  {
                                   "decisionsTitle":  "Decision register",
                                   "incidentsTitle":  "Incident register",
+                                  "systemsTitle":  "System catalog",
                                   "subtitle":  "Structured records created from system templates. Update lifecycle status on each page.",
                                   "kindNav":  "Record type",
                                   "createDecision":  "New decision record",
                                   "createIncident":  "New incident record",
+                                  "createSystem":  "New catalog entry",
                                   "space":  "Space",
                                   "lifecycle":  "Lifecycle",
                                   "anySpace":  "All spaces",

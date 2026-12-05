@@ -107,6 +107,14 @@ const staticActions = computed<ActionDef[]>(() => {
             phrases: ['decisions', 'adr', 'تصمیم'],
             run: () => router.push({ name: 'decisions-hub' }),
           },
+          {
+            id: 'systems',
+            icon: 'pi pi-server',
+            label: t('wiki.quickFind.cmd.systems'),
+            detail: null,
+            phrases: ['systems', 'catalog', 'service', 'کاتالوگ', 'سامانه'],
+            run: () => router.push({ name: 'systems-hub' }),
+          },
         ]
       : []),
     {

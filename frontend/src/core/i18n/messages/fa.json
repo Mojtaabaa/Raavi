@@ -37,6 +37,7 @@
                 "inbox":  "صندوق ورودی",
                 "knowledgeQueue":  "صف دانش",
                 "decisions":  "تصمیم‌ها",
+                "systems":  "کاتالوگ سامانه",
                 "tasks":  "وظایف",
                 "calendar":  "تقویم",
                 "approvals":  "تأییدیه‌ها",
@@ -1096,9 +1097,9 @@
                                                    "stale_content":  "صفحهٔ کهنه",
                                                    "near_duplicate":  "تقریباً تکراری"
                                                },
-                                     "backfillRecords":  "پر کردن ثبت تصمیم/حادثه",
+                                     "backfillRecords":  "پر کردن ثبت‌های ساخت‌یافته",
                                      "backfillRecordsHint":  "صفحه‌های قدیمی که عنوان بخش‌هایشان با قالب سیستمی جور است برچسب می‌گیرند (متن صفحه عوض نمی‌شود).",
-                                     "backfillDone":  "{decision} تصمیم و {incident} حادثه برچسب خورد (بررسی‌شده: {scanned}، ردشده: {skipped})."
+                                     "backfillDone":  "{decision} تصمیم، {incident} حادثه و {system} ورودی کاتالوگ برچسب خورد (بررسی‌شده: {scanned}، ردشده: {skipped})."
                                  },
                  "quickFind":  {
                                    "button":  "جست‌وجو",
@@ -1132,7 +1133,8 @@
                                                "knowledgeQueue":  "باز کردن صف دانش",
                                                "favorites":  "باز کردن موردعلاقه‌ها",
                                                "collections":  "مجموعه‌های من",
-                                               "decisions":  "ثبت تصمیم‌ها"
+                                               "decisions":  "ثبت تصمیم‌ها",
+                                               "systems":  "کاتالوگ سامانه‌ها"
                                            }
                                },
                  "activity":  {
@@ -1312,7 +1314,8 @@
                                     "recordKind":  "نوع رکورد",
                                     "record":  {
                                                    "Decision":  "رکورد تصمیم",
-                                                   "Incident":  "رکورد حادثه"
+                                                   "Incident":  "رکورد حادثه",
+                                                   "System":  "ورودی کاتالوگ سامانه"
                                                },
                                     "reviewAt":  "بازبینی تا",
                                     "lastReviewedAt":  "آخرین بازبینی",
@@ -1368,10 +1371,12 @@
                  "records":  {
                                   "decisionsTitle":  "ثبت تصمیم‌ها",
                                   "incidentsTitle":  "ثبت حوادث",
+                                  "systemsTitle":  "کاتالوگ سامانه‌ها",
                                   "subtitle":  "رکوردهای ساخت‌یافته از قالب‌های سیستمی. وضعیت چرخهٔ عمر را در خود صفحه به‌روز کنید.",
                                   "kindNav":  "نوع رکورد",
                                   "createDecision":  "تصمیم جدید",
                                   "createIncident":  "حادثهٔ جدید",
+                                  "createSystem":  "ورودی کاتالوگ جدید",
                                   "space":  "فضا",
                                   "lifecycle":  "وضعیت",
                                   "anySpace":  "همهٔ فضاها",

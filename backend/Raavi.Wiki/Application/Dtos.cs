@@ -123,7 +123,7 @@ public sealed record KnowledgeGraphEdgeDto(
     string RelationshipType,
     string Origin);
 
-public sealed record KnowledgeRecordBackfillResult(int DecisionTagged, int IncidentTagged, int Scanned, int Skipped);
+public sealed record KnowledgeRecordBackfillResult(int DecisionTagged, int IncidentTagged, int SystemTagged, int Scanned, int Skipped);
 
 public sealed record ContentListItemDto(
     Guid Id, string ContentType, string Title, string Slug, Guid SpaceId, string SpaceKey, string SpaceName, DateTimeOffset UpdatedAt,

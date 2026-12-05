@@ -12,21 +12,24 @@ Complexity: S / M / L / XL. Priority: P0–P2.
 **BE/FE/DB/API:** Wiki PageService + migration; PageView; WIKI_API.  
 **Perms / tenant:** WikiAuthorizer; RLS.  
 **Tests:** API + isolation.  
-**Deps:** none. **Risk:** med (backfill). **Complexity:** M. **Priority:** P0.
+**Deps:** none. **Risk:** med (backfill). **Complexity:** M. **Priority:** P0.  
+**Status:** Done — `ContentGovernance.OwnerUserId`, governance panel + API (ADR-054).
 
 ### EKOS-1.2 ReviewAt + review queue  
 **Objective:** Scheduled review.  
 **Story:** As owner, I get pages due for review.  
 **Requirements:** ReviewAt; My Work / home list; workflow/stale integration optional.  
 **Accept:** Due list permission-safe.  
-**Complexity:** M. **Priority:** P0. **Deps:** 1.1.
+**Complexity:** M. **Priority:** P0. **Deps:** 1.1.  
+**Status:** Done — `GET /content/review-due`, home widget, smart-search filter, maintenance scanners.
 
 ### EKOS-1.3 KnowledgeRelationships CRUD  
 **Objective:** Manual graph edges.  
 **Story:** As editor, I relate page A to page B as References.  
 **Requirements:** Table + controlled types; panel UI; View both ends to list.  
 **Accept:** Cross-tenant impossible; no ghost nodes.  
-**Complexity:** L. **Priority:** P0.
+**Complexity:** L. **Priority:** P0.  
+**Status:** Done — `KnowledgeRelationships`, panel, graph neighborhood (P2.08).
 
 ### EKOS-1.4 Project existing links into edges  
 **Objective:** Avoid dual mental models.  
@@ -71,19 +74,23 @@ Complexity: S / M / L / XL. Priority: P0–P2.
 
 ### EKOS-3.2 Incident knowledge  
 **Objective:** Postmortem knowledge layer (not IM tool).  
-**Complexity:** L. **Priority:** P2.
+**Complexity:** L. **Priority:** P2.  
+**Status:** Done (with P2.09) — `incident-record` template + `/incidents` register (same pattern as decisions).
 
 ### EKOS-3.3 System catalog  
 **Objective:** Service/API inventory.  
-**Complexity:** L. **Priority:** P2.
+**Complexity:** L. **Priority:** P2.  
+**Status:** Done (2026-12-05) — `system-catalog` template, `RecordKind=System`, `/systems` hub, backfill headings; see `P2_SYSTEM_CATALOG_REPORT.md`.
 
 ### EKOS-3.4 Graph visualization  
 **Objective:** Navigate neighborhood.  
-**Complexity:** L. **Priority:** P2. **Deps:** 1.3.
+**Complexity:** L. **Priority:** P2. **Deps:** 1.3.  
+**Status:** Done (P2.08 / EKOS-14, 2026-12-05).
 
 ### EKOS-3.5 Knowledge analytics  
 **Objective:** Coverage/freshness/ownership metrics.  
-**Complexity:** M. **Priority:** P1. **Deps:** 1.1–1.2.
+**Complexity:** M. **Priority:** P1. **Deps:** 1.1–1.2.  
+**Status:** Done (P2.07, 2026-12-05) — space analytics quality + daily trends + maintenance scanners + home review-due widget.
 
 ### EKOS-4.1 Meeting → knowledge  
 **Objective:** Minutes/decisions from calendar.  

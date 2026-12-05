@@ -107,6 +107,7 @@ public sealed class KnowledgeRecordRegisterService(WikiDbContext db, WikiAuthori
         var scanned = ids.Count;
         var decision = 0;
         var incident = 0;
+        var system = 0;
         var skipped = 0;
 
         foreach (var contentId in ids)
@@ -157,17 +158,21 @@ public sealed class KnowledgeRecordRegisterService(WikiDbContext db, WikiAuthori
             {
                 decision++;
             }
-            else
+            else if (kind == KnowledgeRecordKinds.Incident)
             {
                 incident++;
             }
+            else
+            {
+                system++;
+            }
         }
 
-        if (decision + incident > 0)
+        if (decision + incident + system > 0)
         {
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
 
-        return Result<KnowledgeRecordBackfillResult>.Success(new KnowledgeRecordBackfillResult(decision, incident, scanned, skipped));
+        return Result<KnowledgeRecordBackfillResult>.Success(new KnowledgeRecordBackfillResult(decision, incident, system, scanned, skipped));
     }
 }

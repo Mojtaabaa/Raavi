@@ -574,7 +574,7 @@ export const wikiApi = {
     api<LabelInfo>('POST', '/admin/labels/merge', { sourceId, destinationId }),
   adminLabelAnalytics: () => api<LabelAnalytics>('GET', '/admin/labels/analytics'),
   knowledgeRecordsBackfill: () =>
-    api<{ decisionTagged: number; incidentTagged: number; scanned: number; skipped: number }>(
+    api<{ decisionTagged: number; incidentTagged: number; systemTagged: number; scanned: number; skipped: number }>(
       'POST',
       '/admin/knowledge-records/backfill',
       {},

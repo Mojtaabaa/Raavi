@@ -73,7 +73,7 @@ const brandName = computed(() => {
 const isSystemHost = computed(() => host.context?.kind === 'system')
 
 /** Items used every day stay in the bar; the rest sit behind "More" (on narrow screens everything is in the folded menu anyway). */
-const RARELY = new Set(['calendar', 'approvals', 'prompts', 'status', 'knowledge-queue', 'decisions-hub', 'incidents-hub'])
+const RARELY = new Set(['calendar', 'approvals', 'prompts', 'status', 'knowledge-queue', 'decisions-hub', 'incidents-hub', 'systems-hub'])
 const allNav = computed<NavItem[]>(() => {
   const me = auth.me
   if (!me) return []
@@ -94,6 +94,7 @@ const allNav = computed<NavItem[]>(() => {
       ? [
           { to: { name: 'knowledge-queue' }, label: t('nav.knowledgeQueue'), icon: 'pi pi-globe' },
           { to: { name: 'decisions-hub' }, label: t('nav.decisions'), icon: 'pi pi-book' },
+          { to: { name: 'systems-hub' }, label: t('nav.systems'), icon: 'pi pi-server' },
         ]
       : []),
     ...(features.on('Wiki') ? [{ to: { name: 'spaces' }, label: t('nav.spaces'), icon: 'pi pi-th-large' }] : []),

@@ -20,6 +20,13 @@ public sealed class KnowledgeRecordHeadingMatcherTests
     }
 
     [Fact]
+    public void System_catalog_sections_infer_System_kind()
+    {
+        var doc = BuildDoc(KnowledgeRecordHeadingMatcher.SystemHeadings);
+        Assert.Equal(KnowledgeRecordKinds.System, KnowledgeRecordHeadingMatcher.InferKind(doc));
+    }
+
+    [Fact]
     public void Generic_page_does_not_match()
     {
         var doc = BuildDoc("Hello", "World");

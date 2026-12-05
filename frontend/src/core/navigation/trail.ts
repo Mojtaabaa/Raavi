@@ -38,6 +38,7 @@ const LABEL: Record<string, string> = {
   prompts: 'prompts.title',
   'decisions-hub': 'wiki.records.decisionsTitle',
   'incidents-hub': 'wiki.records.incidentsTitle',
+  'systems-hub': 'wiki.records.systemsTitle',
   'prompt-new': 'prompts.new',
   prompt: 'prompts.title',
   'space-workflows': 'workflows.nav',

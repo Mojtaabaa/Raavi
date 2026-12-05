@@ -73,6 +73,7 @@ async function runBackfill() {
     backfillSummary.value = t('wiki.maintenance.backfillDone', {
       decision: r.decisionTagged,
       incident: r.incidentTagged,
+      system: r.systemTagged,
       scanned: r.scanned,
       skipped: r.skipped,
     })

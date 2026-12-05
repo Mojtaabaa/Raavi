@@ -95,9 +95,10 @@ public static class KnowledgeRecordKinds
 {
     public const string Decision = "Decision";
     public const string Incident = "Incident";
+    public const string System = "System";
     public const int MaxLength = 32;
 
-    public static readonly HashSet<string> BuiltIn = new(StringComparer.OrdinalIgnoreCase) { Decision, Incident };
+    public static readonly HashSet<string> BuiltIn = new(StringComparer.OrdinalIgnoreCase) { Decision, Incident, System };
 
     public static string Normalize(string? value)
     {
@@ -128,6 +129,11 @@ public static class KnowledgeRecordKinds
         if (string.Equals(systemKey, "incident-record", StringComparison.OrdinalIgnoreCase))
         {
             return Incident;
+        }
+
+        if (string.Equals(systemKey, "system-catalog", StringComparison.OrdinalIgnoreCase))
+        {
+            return System;
         }
 
         return null;

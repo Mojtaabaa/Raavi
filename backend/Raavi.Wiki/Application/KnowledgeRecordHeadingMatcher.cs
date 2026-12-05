@@ -21,6 +21,11 @@ public static class KnowledgeRecordHeadingMatcher
         "Preventive Actions", "Lessons Learned", "Related Content",
     ];
 
+    public static readonly string[] SystemHeadings =
+    [
+        "Overview", "Owners", "APIs", "Dependencies", "Operations", "SLAs", "Related Content",
+    ];
+
     public static string? InferKind(RaaviDocument? body)
     {
         if (body is null)
@@ -36,14 +41,21 @@ public static class KnowledgeRecordHeadingMatcher
 
         var decision = DecisionHeadings.Count(h => HeadingPresent(h2, h));
         var incident = IncidentHeadings.Count(h => HeadingPresent(h2, h));
-        if (decision >= MinSectionMatches && decision >= incident)
+        var system = SystemHeadings.Count(h => HeadingPresent(h2, h));
+        if (decision >= MinSectionMatches && decision >= incident && decision >= system)
         {
             return KnowledgeRecordKinds.Decision;
         }
 
-        if (incident >= MinSectionMatches && incident > decision)
+        if (incident >= MinSectionMatches && incident > decision && incident >= system)
         {
             return KnowledgeRecordKinds.Incident;
+        }
+
+        const int systemMin = 4;
+        if (system >= systemMin && system > decision && system > incident)
+        {
+            return KnowledgeRecordKinds.System;
         }
 
         return null;

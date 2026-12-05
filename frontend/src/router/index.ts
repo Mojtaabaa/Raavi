@@ -50,6 +50,13 @@ export const routes: RouteRecordRaw[] = [
     props: { recordKind: 'Incident' },
     meta: { host: 'tenant', requires: 'user', feature: 'Wiki' },
   },
+  {
+    path: '/systems',
+    name: 'systems-hub',
+    component: () => import('@/modules/wiki/views/KnowledgeRecordsHubView.vue'),
+    props: { recordKind: 'System' },
+    meta: { host: 'tenant', requires: 'user', feature: 'Wiki' },
+  },
   { path: '/approvals', name: 'approvals', component: () => import('@/modules/approvals/ApprovalsView.vue'), meta: { host: 'tenant', requires: 'user' } },
   { path: '/calendar', name: 'calendar', component: () => import('@/modules/calendar/CalendarView.vue'), meta: { host: 'tenant', requires: 'user', feature: 'Calendar' } },
   { path: '/tasks', name: 'tasks', component: () => import('@/modules/tasks/TasksView.vue'), meta: { host: 'tenant', requires: 'user', feature: 'Tasks' } },

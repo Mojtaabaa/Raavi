@@ -1,6 +1,12 @@
 # Implementation Status
 
-**Last updated:** 2026-12-05 (simple public pages, P3.01 server presets)
+**Last updated:** 2026-12-05 (EKOS-3.3 system catalog)
+
+### EKOS-3.3 — System catalog (2026-12-05)
+
+Global `system-catalog` template, `RecordKind=System`, `/systems` hub + nav/palette; backfill `systemTagged`; report `P2_SYSTEM_CATALOG_REPORT.md`; `KnowledgeRecordHeadingMatcherTests`.
+
+**Last updated (prior):** 2026-12-05 (simple public pages, P3.01 server presets)
 
 ### Simple public pages (2026-12-05)
 
