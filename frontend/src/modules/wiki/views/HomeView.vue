@@ -194,7 +194,10 @@ onMounted(async () => {
       end.setDate(end.getDate() + 7)
       const to = end.toISOString().slice(0, 10)
       jobs.push(
-        calendarApi.occurrences(null, from, to).then((v) => (upcomingMeetings.value = v.slice(0, 8))).catch(() => (upcomingMeetings.value = [])),
+        calendarApi
+          .occurrences(null, from, to, undefined, undefined, 'Meeting')
+          .then((v) => (upcomingMeetings.value = v.slice(0, 8)))
+          .catch(() => (upcomingMeetings.value = [])),
       )
     }
     jobs.push(

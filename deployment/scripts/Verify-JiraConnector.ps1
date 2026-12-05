@@ -45,6 +45,31 @@ if (-not $projects -or $projects.Count -lt 1) {
 }
 Write-Host "OK: $($projects.Count) project(s)."
 
+$projectKey = $projects[0].key
+if (-not $projectKey) { $projectKey = $projects[0].Key }
+if (-not $projectKey) { throw 'First project has no key.' }
+
+Write-Host "Fetching issue types for project $projectKey ..."
+$issueTypes = Invoke-Raavi GET "/integrations/jira/connectors/$ConnectorId/issuetypes?project=$([uri]::EscapeDataString($projectKey))"
+if (-not $issueTypes -or $issueTypes.Count -lt 1) {
+    throw "No issue types returned for project $projectKey."
+}
+Write-Host "OK: $($issueTypes.Count) issue type(s)."
+
+$typeId = $issueTypes[0].id
+if (-not $typeId) { $typeId = $issueTypes[0].Id }
+if (-not $typeId) { throw 'First issue type has no id.' }
+
+Write-Host "Fetching createmeta for $projectKey / $typeId ..."
+$meta = Invoke-Raavi GET "/integrations/jira/connectors/$ConnectorId/createmeta?project=$([uri]::EscapeDataString($projectKey))&issuetype=$([uri]::EscapeDataString($typeId))"
+if (-not $meta) {
+    throw 'Createmeta returned empty.'
+}
+$fieldCount = 0
+if ($meta.fields) { $fieldCount = $meta.fields.Count }
+elseif ($meta.Fields) { $fieldCount = $meta.Fields.Count }
+Write-Host "OK: createmeta with $fieldCount field(s)."
+
 if ($JiraBaseUrl) {
     try {
         $ping = Invoke-WebRequest -Uri "$($JiraBaseUrl.TrimEnd('/'))/status" -UseBasicParsing -TimeoutSec 15

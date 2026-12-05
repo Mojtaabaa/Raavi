@@ -28,7 +28,7 @@
 | **P2.09** | Decision / ADR hub | P2 | Completed | Register + backfill heuristic (`POST /admin/knowledge-records/backfill`, 2026-12-05) | — |
 | **P2.10** | Hybrid search | P2 | Completed | OpenSearch + RAG ACL, UI polish, `TitleQueryVariants` + embed normalize (2026-12-05) | — |
 | **P3.01** | Task management stage C | P3 | Mostly complete | Kanban, timeline, analytics, server saved filters (2026-12-05) | Minor polish |
-| **P3.02** | Calendar & meetings | P3 | Mostly complete | Phase 9b, recurrence, ICS, meeting tasks | External calendar OAuth production verify |
+| **P3.02** | Calendar & meetings | P3 | Mostly complete | Phase 9b, recurrence, ICS, meeting tasks + minutes (`EKOS-4.1`, 2026-12-05) | External calendar OAuth + Jira live verify (ops) |
 | **P3.03** | Collaboration | P3 | Mostly complete | Comments, mentions, notifications | Polls/surveys deferred |
 | **P3.04** | Workflow automation | P3 | Partially Implemented | Rules engine 10a | Designer UX, external actions |
 | **P3.05–P3.07** | Forms / playbooks / requests | P3 | Not Started / Partial | Approvals, checklists on tasks | Form builder on custom fields |

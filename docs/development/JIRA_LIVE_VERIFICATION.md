@@ -17,6 +17,6 @@ Use this checklist after deploying Raavi against a real Jira Cloud or Data Cente
 
 ## Automation
 
-Run `deployment/scripts/Verify-JiraConnector.ps1` on a machine that can reach both Raavi and Jira. Set `-RaaviBaseUrl`, `-TenantSlug`, `-ConnectorId`, `-BearerToken`, and `-JiraBaseUrl` as documented in the script header.
+Run `deployment/scripts/Verify-JiraConnector.ps1` on a machine that can reach both Raavi and Jira. Set `-RaaviBaseUrl`, `-TenantSlug`, `-ConnectorId`, `-BearerToken`, and optionally `-JiraBaseUrl` as documented in the script header. The script covers checklist steps 1–2 (projects, createmeta via the first project and issue type). Steps 3–5 remain manual UI checks (create issue, refresh link, remote link).
 
 Record failures with HTTP status, correlation id from Raavi logs, and Jira response body (redact tokens).

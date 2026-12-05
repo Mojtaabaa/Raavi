@@ -99,7 +99,8 @@ Complexity: S / M / L / XL. Priority: P0–P2.
 
 ### EKOS-4.2 Jira real-host verification  
 **Objective:** Production confidence.  
-**Blocked:** external. **Priority:** P0 ops.
+**Blocked:** external (needs customer Jira + PAT). **Priority:** P0 ops.  
+**Runbook:** `docs/development/JIRA_LIVE_VERIFICATION.md` + `deployment/scripts/Verify-JiraConnector.ps1` (projects, issue types, createmeta).
 
 ### EKOS-5.x Connectors / agents / OpenSearch / S3  
 Per ROADMAP Phase 5; each split when unblocked.
