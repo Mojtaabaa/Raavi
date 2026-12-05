@@ -184,6 +184,8 @@ export const calendarApi = {
   move: (id: string, targetCalendarId: string) => api<CalendarEvent>('POST', `/calendar/events/${enc(id)}/move`, { targetCalendarId }),
   rsvp: (id: string, response: string) => api<CalendarEvent>('POST', `/calendar/events/${enc(id)}/rsvp`, { response }),
   cancelOccurrence: (id: string, date: string) => api<CalendarEvent>('POST', `/calendar/events/${enc(id)}/exclusions`, { date }),
+  linkMeetingPage: (eventId: string, pageId: string) =>
+    api<CalendarEvent>('POST', `/calendar/events/${enc(eventId)}/link-page`, { pageId }),
   remove: (id: string) => api<void>('DELETE', `/calendar/events/${enc(id)}`),
   exportUrl: (spaceKey: string) => prefixed(`/api/v1/spaces/${enc(spaceKey)}/calendar/export`),
   grants: (calendarId: string) => api<CalendarGrant[]>('GET', `/calendars/${enc(calendarId)}/grants`),

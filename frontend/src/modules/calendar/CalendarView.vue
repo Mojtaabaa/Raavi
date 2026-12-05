@@ -34,6 +34,7 @@ import { connection } from '@/core/api/connection'
 import { wikiApi, type Space } from '@/core/api/wiki'
 import { tasksApi } from '@/core/api/tasks'
 import MeetingActionsPanel from '@/modules/calendar/MeetingActionsPanel.vue'
+import MeetingKnowledgePanel from '@/modules/calendar/MeetingKnowledgePanel.vue'
 import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
 import { calendarEventToHandoffText, calendarOccurrencesToHandoffText } from '@/modules/handoff/services/contentPrep'
 import { errorMessage } from '@/core/api/errors'
@@ -1514,6 +1515,12 @@ function timelineHeight(o: Occurrence): string {
         <InputText id="ev-location" v-model="form.location" maxlength="200" :disabled="readOnly" />
         <label for="ev-description">{{ t('calendar.description') }}</label>
         <Textarea id="ev-description" v-model="form.description" rows="3" maxlength="4000" auto-resize :disabled="readOnly" />
+
+        <MeetingKnowledgePanel
+          v-if="editing && editing !== 'new' && form.type === 'Meeting'"
+          :event="editing"
+          :can-edit="!readOnly && !offline"
+        />
 
         <MeetingActionsPanel
           v-if="editing && editing !== 'new' && form.type === 'Meeting'"

@@ -935,7 +935,8 @@
                               "changeSummary":  "What changed? (optional)",
                               "conflict":  "Someone else changed this page while you were editing. Copy your text, reload the page and apply your changes again.",
                               "discard":  "Discard your unsaved changes?",
-                              "attachmentsAfterSave":  "Images and files can be added after the page is saved for the first time."
+                              "attachmentsAfterSave":  "Images and files can be added after the page is saved for the first time.",
+                              "meetingLinked":  "Meeting minutes page linked to the calendar event."
                           },
                  "move":  {
                               "title":  "Move “{title}”",
@@ -2665,6 +2666,14 @@
                      "linkedPage":  "Linked page id",
                      "linkedBoard":  "Linked whiteboard id",
                      "linkIdHint":  "Paste a page or board id",
+                     "meetingKnowledge":  {
+                                              "title":  "Meeting notes",
+                                              "hint":  "Create a wiki page for minutes and link it to this meeting.",
+                                              "create":  "Create minutes page",
+                                              "open":  "Open minutes",
+                                              "needSpace":  "Link this calendar to a space to create minutes.",
+                                              "prefill":  "Starts from the meeting template (date {date})."
+                                          },
                      "meetingActions":  {
                                               "title":  "Action items",
                                               "hint":  "Capture follow-up tasks from this meeting. Each item creates a task in the space.",

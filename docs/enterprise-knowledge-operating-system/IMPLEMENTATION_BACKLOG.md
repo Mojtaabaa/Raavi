@@ -94,7 +94,8 @@ Complexity: S / M / L / XL. Priority: P0–P2.
 
 ### EKOS-4.1 Meeting → knowledge  
 **Objective:** Minutes/decisions from calendar.  
-**Complexity:** M. **Priority:** P2. **Deps:** Calendar + 3.1.
+**Complexity:** M. **Priority:** P2. **Deps:** Calendar + 3.1.  
+**Status:** Done (2026-12-05) — `meeting-minutes` template, calendar panel + auto link-page; see `P2_MEETING_KNOWLEDGE_REPORT.md`.
 
 ### EKOS-4.2 Jira real-host verification  
 **Objective:** Production confidence.  

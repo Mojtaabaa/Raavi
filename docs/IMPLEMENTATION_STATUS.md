@@ -1,6 +1,10 @@
 # Implementation Status
 
-**Last updated:** 2026-12-05 (EKOS-3.3 system catalog)
+**Last updated:** 2026-12-05 (EKOS-4.1 meeting → knowledge)
+
+### EKOS-4.1 — Meeting → knowledge (2026-12-05)
+
+Global `meeting-minutes` template; `MeetingKnowledgePanel` + `POST /calendar/events/{id}/link-page`; page create auto-links via `calendarEventId` query; report `P2_MEETING_KNOWLEDGE_REPORT.md`; `CalendarTests.Meeting_events_link_minutes_pages_via_link_page_endpoint`, `frontend/tests/meeting-knowledge.test.ts`.
 
 ### EKOS-3.3 — System catalog (2026-12-05)
 

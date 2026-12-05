@@ -15,6 +15,7 @@ public static class KnowledgeSystemTemplates
     public const string DecisionKey = "decision-record";
     public const string IncidentKey = "incident-record";
     public const string SystemCatalogKey = "system-catalog";
+    public const string MeetingMinutesKey = "meeting-minutes";
     public const string MarkerPrefix = "[raavi:system=";
 
     public static string Marker(string key) => $"{MarkerPrefix}{key}]";
@@ -36,6 +37,7 @@ public static class KnowledgeSystemTemplates
         await EnsureOneAsync(db, DecisionKey, "Decision Record", "Structured decision record (context, alternatives, outcome).", DecisionBody(), actorId, now, ct).ConfigureAwait(false);
         await EnsureOneAsync(db, IncidentKey, "Incident Record", "Structured incident / postmortem record.", IncidentBody(), actorId, now, ct).ConfigureAwait(false);
         await EnsureOneAsync(db, SystemCatalogKey, "System Catalog Entry", "Service or API inventory entry.", SystemCatalogBody(), actorId, now, ct).ConfigureAwait(false);
+        await EnsureOneAsync(db, MeetingMinutesKey, "Meeting Minutes", "Structured meeting notes (agenda, decisions, action items).", MeetingMinutesBody(), actorId, now, ct).ConfigureAwait(false);
     }
 
     private static async Task EnsureOneAsync(WikiDbContext db, string key, string name, string blurb, RaaviDocument body, Guid actorId, DateTimeOffset now, CancellationToken ct)
@@ -60,6 +62,14 @@ public static class KnowledgeSystemTemplates
         ("Rationale", "Why this option."),
         ("Consequences", "Follow-on effects."),
         ("Decision Owner", "Accountable person (also set Owner in governance)."),
+        ("Related Content", "Link related pages via Relationships."));
+
+    private static RaaviDocument MeetingMinutesBody() => Sections(
+        ("Meeting details", "Date, time, location, and attendees."),
+        ("Agenda", "Topics to cover."),
+        ("Discussion", "Notes from the conversation."),
+        ("Decisions", "What was decided."),
+        ("Action items", "Who does what by when (also capture tasks on the meeting)."),
         ("Related Content", "Link related pages via Relationships."));
 
     private static RaaviDocument SystemCatalogBody() => Sections(

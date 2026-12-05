@@ -776,4 +776,34 @@ public sealed class CalendarTests(SqlServerFixture fx)
         Assert.Single(list);
         Assert.Equal(captured.GetProperty("id").GetGuid(), list[0].GetProperty("id").GetGuid());
     }
+
+    [Fact]
+    public async Task Meeting_events_link_minutes_pages_via_link_page_endpoint()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var meeting = await CreateEventAsync(admin, key, new
+        {
+            title = "Retro", allDay = true, startDate = "2026-11-03", type = "Meeting",
+        });
+        var eventId = meeting.GetProperty("id").GetGuid();
+        var minutesId = (await CreatePageAsync(admin, key, "Retro minutes")).GetProperty("id").GetGuid();
+        var otherId = (await CreatePageAsync(admin, key, "Other minutes")).GetProperty("id").GetGuid();
+
+        var linked = await ReadAsync(await admin.PostAsync($"api/v1/calendar/events/{eventId}/link-page", new { pageId = minutesId }));
+        Assert.Equal(minutesId, linked.GetProperty("linkedPageId").GetGuid());
+
+        var again = await ReadAsync(await admin.PostAsync($"api/v1/calendar/events/{eventId}/link-page", new { pageId = minutesId }));
+        Assert.Equal(minutesId, again.GetProperty("linkedPageId").GetGuid());
+
+        using (var conflict = await admin.PostAsync($"api/v1/calendar/events/{eventId}/link-page", new { pageId = otherId }))
+        {
+            await Browser.AssertStatusAsync(conflict, HttpStatusCode.BadRequest, "calendar.minutes_link_exists");
+        }
+
+        using (var bad = await admin.PostAsync($"api/v1/calendar/events/{eventId}/link-page", new { pageId = Guid.NewGuid() }))
+        {
+            await Browser.AssertStatusAsync(bad, HttpStatusCode.BadRequest, "calendar.link_invalid");
+        }
+    }
 }

@@ -213,6 +213,24 @@ public sealed class CalendarEvent : Entity, ITenantOwned
         Revision++;
     }
 
+    /// <summary>Attach wiki minutes to this meeting (EKOS-4.1).</summary>
+    public void SetLinkedPage(Guid pageId, Guid userId, DateTimeOffset now)
+    {
+        if (pageId == Guid.Empty)
+        {
+            throw new DomainException("calendar.link_invalid", "The linked page was not found.");
+        }
+
+        if (LinkedPageId is { } existing && existing != pageId)
+        {
+            throw new DomainException("calendar.minutes_link_exists", "This meeting already has a different linked page.");
+        }
+
+        LinkedPageId = pageId;
+        UpdatedBy = userId;
+        Touch(now);
+    }
+
     private void Apply(EventDetails d)
     {
         var title = (d.Title ?? string.Empty).Trim();

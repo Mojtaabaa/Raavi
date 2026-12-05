@@ -17,6 +17,7 @@ import Message from 'primevue/message'
 import Dialog from 'primevue/dialog'
 import Checkbox from 'primevue/checkbox'
 import { ApiError } from '@/core/api/http'
+import { calendarApi } from '@/core/api/calendar'
 import { wikiApi, type Draft, type Page, type RaaviDoc, type Template, type TemplateVariable } from '@/core/api/wiki'
 import { errorMessage, errorSteps } from '@/core/api/errors'
 import ErrorHelp from '@/app/ErrorHelp.vue'
@@ -83,6 +84,7 @@ const promptsOpen = ref(false)
 const handoffOpen = ref(false)
 const webImportOpen = ref(false)
 const webImportUrl = ref<string | null>(null)
+const linkCalendarEventId = ref<string | null>(null)
 
 function handoffContent(mode: HandoffContentType): string {
   if (mode === 'selection') return textSel.value?.text ?? ''
@@ -340,6 +342,13 @@ async function load() {
       confluenceConfigured.value = !!confluence?.baseUrl && !!confluence?.hasToken
       confluenceBase.value = confluence?.baseUrl ?? ''
       applyCapturePrefillFromRoute()
+      const calEv = route.query.calendarEventId
+      linkCalendarEventId.value = typeof calEv === 'string' && calEv.trim() ? calEv.trim() : null
+      if (linkCalendarEventId.value) {
+        const q = { ...route.query }
+        delete q.calendarEventId
+        void router.replace({ query: q })
+      }
     } else {
       const p = await wikiApi.content(id.value)
       page.value = p.value
@@ -582,6 +591,16 @@ async function create() {
         ? { publish: false, ...(importedBody.value ? { body: importedBody.value } : tplBody ? { body: tplBody } : {}) }
         : {}),
     })
+    const calLink = linkCalendarEventId.value
+    linkCalendarEventId.value = null
+    if (calLink && created.contentType === 'page') {
+      try {
+        await calendarApi.linkMeetingPage(calLink, created.id)
+        toast.add({ severity: 'success', summary: t('wiki.edit.meetingLinked'), life: 5000 })
+      } catch (e) {
+        toast.add({ severity: 'warn', summary: errorMessage(e, t, te), life: 7000 })
+      }
+    }
     leaving = true
     ctx.reloadTree()
     await router.replace(created.contentType === 'page' ? { name: 'page-edit', params: { key: created.spaceKey, id: created.id } } : { name: 'page', params: { key: created.spaceKey, id: created.id } })

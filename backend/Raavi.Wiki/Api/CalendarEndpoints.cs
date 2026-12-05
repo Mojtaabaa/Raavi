@@ -10,6 +10,8 @@ namespace Raavi.Wiki.Api;
 
 public sealed record ExcludeOccurrenceRequest(DateOnly Date);
 
+public sealed record LinkCalendarPageRequest(Guid PageId);
+
 /// <summary>Space calendars (docs/api/WIKI_API.md §Calendar). Tenant host only.</summary>
 public static class CalendarEndpoints
 {
@@ -117,6 +119,9 @@ public static class CalendarEndpoints
 
         g.MapPost("/calendar/events/{id:guid}/tasks", async (Guid id, MeetingActionRequest body, MeetingActionService svc, CancellationToken ct) =>
             (await svc.CaptureAsync(id, body, ct).ConfigureAwait(false)).ToHttp(t => Results.Created($"/api/v1/tasks/{t.Id}", t)));
+
+        g.MapPost("/calendar/events/{id:guid}/link-page", async (Guid id, LinkCalendarPageRequest body, CalendarService svc, HttpContext http, CancellationToken ct) =>
+            (await svc.LinkPageAsync(id, body.PageId, ct).ConfigureAwait(false)).ToHttp(e => ETags.OkWithETag(http, e, e.Revision)));
 
         g.MapDelete("/calendar/events/{id:guid}", async (Guid id, CalendarService svc, CancellationToken ct) => (await svc.DeleteAsync(id, ct).ConfigureAwait(false)).ToHttp());
 

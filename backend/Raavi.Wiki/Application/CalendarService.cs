@@ -393,6 +393,43 @@ public sealed class CalendarService(
         }
     }
 
+    public async Task<Result<CalendarEventDto>> LinkPageAsync(Guid id, Guid pageId, CancellationToken ct)
+    {
+        if (pageId == Guid.Empty)
+        {
+            return Result<CalendarEventDto>.Failure(new Error("calendar.link_invalid", "The linked page was not found.", ErrorKind.Validation));
+        }
+
+        var loaded = await LoadAsync(id, track: true, ct).ConfigureAwait(false);
+        if (!loaded.IsSuccess)
+        {
+            return Result<CalendarEventDto>.Failure(loaded.Error!);
+        }
+
+        var (ev, calendar, grant) = loaded.Value;
+        if (!CallerCanEdit(grant, ev.CreatedBy))
+        {
+            return Result<CalendarEventDto>.Failure(WikiErrors.Forbidden);
+        }
+
+        var links = await ValidateLinksAsync(pageId, null, ct).ConfigureAwait(false);
+        if (!links.IsSuccess)
+        {
+            return Result<CalendarEventDto>.Failure(links.Error!);
+        }
+
+        try
+        {
+            ev.SetLinkedPage(pageId, current.UserId, clock.UtcNow);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return Result<CalendarEventDto>.Success(await ToDtoAsync(ev, calendar, grant, ct).ConfigureAwait(false));
+        }
+        catch (DomainException ex)
+        {
+            return Result<CalendarEventDto>.Failure(new Error(ex.Code, ex.Message, ErrorKind.Validation));
+        }
+    }
+
     public async Task<Result<CalendarEventDto>> UpdateAsync(Guid id, int expectedRevision, CalendarEventRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
