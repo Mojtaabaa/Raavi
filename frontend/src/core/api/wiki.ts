@@ -6,6 +6,51 @@ export interface RaaviDoc {
   schemaVersion: number
   doc: { type: 'doc'; content?: DocBlock[] }
 }
+
+export interface WebImportSource {
+  requestUrl: string
+  finalUrl: string
+  canonicalUrl: string | null
+  siteName: string | null
+  author: string | null
+  publishedAt: string | null
+  modifiedAt: string | null
+  description: string | null
+  importMethod: string
+  extractorVersion: string
+  aiOperations: string[] | null
+}
+
+export interface WebImportPreview {
+  previewId: string
+  revision: number
+  title: string
+  body: RaaviDoc
+  baselineBody: RaaviDoc | null
+  source: WebImportSource
+  warnings: string[]
+  lowConfidence: boolean
+  images: { orderIndex: number; alt: string | null; imported: boolean; previewPath: string | null }[]
+  expiresAt: string
+}
+
+export interface WebImportAiResult {
+  previewId: string
+  revision: number
+  title: string
+  body: RaaviDoc
+  suggestedLabels: string[] | null
+}
+
+export interface WebImportCreateBody {
+  previewId: string
+  revision: number
+  title?: string | null
+  body?: RaaviDoc | null
+  parentId?: string | null
+  labels?: string[] | null
+  idempotencyKey?: string | null
+}
 export interface DocBlock {
   type: string
   attrs?: { dir?: 'auto' | 'ltr' | 'rtl' }
@@ -59,6 +104,7 @@ export interface TreeNode {
   position: number
   hasChildren: boolean
   revision: number
+  isUnpublished?: boolean
 }
 export interface Breadcrumb {
   id: string
@@ -76,6 +122,28 @@ export interface ContentRights {
   canApprove: boolean
   canComment: boolean
   canModerateComments: boolean
+}
+export interface ContentGrants {
+  grants: Grant[]
+}
+export interface ShareLink {
+  id: string
+  contentId: string
+  expiresAt: string
+  allowComment: boolean
+  createdAt: string
+  active: boolean
+}
+export interface CreateShareLinkResult {
+  link: ShareLink
+  token: string
+}
+export interface ShareLinkPage {
+  id: string
+  title: string
+  body: RaaviDoc | null
+  allowComment: boolean
+  expiresAt: string
 }
 export interface LabelInfo {
   id: string
@@ -157,6 +225,29 @@ export interface KnowledgeRelationship {
   canRemove: boolean
   createdAt: string
 }
+export interface KnowledgeGraphNode {
+  nodeKey: string
+  kind: string
+  contentId: string | null
+  title: string
+  spaceKey: string | null
+  slug: string | null
+  isRoot: boolean
+}
+export interface KnowledgeGraphEdge {
+  id: string
+  sourceNodeKey: string
+  targetNodeKey: string
+  relationshipType: string
+  origin: string
+}
+export interface KnowledgeGraph {
+  rootContentId: string
+  depth: number
+  truncated: boolean
+  nodes: KnowledgeGraphNode[]
+  edges: KnowledgeGraphEdge[]
+}
 export interface PageGovernance {
   ownerUserId: string
   ownerName: string | null
@@ -167,6 +258,7 @@ export interface PageGovernance {
   classification: string
   lifecycleStatus: string
   reviewDue: boolean
+  recordKind: string | null
 }
 export interface Page {
   id: string
@@ -376,6 +468,18 @@ export const wikiApi = {
   confluenceImportOptions: (key: string) => api<{ baseUrl: string; hasToken: boolean } | null>('GET', `/spaces/${enc(key)}/confluence-import`),
   importConfluencePage: (key: string, body: { pageUrl: string; token?: string | null }, parentId?: string | null) =>
     api<{ title: string; body: RaaviDoc; warnings: string[] }>('POST', `/spaces/${enc(key)}/confluence-import${parentId ? `?parentId=${enc(parentId)}` : ''}`, body),
+  importFilePage: (key: string, file: File, parentId?: string | null) => {
+    const form = new FormData()
+    form.append('file', file)
+    const q = parentId ? `?parentId=${enc(parentId)}` : ''
+    return apiUpload<{ title: string; body: RaaviDoc; warnings: string[] }>(`/spaces/${enc(key)}/file-import${q}`, form)
+  },
+  webImportPreview: (key: string, body: { url: string }, parentId?: string | null) =>
+    api<WebImportPreview>('POST', `/spaces/${enc(key)}/web-import/preview${parentId ? `?parentId=${enc(parentId)}` : ''}`, body),
+  webImportAi: (key: string, previewId: string, revision: number, operations: string[]) =>
+    api<WebImportAiResult>('POST', `/spaces/${enc(key)}/web-import/previews/${enc(previewId)}/ai?revision=${revision}`, { operations }),
+  webImportCommit: (key: string, body: WebImportCreateBody) =>
+    api<Page>('POST', `/spaces/${enc(key)}/web-import/commit`, body),
   content: (id: string) => versioned(apiRequest<Page>('GET', `/content/${enc(id)}`)),
   updateContent: (id: string, etag: string | null, body: { title: string; body: RaaviDoc | null; changeSummary: string | null }) =>
     versioned(apiRequest<Page>('PUT', `/content/${enc(id)}`, body, { ifMatch: etag })),
@@ -390,6 +494,16 @@ export const wikiApi = {
       view: view.map(({ subjectType, subjectId }) => ({ subjectType, subjectId })),
       edit: edit.map(({ subjectType, subjectId }) => ({ subjectType, subjectId })),
     }),
+  contentGrants: (id: string) => api<ContentGrants>('GET', `/content/${enc(id)}/grants`),
+  saveContentGrants: (id: string, grants: Grant[]) =>
+    api<ContentGrants>('PUT', `/content/${enc(id)}/grants`, {
+      grants: grants.map(({ subjectType, subjectId, action, effect }) => ({ subjectType, subjectId, action, effect })),
+    }),
+  shareLinks: (id: string) => api<ShareLink[]>('GET', `/content/${enc(id)}/share-links`),
+  createShareLink: (id: string, body: { expiresAt: string; allowComment: boolean }) =>
+    api<CreateShareLinkResult>('POST', `/content/${enc(id)}/share-links`, body),
+  revokeShareLink: (id: string, linkId: string) => api<void>('DELETE', `/content/${enc(id)}/share-links/${enc(linkId)}`),
+  resolveShareLink: (token: string) => api<ShareLinkPage>('GET', `/share/${enc(token)}`),
   addLabel: (id: string, name: string) => api<string[]>('POST', `/content/${enc(id)}/labels`, { name }),
   removeLabel: (id: string, name: string) => api<string[]>('DELETE', `/content/${enc(id)}/labels/${enc(name)}`),
   updateGovernance: (id: string, body: {
@@ -410,6 +524,16 @@ export const wikiApi = {
     return api<ContentListItem[]>('GET', `/content/review-due${qs ? `?${qs}` : ''}`)
   },
   relationships: (id: string) => api<KnowledgeRelationship[]>('GET', `/content/${enc(id)}/relationships`),
+  knowledgeGraph: (id: string, depth?: number) =>
+    api<KnowledgeGraph>('GET', `/content/${enc(id)}/graph${depth ? `?depth=${depth}` : ''}`),
+  knowledgeRecords: (opts: { kind: string; spaceKey?: string; lifecycleStatus?: string; skip?: number; take?: number }) => {
+    const p = new URLSearchParams({ kind: opts.kind })
+    if (opts.spaceKey) p.set('spaceKey', opts.spaceKey)
+    if (opts.lifecycleStatus) p.set('lifecycleStatus', opts.lifecycleStatus)
+    if (opts.skip != null) p.set('skip', String(opts.skip))
+    if (opts.take != null) p.set('take', String(opts.take))
+    return api<ContentListItem[]>('GET', `/knowledge-records?${p}`)
+  },
   createRelationship: (id: string, body: { relationshipType: string; targetContentId: string }) =>
     api<KnowledgeRelationship>('POST', `/content/${enc(id)}/relationships`, body),
   removeRelationship: (id: string, relationshipId: string) =>
@@ -449,6 +573,12 @@ export const wikiApi = {
   adminMergeLabels: (sourceId: string, destinationId: string) =>
     api<LabelInfo>('POST', '/admin/labels/merge', { sourceId, destinationId }),
   adminLabelAnalytics: () => api<LabelAnalytics>('GET', '/admin/labels/analytics'),
+  knowledgeRecordsBackfill: () =>
+    api<{ decisionTagged: number; incidentTagged: number; scanned: number; skipped: number }>(
+      'POST',
+      '/admin/knowledge-records/backfill',
+      {},
+    ),
   knowledgeMaintenance: (take = 50) =>
     api<KnowledgeMaintenanceSuggestion[]>('GET', `/admin/knowledge-maintenance?take=${take}`),
   quickFind: (q: string) => api<{ spaces: SpaceSummary[]; content: ContentListItem[] }>('GET', `/quick-find?q=${enc(q)}&limit=10`),
@@ -516,6 +646,7 @@ export const wikiApi = {
   publicPortalAdmin: (key: string) => api<PublicPortalAdmin>('GET', `/spaces/${enc(key)}/public-portal`),
   updatePublicPortal: (key: string, body: UpdatePublicPortalRequest) => api<PublicPortalAdmin>('PUT', `/spaces/${enc(key)}/public-portal`, body),
   publicPagesMatrix: (key: string) => api<PublicPageMatrixItem[]>('GET', `/spaces/${enc(key)}/public-pages`),
+  pagePublicAccess: (contentId: string) => api<PagePublicAccess>('GET', `/content/${enc(contentId)}/public-access`),
   updatePagePublicSettings: (contentId: string, body: UpdatePagePublicSettingsRequest) =>
     api<PublicPageMatrixItem>('PUT', `/content/${enc(contentId)}/public-settings`, body),
   createPublicPreviewToken: (key: string, contentId: string) =>
@@ -566,6 +697,17 @@ export const wikiApi = {
     api<{ totalViews: number; last30DaysViews: number; daily: { date: string; views: number }[] }>('GET', `/content/${enc(contentId)}/analytics`),
   popularPages: (spaceKey: string, days = 30) =>
     api<{ contentId: string; title: string | null; spaceKey: string | null; views: number }[]>('GET', `/spaces/${enc(spaceKey)}/analytics/popular?days=${days}`),
+  spaceQuality: (spaceKey: string, take = 30) =>
+    api<KnowledgeMaintenanceSuggestion[]>('GET', `/spaces/${enc(spaceKey)}/quality?take=${take}`),
+  spaceQualityTrends: (spaceKey: string, days = 30) =>
+    api<SpaceQualityTrendPoint[]>('GET', `/spaces/${enc(spaceKey)}/quality/trends?days=${days}`),
+}
+
+export interface SpaceQualityTrendPoint {
+  day: string
+  reviewDue: number
+  stale: number
+  nearDuplicate: number
 }
 
 export interface Shortcut {
@@ -627,6 +769,17 @@ export interface UpdatePublicPortalRequest {
   showLastUpdated: boolean
   showContributors: boolean
   footerMarkdown: string | null
+}
+
+export interface PagePublicAccess {
+  isPublic: boolean
+  allowSearchIndexing: boolean
+  metaDescription: string | null
+  spaceKey: string
+  slug: string
+  publicPath: string
+  wikiPublished: boolean
+  canManage: boolean
 }
 
 export interface PublicPageMatrixItem {

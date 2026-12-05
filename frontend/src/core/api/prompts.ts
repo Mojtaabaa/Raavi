@@ -1,5 +1,6 @@
-import { api } from './http'
+import { api, apiStream } from './http'
 import type { RaaviDoc } from './wiki'
+import { markdownToDocBlocks } from '@/modules/editor/markdownToDoc'
 
 /** Prompt Hub (ADR-052). */
 export type PromptVisibility = 'Personal' | 'Tenant'
@@ -283,6 +284,33 @@ export const promptRunApi = {
   copied: (id: string, versionId: string | null, context: string) => api<void>('POST', `/prompts/${id}/copied`, { versionId, context }),
   manualUse: (id: string, versionId: string | null, context: string) => api<void>('POST', `/prompts/${id}/manual-use`, { versionId, context }),
   execute: (id: string, render: RenderRequest, confirmed: boolean) => api<Execution>('POST', `/prompts/${id}/execute`, { render, confirmed }),
+  async *executeStream(id: string, render: RenderRequest, confirmed: boolean, signal?: AbortSignal): AsyncGenerator<{ chunk?: string; execution?: Execution }> {
+    const enc = encodeURIComponent(id)
+    const response = await apiStream(`/prompts/${enc}/execute-stream`, { render, confirmed }, signal)
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const parts = buffer.split('\n\n')
+      buffer = parts.pop() ?? ''
+      for (const part of parts) {
+        if (!part.startsWith('data: ')) continue
+        const data = part.slice(6).trim()
+        if (data === '[DONE]') return
+        try {
+          const parsed = JSON.parse(data) as { text?: string; code?: string; message?: string; done?: boolean; execution?: Execution }
+          if (parsed.code) throw new Error(parsed.message ?? parsed.code)
+          if (parsed.execution) yield { execution: parsed.execution }
+          else if (parsed.text) yield { chunk: parsed.text }
+        } catch (e) {
+          if (e instanceof Error && e.message !== '') throw e
+        }
+      }
+    }
+  },
   executions: (promptId?: string) => api<Execution[]>('GET', `/prompt-executions${promptId ? `?promptId=${promptId}` : ''}`),
   stats: (id: string) => api<PromptStats>('GET', `/prompts/${id}/stats`),
   ratings: (id: string) => api<Ratings>('GET', `/prompts/${id}/ratings`),
@@ -296,8 +324,30 @@ export const promptRunApi = {
   analytics: (from?: string, to?: string) => api<Analytics>('GET', `/prompt-analytics${from || to ? `?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })}` : ''}`),
 }
 
-/** Plain text (as an AI answer) → editor document: one paragraph per line, blank lines dropped. */
+export interface LegacyAiPromptMigrationResult {
+  migrated: number
+  skipped: number
+  failed: number
+  errors: string[]
+}
+
+export interface LegacyAiPromptStatus {
+  total: number
+  enabled: number
+  disabled: number
+  alreadyMigrated: number
+  pending: number
+  pendingDisabled: number
+}
+
+export const legacyAiPromptApi = {
+  status: () => api<LegacyAiPromptStatus>('GET', '/admin/legacy-wiki-ai-prompts/status'),
+  migrate: (includeDisabled = false) =>
+    api<LegacyAiPromptMigrationResult>('POST', '/admin/legacy-wiki-ai-prompts/migrate', { includeDisabled }),
+}
+
+/** AI / prompt output → Raavi doc (Markdown headings, lists, code, etc.). */
 export function textToDoc(text: string): RaaviDoc {
-  const lines = text.replace(/\r\n/g, '\n').split('\n').map((l) => l.trimEnd()).filter((l) => l.length > 0)
-  return { schema: 'raavi.doc', schemaVersion: 3, doc: { type: 'doc', content: lines.length ? lines.map((l) => ({ type: 'paragraph', content: [{ type: 'text', text: l }] })) : [{ type: 'paragraph' }] } }
+  const content = markdownToDocBlocks(text)
+  return { schema: 'raavi.doc', schemaVersion: 7, doc: { type: 'doc', content } }
 }

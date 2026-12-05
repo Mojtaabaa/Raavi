@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Raavi.Application.Abstractions.Content;
 using Raavi.Application.Abstractions.Identity;
+using Raavi.Application.Abstractions.Integrations;
 using Raavi.Application.Abstractions.Jobs;
 using Raavi.Application.Abstractions.Tenancy;
 using Raavi.Application.Abstractions.Time;
@@ -34,7 +35,18 @@ public sealed class ConfluenceSourceFactory(IOptions<MigrationOptions> options) 
 /// <param name="Reconvert">Re-download and re-convert versions that were imported before (after converter improvements); changed bodies are rewritten in place.</param>
 /// <param name="MapUsersByEmail">Match source users (authors, restriction subjects) to workspace members by <b>verified</b> e-mail. Off by default: a dry run only suggests matches and the administrator confirms by turning this on.</param>
 /// <param name="UserMap">Explicit mapping source user key or user name → e-mail of a workspace member (verified e-mail required).</param>
-public sealed record MigrationJobOptions(IReadOnlyList<string>? Spaces, IReadOnlyDictionary<string, string>? KeyMap, bool Reconvert = false, bool MapUsersByEmail = false, IReadOnlyDictionary<string, string>? UserMap = null)
+public sealed record MigrationJobOptions(
+    IReadOnlyList<string>? Spaces,
+    IReadOnlyDictionary<string, string>? KeyMap,
+    bool Reconvert = false,
+    bool MapUsersByEmail = false,
+    IReadOnlyDictionary<string, string>? UserMap = null,
+    Guid? JiraConnectorId = null,
+    bool ImportJiraLinks = false,
+    IReadOnlyList<string>? JiraRemoteLinkProjectKeys = null,
+    string? SpacePermissionsXmlArchivePath = null,
+    bool ScheduleSearchReindex = true,
+    DateTimeOffset? DeltaSinceUtc = null)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 }
@@ -56,11 +68,14 @@ public sealed record SpaceReport(string SourceKey, string Name, string? RaaviKey
 public sealed record ValidationIssue(string SpaceKey, string Check, int Expected, int Actual);
 
 /// <summary>Dry-run / execution report (CONFLUENCE_MIGRATION.md §2.5, §2.8). Counts only — never page content or secrets.</summary>
+public sealed record ManualMacroPageReport(string SpaceKey, string PageTitle, IReadOnlyList<string> Macros);
+
 public sealed record MigrationReport(
     string Mode,
     string? SourceVersion,
     IReadOnlyList<SpaceReport> Spaces,
     IReadOnlyDictionary<string, int> UnsupportedMacros,
+    IReadOnlyList<ManualMacroPageReport> ManualMacroPages,
     IReadOnlyDictionary<string, int> WarningsByCode,
     int AttachmentReferences,
     int PageLinks,
@@ -71,7 +86,20 @@ public sealed record MigrationReport(
     AttachmentReport Attachments,
     AccessReport Access,
     IReadOnlyList<AuthorMapping> AuthorMappings,
-    CommentReport Comments);
+    CommentReport Comments,
+    IssueLinkImportReport? IssueLinks,
+    bool SearchReindexScheduled = false);
+
+public sealed record IssueLinkImportReport(
+    int PagesWithIssues,
+    int KeysDiscovered,
+    int Linked,
+    int Failed,
+    int RemoteIssuesScanned,
+    int RemoteLinksMatched,
+    int RemoteLinked,
+    int RemoteSkipped,
+    int RemoteFailed);
 
 public static class SourceKeys
 {
@@ -115,6 +143,9 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
     private readonly IClock clock;
     private readonly Microsoft.Extensions.Configuration.IConfiguration configuration;
     private readonly Microsoft.Extensions.Logging.ILogger<ConfluenceMigrationJob> logger;
+    private readonly IConfluenceJiraLinkImporter? jiraLinkImporter;
+    private readonly IConfluenceJiraRemoteLinkScanner? jiraRemoteScanner;
+    private readonly IContentSearchReindexScheduler? searchReindex;
 
     public ConfluenceMigrationJob(
         MigrationDbContext db,
@@ -126,7 +157,10 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
         IOptions<MigrationOptions> options,
         IClock clock,
         Microsoft.Extensions.Configuration.IConfiguration configuration,
-        Microsoft.Extensions.Logging.ILogger<ConfluenceMigrationJob> logger)
+        Microsoft.Extensions.Logging.ILogger<ConfluenceMigrationJob> logger,
+        IConfluenceJiraLinkImporter? jiraLinkImporter = null,
+        IConfluenceJiraRemoteLinkScanner? jiraRemoteScanner = null,
+        IContentSearchReindexScheduler? searchReindex = null)
     {
         this.logger = logger;
         this.configuration = configuration;
@@ -138,6 +172,9 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
         this.tenant = tenant;
         this.options = options;
         this.clock = clock;
+        this.jiraLinkImporter = jiraLinkImporter;
+        this.jiraRemoteScanner = jiraRemoteScanner;
+        this.searchReindex = searchReindex;
     }
 
     [Microsoft.Extensions.Logging.LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Error, Message = "Migration {JobId} failed with {Code}")]
@@ -175,6 +212,8 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
         private MigrationDbContext _db => owner.db;
         private int _spacesTotal, _spacesDone, _pagesTotal, _pagesDone, _pagesFailed, _versionsDone, _warnings, _events;
         private readonly Dictionary<string, int> _macros = new(StringComparer.OrdinalIgnoreCase);
+        private readonly List<ManualMacroPageReport> _manualMacroPages = [];
+        private static readonly HashSet<string> ManualReviewMacroNames = new(StringComparer.OrdinalIgnoreCase) { "include", "ac:macro", "macro" };
         private readonly Dictionary<string, int> _warningCodes = new(StringComparer.Ordinal);
         private readonly HashSet<string> _authors = new(StringComparer.Ordinal);
         private readonly List<SpaceReport> _spaceReports = [];
@@ -183,6 +222,8 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
         private bool _reconvert;
         private MigrationJobOptions _o = new(null, null);
         private int _restrictedPages, _restrictionsApplied, _comFound, _comImported, _comSkipped, _comFailed;
+        private int _issuePages, _issueKeys, _issueLinked, _issueLinkFailed;
+        private int _remoteIssues, _remoteMatched, _remoteLinked, _remoteSkipped, _remoteFailed;
         private int _spacePermDiscovered, _spacePermApplied;
         private bool _spacePermTried;
         private bool _spacePermUnavailable;
@@ -201,7 +242,11 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
             var o = JsonSerializer.Deserialize<MigrationJobOptions>(job.OptionsJson, MigrationJobOptions.Json) ?? new MigrationJobOptions(null, null);
             _reconvert = o.Reconvert;
             _o = o;
-            var execute = job.Mode == MigrationMode.Execute;
+            var delta = job.Mode == MigrationMode.DeltaExecute;
+            var execute = job.Mode is MigrationMode.Execute or MigrationMode.DeltaExecute;
+            SiteXmlBackupSource? spacePermXml = null;
+            try
+            {
 
             // The owner must still be an administrator of this workspace when the job runs (permissions are never cached for background work).
             var principal = await owner.directory.GetPrincipalAsync(job.CreatedBy, fresh: true, ct).ConfigureAwait(false);
@@ -230,6 +275,18 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
 
             var baseUrl = new Uri(job.SourceUrl);
             using var source = owner.sources.Create(baseUrl, token);
+            if (!string.IsNullOrWhiteSpace(o.SpacePermissionsXmlArchivePath))
+            {
+                try
+                {
+                    spacePermXml = new SiteXmlBackupSource(o.SpacePermissionsXmlArchivePath.Trim());
+                }
+                catch (ConfluenceSourceException ex)
+                {
+                    await EventAsync(MigrationEventLevel.Warning, ex.Code, null, ex.Message, ct).ConfigureAwait(false);
+                }
+            }
+
             var info = await source.DetectAsync(ct).ConfigureAwait(false);
             job.Start(owner.clock.UtcNow, info.Version + (info.BuildNumber is { } b ? $" (build {b})" : string.Empty));
             await SaveAsync("Reading the source", ct).ConfigureAwait(false);
@@ -239,21 +296,37 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
             var spaces = (await source.ListSpacesAsync(ct).ConfigureAwait(false)).Where(s => wanted is null || wanted.Contains(s.Key)).ToList();
             _spacesTotal = spaces.Count;
 
-            // Discovery: the page tree of every selected space (cheap) gives exact totals before any content is read.
+            var since = o.DeltaSinceUtc ?? owner.clock.UtcNow.AddDays(-90);
+            if (delta)
+            {
+                await EventAsync(MigrationEventLevel.Info, "sync.delta_since", null, $"Searching for pages modified since {since:u}.", ct).ConfigureAwait(false);
+            }
+
+            // Discovery: full tree for migration, or CQL-changed pages only for delta sync.
             var trees = new Dictionary<string, List<SourcePage>>(StringComparer.OrdinalIgnoreCase);
             foreach (var space in spaces)
             {
                 var pages = new List<SourcePage>();
-                await foreach (var p in source.StreamPagesAsync(space.Key, ct).ConfigureAwait(false))
+                if (delta)
                 {
-                    pages.Add(p);
+                    await foreach (var p in source.StreamPagesModifiedSinceAsync(space.Key, since, ct).ConfigureAwait(false))
+                    {
+                        pages.Add(p);
+                    }
+                }
+                else
+                {
+                    await foreach (var p in source.StreamPagesAsync(space.Key, ct).ConfigureAwait(false))
+                    {
+                        pages.Add(p);
+                    }
                 }
 
                 trees[space.Key] = ParentFirst(pages);
                 _pagesTotal += pages.Count;
             }
 
-            await SaveAsync("Discovery finished", ct).ConfigureAwait(false);
+            await SaveAsync(delta ? "Delta discovery finished" : "Discovery finished", ct).ConfigureAwait(false);
 
             foreach (var space in spaces)
             {
@@ -317,14 +390,14 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
                         await SaveAsync($"{space.Key}: {page.Title}", ct).ConfigureAwait(false);
                     }
 
-                    if (execute && space.HomePageSourceContentId is { } home)
+                    if (!delta && execute && space.HomePageSourceContentId is { } home)
                     {
                         await owner.importer.SetHomePageAsync(system, space.Key, home, job.CreatedBy, ct).ConfigureAwait(false);
                     }
 
-                    if (!conflict)
+                    if (!delta && !conflict)
                     {
-                        await ProcessSpacePermissionsAsync(source, space.Key, spaceId, execute, ct).ConfigureAwait(false);
+                        await ProcessSpacePermissionsAsync(source, space.Key, spaceId, execute, spacePermXml, ct).ConfigureAwait(false);
                     }
                 }
 
@@ -345,33 +418,68 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
                     await EventAsync(MigrationEventLevel.Warning, "link.unresolved", u.SpaceKey, $"No page '{u.Title}' was found for a link; the link was removed and its text kept.", ct).ConfigureAwait(false);
                 }
 
-                foreach (var s in _spaceReports.Where(s => !s.KeyConflict))
+                if (!delta)
                 {
-                    var counts = await owner.importer.CountAsync(system, s.SourceKey, ct).ConfigureAwait(false);
-                    var expectedPages = s.Pages - s.PagesFailed;
-                    if (counts.Pages != expectedPages)
+                    foreach (var s in _spaceReports.Where(s => !s.KeyConflict))
                     {
-                        validation.Add(new ValidationIssue(s.SourceKey, "pages", expectedPages, counts.Pages));
+                        var counts = await owner.importer.CountAsync(system, s.SourceKey, ct).ConfigureAwait(false);
+                        var expectedPages = s.Pages - s.PagesFailed;
+                        if (counts.Pages != expectedPages)
+                        {
+                            validation.Add(new ValidationIssue(s.SourceKey, "pages", expectedPages, counts.Pages));
+                        }
+                    }
+
+                    foreach (var (spaceKey, tree) in trees)
+                    {
+                        if (_spaceReports.Any(s => s.SourceKey == spaceKey && s.KeyConflict))
+                        {
+                            continue;
+                        }
+
+                        var ids = tree.Select(p => p.SourceContentId).ToHashSet(StringComparer.Ordinal);
+                        var brokenParents = tree.Count(p => p.ParentSourceContentId is { } pid && !ids.Contains(pid));
+                        if (brokenParents > 0)
+                        {
+                            validation.Add(new ValidationIssue(spaceKey, "hierarchy", 0, brokenParents));
+                        }
                     }
                 }
+
+                await ImportJiraRemoteLinksAsync(system, baseUrl, ct).ConfigureAwait(false);
+            }
+
+            var searchReindexScheduled = false;
+            if (execute && _o.ScheduleSearchReindex && owner.searchReindex is not null && _pagesDone > _pagesFailed)
+            {
+                owner.searchReindex.ScheduleTenantReindex();
+                searchReindexScheduled = true;
             }
 
             var report = new MigrationReport(
-                job.Mode.ToString(), job.SourceVersion, _spaceReports, _macros, _warningCodes, _attachmentRefs, _pageLinks,
+                job.Mode.ToString(), job.SourceVersion, _spaceReports, _macros, [.. _manualMacroPages], _warningCodes, _attachmentRefs, _pageLinks,
                 [.. _authors.Order(StringComparer.Ordinal).Take(500)], resolved, unresolved, validation,
                 new AttachmentReport(_attFound, _attBytes, _attImported, _attTooLarge, _attFailed, MaxAttachmentBytes, _attReplaced, _attMismatch),
                 new AccessReport(_restrictedPages, _restrictionsApplied, [.. _unmappedSubjects.Order(StringComparer.Ordinal).Take(200)], SpacePermissionsStatus()),
                 [.. _users.Values.Where(u => u.Source is not null).OrderBy(u => u.Source!.DisplayName ?? u.Source.Key, StringComparer.Ordinal).Take(200)
                     .Select(u => new AuthorMapping(u.Source!.Key, u.Source.UserName, u.Source.DisplayName, u.Source.Email, u.Match?.DisplayName, u.Match?.Detail, u.Applied))],
-                new CommentReport(_comFound, _comImported, _comSkipped, _comFailed));
+                new CommentReport(_comFound, _comImported, _comSkipped, _comFailed),
+                new IssueLinkImportReport(_issuePages, _issueKeys, _issueLinked, _issueLinkFailed, _remoteIssues, _remoteMatched, _remoteLinked, _remoteSkipped, _remoteFailed),
+                searchReindexScheduled);
             var status = _pagesFailed > 0 || _attFailed > 0 || validation.Count > 0 ? MigrationStatus.CompletedWithErrors : MigrationStatus.Completed;
             await FinishAsync(status, JsonSerializer.Serialize(report, MigrationJobOptions.Json), ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                spacePermXml?.Dispose();
+            }
         }
 
         private async Task<(int Imported, int Seen)> ProcessPageAsync(IConfluenceSourceProvider source, string system, Guid spaceId, SourcePage page, bool execute, CancellationToken ct)
         {
-            var (imported, seen, externalImages) = await ProcessVersionsAsync(source, system, spaceId, page, execute, ct).ConfigureAwait(false);
+            var (imported, seen, externalImages, crossPageAttachments) = await ProcessVersionsAsync(source, system, spaceId, page, execute, ct).ConfigureAwait(false);
             await ProcessAttachmentsAsync(source, system, page, execute, ct).ConfigureAwait(false);
+            await ProcessCrossPageAttachmentsAsync(source, system, page, crossPageAttachments, execute, ct).ConfigureAwait(false);
             await ProcessExternalImagesAsync(source, system, page, externalImages, execute, ct).ConfigureAwait(false);
             await ProcessRestrictionsAsync(source, system, page, execute, ct).ConfigureAwait(false);
             await ProcessCommentsAsync(source, system, page, execute, ct).ConfigureAwait(false);
@@ -473,7 +581,17 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
                 }
 
                 var author = c.AuthorKey is null ? null : await ResolveUserAsync(source, c.AuthorKey, ct).ConfigureAwait(false);
-                batch.Add(new ImportComment(c.Id, c.ParentId, c.Inline, c.Selection, converted.Doc.ToJsonString(), c.AuthorDisplayName ?? author?.Source?.DisplayName, author?.RaaviId, c.CreatedAtUtc, c.Resolved));
+                var selection = c.Selection;
+                if (c.Inline && selection is { Length: > 500 })
+                {
+                    selection = selection[..500].Trim();
+                    if (selection.Length == 0)
+                    {
+                        selection = null;
+                    }
+                }
+
+                batch.Add(new ImportComment(c.Id, c.ParentId, c.Inline, selection, converted.Doc.ToJsonString(), c.AuthorDisplayName ?? author?.Source?.DisplayName, author?.RaaviId, c.CreatedAtUtc, c.Resolved));
             }
 
             if (!execute)
@@ -553,9 +671,21 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
             return _spacePermApplied > 0 ? $"applied:{_spacePermApplied}/{_spacePermDiscovered}" : $"discovered:{_spacePermDiscovered}";
         }
 
-        private async Task ProcessSpacePermissionsAsync(IConfluenceSourceProvider source, string spaceKey, Guid spaceId, bool execute, CancellationToken ct)
+        private async Task ProcessSpacePermissionsAsync(IConfluenceSourceProvider source, string spaceKey, Guid spaceId, bool execute, SiteXmlBackupSource? spacePermXml, CancellationToken ct)
         {
             var perms = await source.GetSpacePermissionsAsync(spaceKey, ct).ConfigureAwait(false);
+            if (!perms.Readable && spacePermXml is not null)
+            {
+                try
+                {
+                    perms = await spacePermXml.GetSpacePermissionsAsync(spaceKey, ct).ConfigureAwait(false);
+                }
+                catch (ConfluenceSourceException ex)
+                {
+                    await EventAsync(MigrationEventLevel.Warning, ex.Code, spaceKey, ex.Message, ct).ConfigureAwait(false);
+                }
+            }
+
             _spacePermTried = true;
             if (!perms.Readable)
             {
@@ -653,12 +783,14 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
             }
         }
 
-        private async Task<(int Imported, int Seen, IReadOnlyList<SourceReference> ExternalImages)> ProcessVersionsAsync(IConfluenceSourceProvider source, string system, Guid spaceId, SourcePage page, bool execute, CancellationToken ct)
+        private async Task<(int Imported, int Seen, IReadOnlyList<SourceReference> ExternalImages, IReadOnlyList<SourceReference> CrossPageAttachments)> ProcessVersionsAsync(IConfluenceSourceProvider source, string system, Guid spaceId, SourcePage page, bool execute, CancellationToken ct)
         {
             var skip = execute && !_reconvert ? await owner.importer.ImportedVersionsAsync(system, page.SourceContentId, ct).ConfigureAwait(false) : null;
             var versions = new List<ImportVersion>();
             var seen = 0;
             IReadOnlyList<SourceReference> externalImages = [];
+            var crossPageAttachments = new List<SourceReference>();
+            var issueKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             await foreach (var v in source.StreamVersionsAsync(page.SourceContentId, ct, skip).ConfigureAwait(false))
             {
                 seen++;
@@ -678,11 +810,25 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
                     _macros[name] = _macros.GetValueOrDefault(name) + count;
                 }
 
+                if (v.IsCurrent && converted.UnsupportedMacros.Count > 0 && _manualMacroPages.Count < 150)
+                {
+                    var manual = converted.UnsupportedMacros.Keys.Where(n => ManualReviewMacroNames.Contains(n) || n.Contains("macro", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).Take(8).ToList();
+                    if (manual.Count > 0)
+                    {
+                        _manualMacroPages.Add(new ManualMacroPageReport(page.SpaceKey, page.Title, manual));
+                    }
+                }
+
                 if (v.IsCurrent)
                 {
                     _attachmentRefs += converted.References.Count(r => r.Kind == ReferenceKind.Attachment);
                     _pageLinks += converted.References.Count(r => r.Kind == ReferenceKind.Page);
                     externalImages = [.. converted.References.Where(r => r.Kind == ReferenceKind.ExternalImage)];
+                    crossPageAttachments.AddRange(converted.References.Where(r => r.Kind == ReferenceKind.OtherPageAttachment));
+                    foreach (var r in converted.References.Where(r => r.Kind == ReferenceKind.Issue && !string.IsNullOrWhiteSpace(r.Title)))
+                    {
+                        issueKeys.Add(r.Title!.Trim().ToUpperInvariant());
+                    }
                 }
 
                 if (v.AuthorKey is not null || v.AuthorDisplayName is not null)
@@ -696,24 +842,155 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
 
             if (!execute)
             {
-                return (0, seen, externalImages);
+                return (0, seen, externalImages, crossPageAttachments);
             }
 
             if (versions.Count == 0)
             {
-                return (0, 0, externalImages); // everything was imported before
+                return (0, 0, externalImages, crossPageAttachments); // everything was imported before
             }
 
             var result = await owner.importer.ImportPageAsync(new ImportPageRequest(
                 system, page.SourceContentId, spaceId, page.ParentSourceContentId, page.Position,
                 new Uri(new Uri(job.SourceUrl), $"pages/viewpage.action?pageId={Uri.EscapeDataString(page.SourceContentId)}").AbsoluteUri,
-                versions, page.Labels, job.CreatedBy, _reconvert), ct).ConfigureAwait(false);
+                versions, page.Labels, job.CreatedBy, _reconvert, page.ContentType), ct).ConfigureAwait(false);
             foreach (var w in result.Warnings)
             {
                 await EventAsync(MigrationEventLevel.Warning, "label.skipped", $"{page.SpaceKey}/{page.SourceContentId}", w, ct).ConfigureAwait(false);
             }
 
-            return (result.VersionsImported + result.VersionsRewritten, seen, externalImages);
+            await ImportIssueLinksAsync(page, result.ContentId, issueKeys, ct).ConfigureAwait(false);
+
+            return (result.VersionsImported + result.VersionsRewritten, seen, externalImages, crossPageAttachments);
+        }
+
+        private async Task ProcessCrossPageAttachmentsAsync(IConfluenceSourceProvider source, string system, SourcePage page, IReadOnlyList<SourceReference> refs, bool execute, CancellationToken ct)
+        {
+            if (refs.Count == 0 || !execute)
+            {
+                return;
+            }
+
+            var have = await owner.importer.ImportedAttachmentIdsAsync(system, page.SourceContentId, ct).ConfigureAwait(false);
+            var batch = new List<ImportAttachment>();
+            var max = MaxAttachmentBytes;
+            foreach (var r in refs.DistinctBy(r => r.FileName, StringComparer.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrEmpty(r.FileName))
+                {
+                    continue;
+                }
+
+                var id = Raavi.Application.Abstractions.Content.ImportIds.Attachment(owner.tenant.Tenant.TenantId, system, page.SourceContentId, r.FileName);
+                if (!_reconvert && have.Contains(id))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    string otherPageId;
+                    if (!string.IsNullOrEmpty(r.UserKey))
+                    {
+                        otherPageId = r.UserKey;
+                    }
+                    else
+                    {
+                        var spaceKey = string.IsNullOrEmpty(r.SpaceKey) ? page.SpaceKey : r.SpaceKey!;
+                        var other = await source.GetCurrentPageByTitleAsync(spaceKey, r.Title ?? string.Empty, ct).ConfigureAwait(false);
+                        otherPageId = other.SourceContentId;
+                    }
+
+                    var files = await source.ListAttachmentsAsync(otherPageId, ct).ConfigureAwait(false);
+                    var meta = files.FirstOrDefault(f => string.Equals(f.FileName, r.FileName, StringComparison.OrdinalIgnoreCase));
+                    if (meta is null)
+                    {
+                        await EventAsync(MigrationEventLevel.Warning, "attachment.foreign_missing", $"{page.SpaceKey}/{page.SourceContentId} {page.Title}", $"Another page's file '{r.FileName}' was not found in the source.", ct).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    if (meta.Size > max)
+                    {
+                        _attTooLarge++;
+                        await EventAsync(MigrationEventLevel.Warning, "attachment.too_large", $"{page.SpaceKey}/{page.SourceContentId} {r.FileName}", $"The file is larger than the allowed size ({max / (1024 * 1024)} MB) and was not imported.", ct).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    var bytes = await source.DownloadAttachmentAsync(meta, max, ct).ConfigureAwait(false);
+                    _attFound++;
+                    _attBytes += bytes.LongLength;
+                    batch.Add(new ImportAttachment(r.FileName, bytes, meta.CreatedAtUtc));
+                }
+                catch (ConfluenceSourceException ex) when (ex.Code is not ("source.unauthorized" or "source.forbidden" or "source.unreachable"))
+                {
+                    _attFailed++;
+                    await EventAsync(MigrationEventLevel.Warning, ex.Code, $"{page.SpaceKey}/{page.SourceContentId} {page.Title}", ex.Message, ct).ConfigureAwait(false);
+                }
+            }
+
+            if (batch.Count > 0)
+            {
+                var stored = await owner.importer.ImportAttachmentsAsync(system, page.SourceContentId, batch, job.CreatedBy, _reconvert, ct).ConfigureAwait(false);
+                _attImported += stored.Created;
+                _attReplaced += stored.Replaced;
+            }
+        }
+
+        private async Task ImportJiraRemoteLinksAsync(string system, Uri confluenceBase, CancellationToken ct)
+        {
+            if (!_o.ImportJiraLinks || _o.JiraConnectorId is not { } connectorId)
+            {
+                return;
+            }
+
+            if (owner.jiraRemoteScanner is null)
+            {
+                await EventAsync(MigrationEventLevel.Warning, "jira_remote.unavailable", null, "Jira remote-link scan is not configured on this server.", ct).ConfigureAwait(false);
+                return;
+            }
+
+            var map = await owner.importer.ImportedPageIdsBySourceAsync(system, ct).ConfigureAwait(false);
+            if (map.Count == 0)
+            {
+                return;
+            }
+
+            var max = Math.Clamp(owner.options.Value.JiraRemoteLinkScanMaxIssues, 100, 50_000);
+            await SaveAsync("Scanning Jira remote links", ct).ConfigureAwait(false);
+            var scan = await owner.jiraRemoteScanner.ScanAndImportAsync(job.CreatedBy, connectorId, confluenceBase, system, map, _o.JiraRemoteLinkProjectKeys, max, ct).ConfigureAwait(false);
+            _remoteIssues = scan.IssuesScanned;
+            _remoteMatched = scan.RemoteLinksMatched;
+            _remoteLinked = scan.Linked;
+            _remoteSkipped = scan.Skipped;
+            _remoteFailed = scan.Failed;
+            if (scan.Failed > 0)
+            {
+                await EventAsync(MigrationEventLevel.Warning, "jira_remote.partial", null, $"Remote link scan: {scan.Linked} linked, {scan.Failed} failed, {scan.IssuesScanned} issues scanned.", ct).ConfigureAwait(false);
+            }
+        }
+
+        private async Task ImportIssueLinksAsync(SourcePage page, Guid contentId, HashSet<string> issueKeys, CancellationToken ct)
+        {
+            if (!_o.ImportJiraLinks || _o.JiraConnectorId is not { } connectorId || issueKeys.Count == 0)
+            {
+                return;
+            }
+
+            if (owner.jiraLinkImporter is null)
+            {
+                await EventAsync(MigrationEventLevel.Warning, "jira_links.unavailable", $"{page.SpaceKey}/{page.SourceContentId}", "Jira link import is not configured on this server.", ct).ConfigureAwait(false);
+                return;
+            }
+
+            _issuePages++;
+            _issueKeys += issueKeys.Count;
+            var import = await owner.jiraLinkImporter.ImportForPageAsync(job.CreatedBy, contentId, connectorId, [.. issueKeys], ct).ConfigureAwait(false);
+            _issueLinked += import.Linked;
+            _issueLinkFailed += import.Failed;
+            if (import.Failed > 0)
+            {
+                await EventAsync(MigrationEventLevel.Warning, "jira_links.partial", $"{page.SpaceKey}/{page.SourceContentId}", $"Linked {import.Linked}, failed {import.Failed}, skipped {import.Skipped}.", ct).ConfigureAwait(false);
+            }
         }
 
         private async Task ProcessExternalImagesAsync(IConfluenceSourceProvider source, string system, SourcePage page, IReadOnlyList<SourceReference> refs, bool execute, CancellationToken ct)
@@ -818,7 +1095,14 @@ public sealed partial class ConfluenceMigrationJob : ITenantJob<MigrationJobArgs
         private async Task FinishAsync(MigrationStatus status, string? reportJson, CancellationToken ct)
         {
             job.Progress(status.ToString(), _spacesTotal, _spacesDone, _pagesTotal, _pagesDone, _pagesFailed, _versionsDone, _warnings);
-            job.Finish(status, reportJson, owner.clock.UtcNow);
+            var finishedAt = owner.clock.UtcNow;
+            job.Finish(status, reportJson, finishedAt);
+            if (job.Mode == MigrationMode.DeltaExecute && status is MigrationStatus.Completed or MigrationStatus.CompletedWithErrors)
+            {
+                var conn = await _db.ConfluenceConnections.FirstOrDefaultAsync(ct).ConfigureAwait(false);
+                conn?.RecordDeltaSync(finishedAt);
+            }
+
             await _db.SaveChangesAsync(ct).ConfigureAwait(false);
             // The administrator's pause/cancel request has been honoured.
             await _db.Jobs.Where(j => j.Id == job.Id).ExecuteUpdateAsync(s => s.SetProperty(j => j.Control, MigrationControl.None), ct).ConfigureAwait(false);

@@ -371,5 +371,17 @@ public static class TaskEndpoints
         g.MapPost("/tasks/{id:guid}/restore", async (Guid id, TaskService svc, CancellationToken ct) =>
             (await svc.ArchiveAsync(id, restore: true, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
         g.MapDelete("/tasks/{id:guid}", async (Guid id, TaskService svc, CancellationToken ct) => (await svc.DeleteAsync(id, ct).ConfigureAwait(false)).ToHttp());
+
+        g.MapGet("/me/task-filter-presets", async (TaskFilterPresetService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListMineAsync(ct).ConfigureAwait(false)));
+
+        g.MapPut("/me/task-filter-presets", async (PutTaskFilterPresetRequest body, TaskFilterPresetService svc, CancellationToken ct) =>
+            (await svc.PutAsync(body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapDelete("/me/task-filter-presets/{id:guid}", async (Guid id, TaskFilterPresetService svc, CancellationToken ct) =>
+            (await svc.DeleteAsync(id, ct).ConfigureAwait(false)).ToHttp());
+
+        g.MapPut("/me/task-filter-presets/merge", async (MergeTaskFilterPresetsRequest body, TaskFilterPresetService svc, CancellationToken ct) =>
+            (await svc.MergeFromClientAsync(body, ct).ConfigureAwait(false)).ToHttp(v => Results.Ok(new { merged = v })));
     }
 }

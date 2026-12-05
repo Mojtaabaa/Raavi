@@ -18,15 +18,20 @@ import {
   type TaskWorkflowDraftTransition,
   type TaskWorkflowVersionSummary,
 } from '@/core/api/tasks'
+import { ApiError } from '@/core/api/http'
 import { errorMessage } from '@/core/api/errors'
+import ErrorHelp from '@/app/ErrorHelp.vue'
+import { useFeatureStore } from '@/stores/features'
 import { useSpaceContext } from '../spaceContext'
 
 const { t, te } = useI18n()
 const toast = useToast()
 const confirm = useConfirm()
 const ctx = useSpaceContext()
+const features = useFeatureStore()
 
 const def = ref<TaskWorkflowDefinition | null>(null)
+const loadError = ref<unknown>(null)
 const draft = ref<TaskWorkflowDraftDocument | null>(null)
 const versions = ref<TaskWorkflowVersionSummary[]>([])
 const busy = ref(false)
@@ -39,12 +44,18 @@ const fail = (e: unknown) => toast.add({ severity: 'error', summary: errorMessag
 const ok = () => toast.add({ severity: 'success', summary: t('common.saved'), life: 2500 })
 
 async function load() {
+  if (!features.on('Tasks')) {
+    loadError.value = new ApiError(403, 'feature.disabled', 'Tasks feature is disabled.')
+    return
+  }
   busy.value = true
+  loadError.value = null
   try {
     def.value = await tasksApi.spaceWorkflow(ctx.space.value!.key)
     draft.value = structuredClone(def.value.draft ?? { statuses: [], transitions: [] })
     versions.value = await tasksApi.listWorkflowVersions(def.value.id)
   } catch (e) {
+    loadError.value = e
     fail(e)
   } finally {
     busy.value = false
@@ -163,6 +174,8 @@ function addInProgressStep() {
 </script>
 
 <template>
+  <Message v-if="loadError" severity="error" :closable="false">{{ errorMessage(loadError, t, te) }}</Message>
+  <ErrorHelp v-if="loadError" :error="loadError" data-testid="task-workflow-error-help" />
   <Message severity="info" :closable="false">{{ t('tasks.workflow.help') }}</Message>
   <p v-if="def" class="muted">{{ t('tasks.workflow.version', { n: def.latestPublishedVersion }) }}</p>
   <div v-if="def" class="enabled">

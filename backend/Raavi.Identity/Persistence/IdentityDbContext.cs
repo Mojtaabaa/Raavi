@@ -228,6 +228,8 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             b.Property(x => x.ExternalKey).HasMaxLength(256);
             b.HasAlternateKey(x => new { x.TenantId, x.Id });
             b.HasIndex(x => new { x.TenantId, x.NormalizedName }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.ParentGroupId });
+            b.HasOne<TenantGroup>().WithMany().HasForeignKey(x => new { x.TenantId, x.ParentGroupId }).HasPrincipalKey(g => new { g.TenantId, g.Id }).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<TenantGroupMember>(b =>

@@ -92,7 +92,17 @@ public sealed class RagIndexer(AiDbContext db, IContentIndexSource source, IAiEm
 
         var embedding = await EmbeddingEndpointAsync(ct).ConfigureAwait(false);
         var model = embedding?.Endpoint.Model ?? string.Empty;
-        var todo = current.Where(c => !indexed.TryGetValue(c.ContentId, out var p) || p.VersionId != c.VersionId || p.EmbeddingModel != model).Take(MaxPagesPerRun).ToList();
+        var commentActivity = await source.CommentActivityAsync(current.Select(c => c.ContentId).ToList(), ct).ConfigureAwait(false);
+        var todo = current.Where(c =>
+        {
+            if (!indexed.TryGetValue(c.ContentId, out var p))
+            {
+                return true;
+            }
+
+            var commentsAt = commentActivity.GetValueOrDefault(c.ContentId, DateTimeOffset.MinValue);
+            return p.VersionId != c.VersionId || p.EmbeddingModel != model || p.CommentsIndexedAt != commentsAt;
+        }).Take(MaxPagesPerRun).ToList();
         var done = 0;
         foreach (var version in todo)
         {
@@ -133,11 +143,11 @@ public sealed class RagIndexer(AiDbContext db, IContentIndexSource source, IAiEm
 
             if (indexed.TryGetValue(page.ContentId, out var state))
             {
-                state.Update(page.VersionId, pieces.Count, usedModel, now);
+                state.Update(page.VersionId, pieces.Count, usedModel, page.CommentActivity, now);
             }
             else
             {
-                db.IndexedPages.Add(AiIndexedPage.Create(page.ContentId, page.VersionId, pieces.Count, usedModel, now));
+                db.IndexedPages.Add(AiIndexedPage.Create(page.ContentId, page.VersionId, pieces.Count, usedModel, page.CommentActivity, now));
             }
 
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -500,7 +510,13 @@ public sealed class RagService(
         try
         {
             var key = Protector.Unprotect(s.ProtectedApiKey);
-            var result = await embedder.EmbedAsync(new AiEndpoint(url, s.EmbeddingModel, key), [q], ct).ConfigureAwait(false);
+            var embedText = SearchText.Normalize(q);
+            if (embedText.Length < 2)
+            {
+                embedText = q;
+            }
+
+            var result = await embedder.EmbedAsync(new AiEndpoint(url, s.EmbeddingModel, key), [embedText], ct).ConfigureAwait(false);
             db.Usage.Add(AiUsage.Record(current.UserId, "embed", s.EmbeddingModel, result.Tokens, 0, AiOutcome.Succeeded, null, now));
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             return (result.Vectors[0], result.Tokens);

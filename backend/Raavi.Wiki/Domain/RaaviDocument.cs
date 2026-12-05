@@ -105,7 +105,7 @@ public sealed class RaaviDocument
         }
 
         using var parsed = JsonDocument.Parse(new JsonObject { ["type"] = "doc", ["content"] = content }.ToJsonString());
-        return new RaaviDocument(EditorSchema.Current.Canonicalize(parsed.RootElement));
+        return WrapCanonical(EditorSchema.Current.Canonicalize(parsed.RootElement));
     }
 
     public static RaaviDocument Parse(JsonElement element)
@@ -158,10 +158,16 @@ public sealed class RaaviDocument
             }
 
             using var migrated = JsonDocument.Parse(upgraded.ToJsonString(), new JsonDocumentOptions { MaxDepth = 256 });
-            return new RaaviDocument(EditorSchema.Current.Canonicalize(migrated.RootElement));
+            return WrapCanonical(EditorSchema.Current.Canonicalize(migrated.RootElement));
         }
 
-        return new RaaviDocument(EditorSchema.Current.Canonicalize(doc));
+        return WrapCanonical(EditorSchema.Current.Canonicalize(doc));
+    }
+
+    private static RaaviDocument WrapCanonical(JsonObject canonical)
+    {
+        ListGhostPruner.Prune(canonical);
+        return new RaaviDocument(canonical);
     }
 
     public static RaaviDocument Parse(string json)

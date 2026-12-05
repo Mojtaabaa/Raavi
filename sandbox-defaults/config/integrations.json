@@ -4,7 +4,8 @@
       "AllowedWebhookHosts": [],
       "AllowedConnectorHosts": [],
       "AllowHttpConnectorTokens": false,
-      "TimeoutSeconds": 10
+      "TimeoutSeconds": 10,
+      "TemplarInboundApiKey": ""
     }
   }
 }

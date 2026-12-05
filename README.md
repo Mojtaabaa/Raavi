@@ -2,7 +2,7 @@
 
 Enterprise wiki and knowledge-management platform — multi-tenant, real-time collaborative, fully on-premises, Persian and English.
 
-**Status:** Phase 0 (architecture foundation) complete. See [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) and the [roadmap](docs/product/IMPLEMENTATION_ROADMAP.md).
+**Status:** Active product development. Latest on-prem package: **0.30.11.12** (MCP agent gateway + approvals). See [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md), [MCP docs](docs/mcp/README.md), and the [roadmap](docs/product/IMPLEMENTATION_ROADMAP.md).
 
 ## Stack
 
@@ -15,6 +15,7 @@ ASP.NET Core 10 · Vue 3 + TypeScript + PrimeVue · SQL Server 2022+ · Tiptap 3
 | `backend/` | .NET solution (`Raavi.slnx`) — Domain, Application, Infrastructure, feature modules, Api, Workers, Tests |
 | `frontend/` | Vue 3 SPA |
 | `collaboration/` | Hocuspocus collaboration server (Phase 6) |
+| `mcp/` | Model Context Protocol gateway (PAT, agent profiles; ADR-060) |
 | `sandbox/config/` | Global (all-tenant) configuration — no secrets |
 | `deployment/` | Compose files, Kubernetes, scripts |
 | `docs/` | Architecture, ADRs, database, API, security, migration, deployment, development |

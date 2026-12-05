@@ -90,6 +90,7 @@ function routes(extra: Record<string, Parameters<typeof fakeFetch>[0][string]> =
     'GET /api/v1/auth/antiforgery': () => json({ token: 'xsrf' }),
     'GET /api/v1/spaces/ENG': () => new Response(JSON.stringify(space), { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"r1"' } }),
     'GET /api/v1/spaces/ENG/tree': () => json([]),
+    'GET /api/v1/spaces/ENG/shortcuts': () => json([]),
     'GET /api/v1/content/p1': () => new Response(JSON.stringify(page), { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"r3"' } }),
     'GET /api/v1/content/p1/comments': () => json({ threads, canComment: true, watching: false, reactions: ['👍', '🎉'] }),
     'GET /api/v1/notifications/unread-count': () => json({ count: 0 }),
@@ -178,17 +179,38 @@ describe('page discussion', () => {
     const f = routes({ 'POST /api/v1/content/p1/comments': () => json({ ...threads[0], id: 't9' }, 201) })
     const { wrapper: w } = await mountAt('/spaces/ENG/pages/p1', f)
 
-    const body = document.querySelector('[data-testid="document-body"] .ProseMirror p')!
-    const text = body.lastChild!.nodeType === Node.TEXT_NODE ? body.lastChild! : body.firstChild!
-    const content = text.textContent!
-    const start = content.indexOf('before')
+    const docBody = w.get('[data-testid="document-body"]')
+    const para = docBody.find('.ProseMirror p').element
+    const want = 'before deploying'
+    const chunks: { node: Text; start: number }[] = []
+    let full = ''
+    const walk = document.createTreeWalker(para, NodeFilter.SHOW_TEXT)
+    let n: Node | null
+    while ((n = walk.nextNode())) {
+      chunks.push({ node: n as Text, start: full.length })
+      full += (n as Text).data
+    }
+    const at = full.indexOf(want)
+    expect(at).toBeGreaterThanOrEqual(0)
+    const endAt = at + want.length
+    const pick = (offset: number) => {
+      for (let i = chunks.length - 1; i >= 0; i--) {
+        if (chunks[i]!.start <= offset) {
+          const node = chunks[i]!.node
+          return { node, off: Math.min(offset - chunks[i]!.start, node.data.length) }
+        }
+      }
+      throw new Error('selection offset out of document text')
+    }
     const range = document.createRange()
-    range.setStart(text, start)
-    range.setEnd(text, start + 'before deploying'.length)
+    const s = pick(at)
+    const e = pick(endAt)
+    range.setStart(s.node, s.off)
+    range.setEnd(e.node, e.off)
     const sel = window.getSelection()!
     sel.removeAllRanges()
     sel.addRange(range)
-    body.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    await docBody.trigger('mouseup')
     await flushPromises()
 
     await w.get('[data-testid="comment-selection"]').trigger('click')

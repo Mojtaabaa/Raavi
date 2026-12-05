@@ -27,11 +27,13 @@ import SpacePageSidebarPanel from '../components/SpacePageSidebarPanel.vue'
 import SpacePresentationPanel from '../components/SpacePresentationPanel.vue'
 import RaaviEditor from '@/modules/editor/components/RaaviEditor.vue'
 import { useSpaceContext } from '../spaceContext'
+import { useFeatureStore } from '@/stores/features'
 
 const { t, te } = useI18n()
 const toast = useToast()
 const confirm = useConfirm()
 const ctx = useSpaceContext()
+const features = useFeatureStore()
 
 const space = computed(() => ctx.space.value!)
 const form = ref({ name: '', description: '', type: 'Team' as SpaceType })
@@ -179,7 +181,7 @@ async function deleteTemplate(tpl: Template) {
         <Tab v-if="space.rights.canView" value="publishing">{{ t('wiki.settings.publishing') }}</Tab>
         <Tab v-if="space.rights.canView" value="trash">{{ t('wiki.settings.trash') }}</Tab>
         <Tab v-if="space.rights.canAdminister" value="publicDocs">{{ t('publicDocs.admin.tab') }}</Tab>
-        <Tab v-if="space.rights.canAdminister" value="taskWorkflow">{{ t('tasks.workflow.tab') }}</Tab>
+        <Tab v-if="space.rights.canAdminister && features.on('Tasks')" value="taskWorkflow">{{ t('tasks.workflow.tab') }}</Tab>
       </TabList>
       <TabPanels>
         <TabPanel value="details">
@@ -224,7 +226,7 @@ async function deleteTemplate(tpl: Template) {
         <TabPanel v-if="space.rights.canView" value="publishing"><SpacePublishingPanel v-if="tab === 'publishing'" /></TabPanel>
         <TabPanel v-if="space.rights.canView" value="trash"><SpaceTrashPanel v-if="tab === 'trash'" /></TabPanel>
         <TabPanel v-if="space.rights.canAdminister" value="publicDocs"><SpacePublicDocsPanel v-if="tab === 'publicDocs'" /></TabPanel>
-        <TabPanel v-if="space.rights.canAdminister" value="taskWorkflow"><SpaceTaskWorkflowPanel v-if="tab === 'taskWorkflow'" /></TabPanel>
+        <TabPanel v-if="space.rights.canAdminister && features.on('Tasks')" value="taskWorkflow"><SpaceTaskWorkflowPanel v-if="tab === 'taskWorkflow'" /></TabPanel>
       </TabPanels>
     </Tabs>
 

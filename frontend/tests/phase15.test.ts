@@ -70,11 +70,14 @@ describe('connection banner', () => {
   })
 
   it('shows when real requests fail, links to the status page and goes away when the API answers again', async () => {
+    vi.useFakeTimers()
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div/>' } }, { path: '/status', component: { template: '<div/>' } }] })
     const w = mount(ConnectionBanner, { global: { plugins: [i18n, router] } })
     expect(w.find('[data-testid="connection-down"]').exists()).toBe(false)
     markDown()
     await w.vm.$nextTick()
+    expect(w.find('[data-testid="connection-down"]').exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(2000)
     expect(w.get('[data-testid="connection-down"]').text()).toContain('Cannot reach the server')
     expect(w.get('a').attributes('href')).toBe('/status')
     markUp()
@@ -82,9 +85,11 @@ describe('connection banner', () => {
     expect(w.find('[data-testid="connection-down"]').exists()).toBe(false)
     expect(w.find('[data-testid="connection-restored"]').exists()).toBe(true)
     w.unmount()
+    vi.useRealTimers()
   })
 
   it('is set by the HTTP layer on network failures and gateway errors, and cleared by any answer', async () => {
+    vi.useFakeTimers()
     let mode: 'down' | 'gateway' | 'ok' = 'down'
     const f = (async () => {
       if (mode === 'down') throw new TypeError('Failed to fetch')
@@ -93,14 +98,17 @@ describe('connection banner', () => {
     configureHttp(f)
     const { api } = await import('@/core/api/http')
     await expect(api('GET', '/x')).rejects.toBeTruthy()
+    await vi.advanceTimersByTimeAsync(2000)
     expect(connection.down.value).toBe(true)
     mode = 'ok'
     await api('GET', '/x')
     expect(connection.down.value).toBe(false)
     mode = 'gateway'
     await expect(api('GET', '/x')).rejects.toBeTruthy()
+    await vi.advanceTimersByTimeAsync(2000)
     expect(connection.down.value).toBe(true)
     markUp()
+    vi.useRealTimers()
   })
 })
 

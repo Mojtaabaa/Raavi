@@ -82,6 +82,24 @@ public static class CommentEndpoints
         g.MapPut("/notifications/preferences", async (UpdateNotificationPreferencesRequest body, NotificationService svc, CancellationToken ct) =>
             Results.Ok(await svc.SetPreferencesAsync(body, ct).ConfigureAwait(false)));
 
+        g.MapGet("/me/inbox-states", async (InboxDispositionService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListAsync(ct).ConfigureAwait(false)));
+
+        g.MapPatch("/me/inbox-states", async (PatchInboxRowStateRequest body, InboxDispositionService svc, CancellationToken ct) =>
+            (await svc.PatchAsync(body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPut("/me/inbox-states/merge", async (MergeInboxStatesRequest body, InboxDispositionService svc, CancellationToken ct) =>
+            (await svc.MergeFromClientAsync(body, ct).ConfigureAwait(false)).ToHttp(n => Results.Ok(new { merged = n })));
+
+        g.MapGet("/me/inbox-ui", async (InboxViewPreferenceService svc, CancellationToken ct) =>
+        {
+            var dto = await svc.GetMineAsync(ct).ConfigureAwait(false);
+            return Results.Ok(new { filter = dto.Filter, showArchived = dto.ShowArchived });
+        });
+
+        g.MapPut("/me/inbox-ui", async (PutInboxViewPreferenceRequest body, InboxViewPreferenceService svc, CancellationToken ct) =>
+            (await svc.PutAsync(body, ct).ConfigureAwait(false)).ToHttp(d => Results.Ok(new { filter = d.Filter, showArchived = d.ShowArchived })));
+
         // Web Push subscription endpoints (Phase 7b)
         g.MapGet("/notifications/push/key", (IWebPushSender? push) =>
             push is { IsEnabled: true }

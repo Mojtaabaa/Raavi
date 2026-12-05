@@ -1,0 +1,27 @@
+{
+  "name": "raavi-mcp",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start:stdio": "node dist/stdio.js",
+    "start:http": "node dist/http.js",
+    "test": "npm run build && node --test dist/*.test.js dist/mcp-protocol.integration.test.js",
+    "e2e:agent-writes": "node scripts/agent-write-e2e.mjs",
+    "smoke:governance": "node scripts/governance-smoke.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "22.18.0",
+    "typescript": "5.9.3"
+  }
+}

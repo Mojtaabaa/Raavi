@@ -6,6 +6,9 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Identity;
+using Raavi.Application.Abstractions.Tenancy;
+using Raavi.Application.Common;
+using Raavi.Domain.Common;
 using Raavi.Identity.Application;
 using Raavi.Identity.ExternalLogin;
 using Raavi.Identity.Providers;
@@ -215,8 +218,16 @@ public static class IdentityEndpoints
         admin.MapPut("/members/{userId:guid}/roles", async (Guid userId, SetRolesRequest body, TenantIdentityAdminService svc, CancellationToken ct) => (await svc.SetRolesAsync(userId, body, ct).ConfigureAwait(false)).ToHttp());
 
         admin.MapGet("/invitations", async (TenantIdentityAdminService svc, CancellationToken ct) => Results.Ok(await svc.ListInvitationsAsync(ct).ConfigureAwait(false)));
-        admin.MapPost("/invitations", async (HttpContext http, CreateInvitationRequest body, TenantIdentityAdminService svc, CancellationToken ct) =>
-            (await svc.InviteAsync(body, BaseUrl(http), ct).ConfigureAwait(false)).ToHttp(i => Results.Created($"/api/v1/tenant/invitations/{i.Id}", i)));
+        admin.MapPost("/invitations", async (CreateInvitationRequest body, TenantIdentityAdminService svc, ITenantContext tenantCtx, ITenantUrlResolver urls, CancellationToken ct) =>
+        {
+            var tenantBase = await urls.GetCanonicalUrlAsync(tenantCtx.Tenant.TenantId, ct).ConfigureAwait(false);
+            if (tenantBase is null)
+            {
+                return Result<InvitationCreatedDto>.Failure(new Error("tenant.not_found", "Tenant not found.", ErrorKind.NotFound)).ToHttp();
+            }
+
+            return (await svc.InviteAsync(body, tenantBase, ct).ConfigureAwait(false)).ToHttp(i => Results.Created($"/api/v1/tenant/invitations/{i.Id}", i));
+        });
         admin.MapDelete("/invitations/{id:guid}", async (Guid id, TenantIdentityAdminService svc, CancellationToken ct) => (await svc.RevokeInvitationAsync(id, ct).ConfigureAwait(false)).ToHttp());
 
         admin.MapGet("/groups", async (TenantIdentityAdminService svc, CancellationToken ct) => Results.Ok(await svc.ListGroupsAsync(ct).ConfigureAwait(false)));

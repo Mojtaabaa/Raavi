@@ -9,8 +9,6 @@ namespace Raavi.Wiki.Security;
 
 public sealed class PublicReadAuthorizer(WikiDbContext db, IOptions<PublicDocumentationOptions> options) : IPublicReadAuthorizer
 {
-    public Task<bool> ViewRestrictionsBlockPublicAsync(Guid contentId, CancellationToken cancellationToken = default) =>
-        HasViewRestrictionsBlockingPublicAsync(contentId, cancellationToken);
     public Task<bool> IsTenantFeatureEnabledAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(options.Value.Enabled);
 
@@ -27,10 +25,13 @@ public sealed class PublicReadAuthorizer(WikiDbContext db, IOptions<PublicDocume
             return false;
         }
 
-        var portal = await db.SpacePublicPortals.AsNoTracking().FirstOrDefaultAsync(p => p.Id == node.SpaceId, cancellationToken).ConfigureAwait(false);
-        if (portal is null || !portal.Enabled)
+        if (!options.Value.SimplePublicPages)
         {
-            return false;
+            var portal = await db.SpacePublicPortals.AsNoTracking().FirstOrDefaultAsync(p => p.Id == node.SpaceId, cancellationToken).ConfigureAwait(false);
+            if (portal is null || !portal.Enabled)
+            {
+                return false;
+            }
         }
 
         var space = await db.Spaces.AsNoTracking().FirstOrDefaultAsync(s => s.Id == node.SpaceId, cancellationToken).ConfigureAwait(false);
@@ -45,8 +46,14 @@ public sealed class PublicReadAuthorizer(WikiDbContext db, IOptions<PublicDocume
             return false;
         }
 
-        return !await HasViewRestrictionsBlockingPublicAsync(contentId, cancellationToken).ConfigureAwait(false);
+        return options.Value.SimplePublicPages
+            || !await HasViewRestrictionsBlockingPublicAsync(contentId, cancellationToken).ConfigureAwait(false);
     }
+
+    public Task<bool> ViewRestrictionsBlockPublicAsync(Guid contentId, CancellationToken cancellationToken = default) =>
+        options.Value.SimplePublicPages
+            ? Task.FromResult(false)
+            : HasViewRestrictionsBlockingPublicAsync(contentId, cancellationToken);
 
     public async Task<IReadOnlyList<Guid>> GetPublicPageIdsInSpaceAsync(Guid spaceId, CancellationToken cancellationToken = default)
     {
@@ -55,10 +62,13 @@ public sealed class PublicReadAuthorizer(WikiDbContext db, IOptions<PublicDocume
             return [];
         }
 
-        var portal = await db.SpacePublicPortals.AsNoTracking().FirstOrDefaultAsync(p => p.Id == spaceId, cancellationToken).ConfigureAwait(false);
-        if (portal is null || !portal.Enabled)
+        if (!options.Value.SimplePublicPages)
         {
-            return [];
+            var portal = await db.SpacePublicPortals.AsNoTracking().FirstOrDefaultAsync(p => p.Id == spaceId, cancellationToken).ConfigureAwait(false);
+            if (portal is null || !portal.Enabled)
+            {
+                return [];
+            }
         }
 
         var space = await db.Spaces.AsNoTracking().FirstOrDefaultAsync(s => s.Id == spaceId, cancellationToken).ConfigureAwait(false);
@@ -71,6 +81,11 @@ public sealed class PublicReadAuthorizer(WikiDbContext db, IOptions<PublicDocume
                                 join n in db.Nodes.AsNoTracking() on new { s.TenantId, Id = s.Id } equals new { n.TenantId, n.Id }
                                 where s.SpaceId == spaceId && s.IsPublic && n.Status == ContentStatus.Current && n.CurrentVersionId != null
                                 select n.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (options.Value.SimplePublicPages)
+        {
+            return candidates;
+        }
+
         var visible = new List<Guid>(candidates.Count);
         foreach (var id in candidates)
         {

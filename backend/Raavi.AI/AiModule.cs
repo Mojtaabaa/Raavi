@@ -4,9 +4,11 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Raavi.AI.Handoff;
 using Raavi.AI.Persistence;
 using Raavi.AI.PromptHub;
 using Raavi.Application.Abstractions.Ai;
+using Raavi.Application.Abstractions.Content;
 using Raavi.Application.Abstractions.Authorization;
 using Raavi.Infrastructure.Http;
 using Raavi.Infrastructure.Persistence;
@@ -30,6 +32,10 @@ public static class AiModule
         ArgumentNullException.ThrowIfNull(configuration);
         services.AddRaaviDbContext<AiDbContext>(configuration, AiDbContext.HistorySchema);
         services.AddOptions<AiOptions>().Bind(configuration.GetSection(AiOptions.Section));
+        services.AddOptions<HandoffOptions>().Bind(configuration.GetSection(HandoffOptions.Section));
+        services.AddScoped<HandoffProviderCatalog>();
+        services.AddScoped<AiHandoffAdminService>();
+        services.AddScoped<AiHandoffPreferenceService>();
         services.AddSingleton(sp => new AiHostPolicy(sp.GetRequiredService<IOptions<AiOptions>>().Value.AllowedHosts));
         services.AddHttpClient(AiHttp.ClientName).ConfigurePrimaryHttpMessageHandler(AiHostPolicy.CreateHandler).ConfigureHttpClient(c => c.Timeout = TimeSpan.FromSeconds(120));
         services.AddScoped<IAiChat, OpenAiChat>();
@@ -37,8 +43,11 @@ public static class AiModule
         services.AddScoped<RagIndexer>();
         services.AddScoped<RagService>();
         services.AddScoped<AiIndexJob>();
+        services.AddScoped<IContentSearchReindexScheduler, AiContentSearchReindexScheduler>();
         services.AddScoped<AiService>();
+        services.AddScoped<IAiTextCompletionService>(sp => sp.GetRequiredService<AiService>());
         services.AddScoped<TaskAiService>();
+        services.AddScoped<DailyBriefingService>();
         services.AddScoped<PromptHub.PromptHubService>();
         services.AddScoped<PromptHub.PromptRunService>();
         services.AddScoped<PromptHub.PromptCommunityService>();
@@ -59,11 +68,14 @@ public static class AiModule
     {
         ArgumentNullException.ThrowIfNull(api);
         api.MapPromptHubEndpoints();
+        api.MapHandoffEndpoints();
         var g = api.MapGroup("/ai").RequireHostKind(RaaviHostKind.Tenant);
         var members = g.MapGroup(string.Empty).RequireAuthorization(RaaviPolicies.AuthenticatedUser);
         var admin = g.MapGroup(string.Empty).RequireAuthorization(RaaviPolicies.TenantAdministrator);
 
         members.MapGet("/status", async (AiService svc, CancellationToken ct) => Results.Ok(await svc.StatusAsync(ct).ConfigureAwait(false)));
+        members.MapPost("/daily-briefing", async (DailyBriefingRequest? body, DailyBriefingService svc, CancellationToken ct) =>
+            (await svc.GenerateAsync(body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
         members.MapPost("/pages/{id:guid}/summary", async (Guid id, AiService svc, CancellationToken ct) => (await svc.SummarizeAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
         members.MapPost("/pages/{id:guid}/ask", async (Guid id, AiAskRequest body, AiService svc, CancellationToken ct) => (await svc.AskAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
         // EKOS Phase 2: selection from the client only; Edit required (404 if not). Never loads draft body.

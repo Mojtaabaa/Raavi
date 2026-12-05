@@ -20,6 +20,9 @@ public sealed class MigrationOptions
 
     /// <summary>Per job; further warnings are only counted.</summary>
     public int MaxEventsPerJob { get; set; } = 2000;
+
+    /// <summary>Cap when scanning Jira remote links during Confluence import (per job).</summary>
+    public int JiraRemoteLinkScanMaxIssues { get; set; } = 3000;
 }
 
 public static class MigrationModule

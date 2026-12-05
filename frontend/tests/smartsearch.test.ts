@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import PrimeVue from 'primevue/config'
+import ToastService from 'primevue/toastservice'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import SmartSearchView from '@/modules/ai/SmartSearchView.vue'
 import { createRaaviI18n } from '@/core/i18n'
@@ -11,12 +12,24 @@ import { fakeFetch, json, problem } from './support/fakeApi'
 const hit = (over: Record<string, unknown> = {}) => ({ contentId: 'p1', title: 'Release runbook', spaceKey: 'OPS', snippet: 'Run the deploy checklist before you deploy <img src=x onerror=alert(1)>.', score: 0.03, semantic: false, ...over })
 
 async function open(routes: Parameters<typeof fakeFetch>[0], query = '') {
-  const f = fakeFetch({ 'GET /api/v1/spaces': () => json([{ key: 'OPS', name: 'Operations' }]), ...routes })
+  const f = fakeFetch({
+    'GET /api/v1/spaces': () => json([{ key: 'OPS', name: 'Operations' }]),
+    'GET /api/v1/me/saved-searches': () => json([]),
+    ...routes,
+  })
   configureHttp(f.fn)
   vi.stubGlobal('fetch', f.fn)
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/search', name: 'search', component: SmartSearchView }, { path: '/spaces/:key/pages/:id', name: 'page', component: { template: '<div/>' } }, { path: '/', name: 'home', component: { template: '<div/>' } }] })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/search', name: 'search', component: SmartSearchView },
+      { path: '/wiki/search', name: 'wiki-search', component: { template: '<div data-testid="classic-search"/>' } },
+      { path: '/spaces/:key/pages/:id', name: 'page', component: { template: '<div/>' } },
+      { path: '/', name: 'home', component: { template: '<div/>' } },
+    ],
+  })
   await router.push('/search' + query)
-  const w = mount(SmartSearchView, { attachTo: document.body, global: { plugins: [createRaaviI18n('en'), PrimeVue, router] } })
+  const w = mount(SmartSearchView, { attachTo: document.body, global: { plugins: [createRaaviI18n('en'), PrimeVue, ToastService, router] } })
   for (let i = 0; i < 4; i++) {
     await new Promise((r) => setTimeout(r, 30))
     await flushPromises()
@@ -66,6 +79,7 @@ describe('smart search page', () => {
       'GET /api/v1/ai/search': () => (fail ? problem(400, 'ai.query_invalid') : json({ hits: [], mode: 'keyword' })),
     })
     wrapper = w
+    await w.get('[data-testid="smart-filters-toggle"]').trigger('click')
     await w.get('[data-testid="smart-space"]').setValue('OPS')
     await type(w, 'nothing here')
     expect(f.calls.some((c) => c.url.includes('space=OPS'))).toBe(true)

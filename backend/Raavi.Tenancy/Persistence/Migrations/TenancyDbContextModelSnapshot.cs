@@ -470,6 +470,12 @@ namespace Raavi.Tenancy.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<long>("AclRevision")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("AllowShareLinks")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Calendar")
                         .IsRequired()
                         .HasMaxLength(16)

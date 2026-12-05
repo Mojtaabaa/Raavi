@@ -90,6 +90,50 @@ public static class GovernanceLifecycles
     };
 }
 
+/// <summary>Structured knowledge record type (EKOS decision/incident hub). Stored on governance, not in page JSON.</summary>
+public static class KnowledgeRecordKinds
+{
+    public const string Decision = "Decision";
+    public const string Incident = "Incident";
+    public const int MaxLength = 32;
+
+    public static readonly HashSet<string> BuiltIn = new(StringComparer.OrdinalIgnoreCase) { Decision, Incident };
+
+    public static string Normalize(string? value)
+    {
+        var v = (value ?? string.Empty).Trim();
+        if (v.Length is 0 or > MaxLength)
+        {
+            throw new DomainException("governance.record_kind_invalid", "Record kind is not valid.");
+        }
+
+        foreach (var known in BuiltIn)
+        {
+            if (string.Equals(known, v, StringComparison.OrdinalIgnoreCase))
+            {
+                return known;
+            }
+        }
+
+        throw new DomainException("governance.record_kind_invalid", "Record kind is not valid.");
+    }
+
+    public static string? FromSystemTemplateKey(string? systemKey)
+    {
+        if (string.Equals(systemKey, "decision-record", StringComparison.OrdinalIgnoreCase))
+        {
+            return Decision;
+        }
+
+        if (string.Equals(systemKey, "incident-record", StringComparison.OrdinalIgnoreCase))
+        {
+            return Incident;
+        }
+
+        return null;
+    }
+}
+
 /// <summary>1:1 governance metadata for a content node (ADR-054). Id equals Content.Id.</summary>
 public sealed class ContentGovernance : Entity, ITenantOwned
 {
@@ -109,16 +153,31 @@ public sealed class ContentGovernance : Entity, ITenantOwned
 
     public string LifecycleStatus { get; private set; } = GovernanceLifecycles.Current;
 
+    /// <summary>When set, page participates in the decision/incident register (EKOS P2.09).</summary>
+    public string? RecordKind { get; private set; }
+
+    /// <summary>Backfill only: set record kind when null.</summary>
+    public void ApplyRecordKindBackfill(string kind)
+    {
+        if (RecordKind is not null)
+        {
+            return;
+        }
+
+        RecordKind = KnowledgeRecordKinds.Normalize(kind);
+    }
+
     public Guid UpdatedBy { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
 
-    public static ContentGovernance CreateForNew(Guid contentId, Guid ownerUserId, ContentStatus contentStatus, DateTimeOffset now) => new()
+    public static ContentGovernance CreateForNew(Guid contentId, Guid ownerUserId, ContentStatus contentStatus, DateTimeOffset now, string? recordKind = null) => new()
     {
         Id = contentId,
         OwnerUserId = ownerUserId,
         Classification = ContentClassifications.Internal,
-        LifecycleStatus = GovernanceLifecycles.FromContentStatus(contentStatus),
+        LifecycleStatus = recordKind is not null ? GovernanceLifecycles.Draft : GovernanceLifecycles.FromContentStatus(contentStatus),
+        RecordKind = recordKind is null ? null : KnowledgeRecordKinds.Normalize(recordKind),
         UpdatedBy = ownerUserId,
         UpdatedAt = now,
     };

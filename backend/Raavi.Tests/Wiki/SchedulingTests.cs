@@ -194,14 +194,14 @@ public sealed class StaleTriggerDomainTests
     [Fact]
     public void The_stale_trigger_needs_a_day_count_and_other_triggers_refuse_one()
     {
-        var w = Workflow.Create(Guid.NewGuid(), "Stale", true, "content.stale", 90, [], [Label], Guid.NewGuid(), DateTimeOffset.UtcNow);
+        var w = Workflow.Create(Guid.NewGuid(), "Stale", true, "content.stale", 90, true, [], [Label], [], Guid.NewGuid(), DateTimeOffset.UtcNow);
         Assert.Equal(90, w.StaleDays);
-        w.Update("Stale", true, "content.created", null, [], [Label], DateTimeOffset.UtcNow);
+        w.Update("Stale", true, "content.created", null, true, [], [Label], [], DateTimeOffset.UtcNow);
         Assert.Null(w.StaleDays);
 
         foreach (var (trigger, days) in new (string, int?)[] { ("content.stale", null), ("content.stale", 0), ("content.stale", 3651), ("content.created", 30) })
         {
-            var ex = Assert.Throws<DomainException>(() => Workflow.Create(Guid.NewGuid(), "x", true, trigger, days, [], [Label], Guid.NewGuid(), DateTimeOffset.UtcNow));
+            var ex = Assert.Throws<DomainException>(() => Workflow.Create(Guid.NewGuid(), "x", true, trigger, days, true, [], [Label], [], Guid.NewGuid(), DateTimeOffset.UtcNow));
             Assert.Equal("workflow.stale_days_invalid", ex.Code);
         }
     }

@@ -327,22 +327,40 @@ public sealed class CalendarService(
         return await CreateOnCalendarAsync(calendar, space.Space.Id, request, ct).ConfigureAwait(false);
     }
 
+    public async Task<Result> EnsureCanCreateOnCalendarAsync(Guid calendarId, CancellationToken ct)
+    {
+        var resolved = await ResolveCalendarForEventCreateAsync(calendarId, ct).ConfigureAwait(false);
+        return resolved.IsSuccess ? Result.Success() : Result.Failure(resolved.Error!);
+    }
+
     public async Task<Result<CalendarEventDto>> CreateOnCalendarAsync(Guid calendarId, CalendarEventRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var resolved = await ResolveCalendarForEventCreateAsync(calendarId, ct).ConfigureAwait(false);
+        if (!resolved.IsSuccess)
+        {
+            return Result<CalendarEventDto>.Failure(resolved.Error!);
+        }
+
+        var cal = resolved.Value;
+        return await CreateOnCalendarAsync(cal, cal.SpaceId, request, ct).ConfigureAwait(false);
+    }
+
+    private async Task<Result<WikiCalendar>> ResolveCalendarForEventCreateAsync(Guid calendarId, CancellationToken ct)
+    {
         var cal = await db.Calendars.FirstOrDefaultAsync(c => c.Id == calendarId && c.ArchivedAt == null, ct).ConfigureAwait(false);
         if (cal is null)
         {
-            return Result<CalendarEventDto>.Failure(CalendarNotFound);
+            return Result<WikiCalendar>.Failure(CalendarNotFound);
         }
 
         var grant = await EffectiveGrantAsync(cal, ct).ConfigureAwait(false);
         if (grant is null || grant < CalendarGrant.Create)
         {
-            return Result<CalendarEventDto>.Failure(CalendarNotFound);
+            return Result<WikiCalendar>.Failure(CalendarNotFound);
         }
 
-        return await CreateOnCalendarAsync(cal, cal.SpaceId, request, ct).ConfigureAwait(false);
+        return Result<WikiCalendar>.Success(cal);
     }
 
     private async Task<Result<CalendarEventDto>> CreateOnCalendarAsync(WikiCalendar calendar, Guid? spaceId, CalendarEventRequest request, CancellationToken ct)

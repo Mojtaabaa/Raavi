@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Raavi.Application.Abstractions.Integrations;
 using Raavi.Application.Abstractions.Identity;
 using Raavi.Application.Abstractions.Time;
 using Raavi.Infrastructure.Messaging;
@@ -24,7 +25,10 @@ public sealed class WorkflowEngine(
     WikiAuthorizer authz,
     IPrincipalDirectory directory,
     ContentProviderRegistry providers,
-    IClock clock) : IOutboxHandler
+    IClock clock,
+    ApprovalService approvals,
+    WikiActor actor,
+    IWorkflowWebhookInvoker? webhooks = null) : IOutboxHandler
 {
     public const int MaxWorkflowsPerEvent = 50;
     public const int MaxRecipients = 200;
@@ -35,7 +39,17 @@ public sealed class WorkflowEngine(
     {
         ArgumentNullException.ThrowIfNull(outboxEvent);
         var ct = cancellationToken;
-        var e = outboxEvent.Payload<WikiEvent>();
+        WikiEvent e;
+        if (outboxEvent.Type is ApprovalEventTypes.Requested or ApprovalEventTypes.Decided)
+        {
+            var a = outboxEvent.Payload<ApprovalEvent>();
+            e = new WikiEvent(a.SpaceId, a.ContentId, a.ActorId, a.Title, null);
+        }
+        else
+        {
+            e = outboxEvent.Payload<WikiEvent>();
+        }
+
         var workflows = await db.Workflows.Where(w => w.SpaceId == e.SpaceId && w.Enabled && w.Trigger == outboxEvent.Type).OrderBy(w => w.CreatedAt).Take(MaxWorkflowsPerEvent).ToListAsync(ct).ConfigureAwait(false);
         Exception? failure = null;
         foreach (var w in workflows)
@@ -85,7 +99,9 @@ public sealed class WorkflowEngine(
             return;
         }
 
-        if (!await ContentConditionsHoldAsync(w, node, ct).ConfigureAwait(false))
+        var matched = await ContentConditionsHoldAsync(w, node, ct).ConfigureAwait(false);
+        var branch = matched ? w.Actions : w.ElseActions;
+        if (!matched && branch.Count == 0)
         {
             await FinishAsync(run, WorkflowRunStatus.Skipped, "conditions_not_met", ct).ConfigureAwait(false);
             return;
@@ -94,14 +110,13 @@ public sealed class WorkflowEngine(
         try
         {
             var notes = new List<string>();
-            foreach (var action in w.Actions)
+            foreach (var action in branch)
             {
-                notes.Add(action.Type == WfActionType.AddLabel
-                    ? await AddLabelAsync(w, node, action, now, ct).ConfigureAwait(false)
-                    : await NotifyContentAsync(w, eventId, e, node, action, now, ct).ConfigureAwait(false));
+                notes.Add(await RunContentActionAsync(w, eventId, eventType, e, node, action, now, ct).ConfigureAwait(false));
             }
 
-            await FinishAsync(run, WorkflowRunStatus.Succeeded, string.Join("; ", notes), ct).ConfigureAwait(false);
+            var prefix = matched ? string.Empty : "else: ";
+            await FinishAsync(run, WorkflowRunStatus.Succeeded, prefix + string.Join("; ", notes), ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -143,7 +158,9 @@ public sealed class WorkflowEngine(
             return;
         }
 
-        if (!await TaskConditionsHoldAsync(w, task, ct).ConfigureAwait(false))
+        var matched = await TaskConditionsHoldAsync(w, task, ct).ConfigureAwait(false);
+        var branch = matched ? w.Actions : w.ElseActions;
+        if (!matched && branch.Count == 0)
         {
             await FinishAsync(run, WorkflowRunStatus.Skipped, "conditions_not_met", ct).ConfigureAwait(false);
             return;
@@ -158,21 +175,17 @@ public sealed class WorkflowEngine(
         try
         {
             var notes = new List<string>();
-            foreach (var action in w.Actions)
+            foreach (var action in branch)
             {
-                if (action.Type == WfActionType.AddLabel)
-                {
-                    notes.Add(linkedPage is null
-                        ? "label not added: no linked page"
-                        : await AddLabelAsync(w, linkedPage, action, now, ct).ConfigureAwait(false));
-                }
-                else
-                {
-                    notes.Add(await NotifyTaskAsync(w, eventId, e, task, linkedPage, action, now, ct).ConfigureAwait(false));
-                }
+                notes.Add(action.Type == WfActionType.AddLabel
+                    ? linkedPage is null ? "label not added: no linked page" : await AddLabelAsync(w, linkedPage, action, now, ct).ConfigureAwait(false)
+                    : action.Type == WfActionType.Notify
+                        ? await NotifyTaskAsync(w, eventId, e, task, linkedPage, action, now, ct).ConfigureAwait(false)
+                        : await CallWebhookAsync(w, eventId, eventType, e.SpaceId, e.ContentId, e.TaskId, action, ct).ConfigureAwait(false));
             }
 
-            await FinishAsync(run, WorkflowRunStatus.Succeeded, string.Join("; ", notes), ct).ConfigureAwait(false);
+            var prefix = matched ? string.Empty : "else: ";
+            await FinishAsync(run, WorkflowRunStatus.Succeeded, prefix + string.Join("; ", notes), ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -238,6 +251,12 @@ public sealed class WorkflowEngine(
 
     private async Task<bool> ContentConditionsHoldAsync(Workflow w, ContentNode node, CancellationToken ct)
     {
+        if (w.Conditions.Count == 0)
+        {
+            return true;
+        }
+
+        var hits = new List<bool>();
         foreach (var c in w.Conditions)
         {
             var ok = c.Field switch
@@ -251,17 +270,20 @@ public sealed class WorkflowEngine(
                 WfField.ContentType => string.Equals(node.ContentType, c.Value, StringComparison.OrdinalIgnoreCase),
                 _ => await (from cl in db.ContentLabels.AsNoTracking() join l in db.Labels.AsNoTracking() on cl.LabelId equals l.Id where cl.ContentId == node.Id && l.Name == c.Value select cl.ContentId).AnyAsync(ct).ConfigureAwait(false),
             };
-            if (!ok)
-            {
-                return false;
-            }
+            hits.Add(ok);
         }
 
-        return true;
+        return w.ConditionsMatchAll ? hits.All(x => x) : hits.Any(x => x);
     }
 
     private static Task<bool> TaskConditionsHoldAsync(Workflow w, WorkTask task, CancellationToken ct)
     {
+        if (w.Conditions.Count == 0)
+        {
+            return Task.FromResult(true);
+        }
+
+        var hits = new List<bool>();
         foreach (var c in w.Conditions)
         {
             var ok = c.Field switch
@@ -276,13 +298,60 @@ public sealed class WorkflowEngine(
                 WfField.TaskLifecycle => string.Equals(task.Status.ToString(), c.Value, StringComparison.Ordinal),
                 _ => false,
             };
-            if (!ok)
-            {
-                return Task.FromResult(false);
-            }
+            hits.Add(ok);
         }
 
-        return Task.FromResult(true);
+        return Task.FromResult(w.ConditionsMatchAll ? hits.All(x => x) : hits.Any(x => x));
+    }
+
+    private Task<string> RunContentActionAsync(Workflow w, Guid eventId, string eventType, WikiEvent e, ContentNode node, WfAction action, DateTimeOffset now, CancellationToken ct) =>
+        action.Type switch
+        {
+            WfActionType.AddLabel => AddLabelAsync(w, node, action, now, ct),
+            WfActionType.Notify => NotifyContentAsync(w, eventId, e, node, action, now, ct),
+            WfActionType.RequestApproval => RequestApprovalAsync(w, node, action, ct),
+            WfActionType.CallWebhook => CallWebhookAsync(w, eventId, eventType, e.SpaceId, e.ContentId, e.TaskId, action, ct),
+            _ => Task.FromResult("unsupported action"),
+        };
+
+    private async Task<string> RequestApprovalAsync(Workflow w, ContentNode node, WfAction action, CancellationToken ct)
+    {
+        actor.ActAs(w.CreatedBy);
+        var body = new ApprovalRequestBody(
+            action.ApprovalNote,
+            action.ApprovalMode?.ToString(),
+            action.ApprovalUserIds,
+            action.ApprovalGroupIds,
+            null,
+            null);
+        var result = await approvals.RequestAsync(node.Id, body, ct).ConfigureAwait(false);
+        return result.IsSuccess ? "approval requested" : result.Error!.Code;
+    }
+
+    private async Task<string> CallWebhookAsync(Workflow w, Guid eventId, string eventType, Guid spaceId, Guid? contentId, Guid? taskId, WfAction action, CancellationToken ct)
+    {
+        if (webhooks is null)
+        {
+            return "webhook skipped: unavailable";
+        }
+
+        if (action.WebhookId is not { } webhookId)
+        {
+            return "webhook missing id";
+        }
+
+        var data = new Dictionary<string, object> { ["workflowId"] = w.Id, ["workflowName"] = w.Name };
+        if (contentId is { } cid)
+        {
+            data["contentId"] = cid;
+        }
+
+        if (taskId is { } tid)
+        {
+            data["taskId"] = tid;
+        }
+
+        return await webhooks.InvokeAsync(webhookId, spaceId, eventType, eventId, data, ct).ConfigureAwait(false);
     }
 
     private async Task<string> AddLabelAsync(Workflow w, ContentNode node, WfAction action, DateTimeOffset now, CancellationToken ct)

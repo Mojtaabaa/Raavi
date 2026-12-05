@@ -14,6 +14,7 @@ import RaaviEditor from '@/modules/editor/components/RaaviEditor.vue'
 import PromptRunDialog from './PromptRunDialog.vue'
 import PromptPanels from './PromptPanels.vue'
 import { MODE_AUTOMATIC, MODE_COPY, MODE_PREVIEW, PROMPT_CONTEXTS, promptRunApi, promptsApi, type InputDefinition, type PromptCategory, type PromptDetail, type VariableInfo } from '@/core/api/prompts'
+import { invalidatePromptListCache } from '@/core/api/promptListCache'
 import type { RaaviDoc } from '@/core/api/wiki'
 import { ApiError } from '@/core/api/http'
 import { errorMessage } from '@/core/api/errors'
@@ -221,6 +222,7 @@ async function publish() {
   if (!detail.value) return
   try {
     fill(await promptsApi.publish(detail.value.prompt.id, note.value.trim() || undefined))
+    invalidatePromptListCache()
     publishOpen.value = false
     note.value = ''
     toast.add({ severity: 'success', summary: t('prompts.published'), life: 3000 })
@@ -232,6 +234,7 @@ async function publish() {
 async function share(visibility: 'Tenant' | 'Personal') {
   try {
     fill(await promptsApi.setVisibility(detail.value!.prompt.id, visibility))
+    invalidatePromptListCache()
     toast.add({ severity: 'success', summary: visibility === 'Tenant' ? t('prompts.sharedNow') : t('prompts.unsharedNow'), life: 3000 })
   } catch (e) {
     fail(e)

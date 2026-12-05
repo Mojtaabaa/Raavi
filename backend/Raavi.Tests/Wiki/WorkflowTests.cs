@@ -3,6 +3,7 @@ using System.Text.Json;
 using Raavi.Domain.Common;
 using Raavi.Tests.Identity;
 using Raavi.Tests.Infrastructure;
+using Raavi.Integrations.Webhooks;
 using Raavi.Wiki.Domain;
 using static Raavi.Tests.Wiki.WikiTestKit;
 
@@ -13,10 +14,10 @@ public sealed class WorkflowDomainTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
-    private static readonly WfActionInput Label = new(WfActionType.AddLabel, "Needs-Review", null, null);
+    private static readonly WfActionInput Label = new(WfActionType.AddLabel, "Needs-Review", null, null, null);
 
-    private static Workflow Make(string? trigger = "content.created", WfConditionInput[]? conditions = null, params WfActionInput[] actions) =>
-        Workflow.Create(Guid.NewGuid(), "Intake", true, trigger, null, conditions ?? [], actions.Length == 0 ? [Label] : actions, Guid.NewGuid(), Now);
+    private static Workflow Make(string? trigger = "content.created", WfConditionInput[]? conditions = null, bool conditionsMatchAll = true, WfActionInput[]? elseActions = null, params WfActionInput[] actions) =>
+        Workflow.Create(Guid.NewGuid(), "Intake", true, trigger, null, conditionsMatchAll, conditions ?? [], actions.Length == 0 ? [Label] : actions, elseActions ?? [], Guid.NewGuid(), Now);
 
     private static string Code(Action a) => Assert.Throws<DomainException>(a).Code;
 
@@ -29,18 +30,18 @@ public sealed class WorkflowDomainTests
         Assert.Equal("needs-review", w.Actions[0].Label);
         Assert.Equal(("Please review", WfRecipients.Watchers), (w.Actions[1].Message, w.Actions[1].Recipients));
 
-        w.Update("Intake 2", false, "content.published", null, [], [Label], Now);
+        w.Update("Intake 2", false, "content.published", null, true, [], [Label], [], Now);
         Assert.Equal((2, false, "content.published"), (w.Revision, w.Enabled, w.Trigger));
     }
 
     [Fact]
     public void Bad_definitions_are_rejected_with_stable_codes()
     {
-        Assert.Equal("workflow.name_invalid", Code(() => Workflow.Create(Guid.NewGuid(), " ", true, "content.created", null, [], [Label], Guid.NewGuid(), Now)));
+        Assert.Equal("workflow.name_invalid", Code(() => Workflow.Create(Guid.NewGuid(), " ", true, "content.created", null, true, [], [Label], [], Guid.NewGuid(), Now)));
         Assert.Equal("workflow.trigger_invalid", Code(() => Make("comment.created")));
         Assert.Equal("workflow.trigger_invalid", Code(() => Make(null)));
-        Assert.Equal("workflow.actions_invalid", Code(() => Workflow.Create(Guid.NewGuid(), "n", true, "content.created", null, [], [], Guid.NewGuid(), Now)));
-        Assert.Equal("workflow.actions_invalid", Code(() => Workflow.Create(Guid.NewGuid(), "n", true, "content.created", null, [], Enumerable.Repeat(Label, 6).ToList(), Guid.NewGuid(), Now)));
+        Assert.Equal("workflow.actions_invalid", Code(() => Workflow.Create(Guid.NewGuid(), "n", true, "content.created", null, true, [], [], [], Guid.NewGuid(), Now)));
+        Assert.Equal("workflow.actions_invalid", Code(() => Workflow.Create(Guid.NewGuid(), "n", true, "content.created", null, true, [], Enumerable.Repeat(Label, 6).ToList(), [], Guid.NewGuid(), Now)));
         Assert.Equal("workflow.too_many_conditions", Code(() => Make(conditions: Enumerable.Repeat(new WfConditionInput(WfField.Title, WfOperator.Contains, "x"), 11).ToArray())));
         Assert.Equal("workflow.condition_invalid", Code(() => Make(conditions: [new(WfField.Title, WfOperator.Has, "x")])));
         Assert.Equal("workflow.condition_invalid", Code(() => Make(conditions: [new(WfField.ContentType, WfOperator.Contains, "page")])));
@@ -70,6 +71,12 @@ public sealed class WorkflowTests(SqlServerFixture fx)
 
     private static async Task<string[]> LabelsAsync(Browser b, Guid page) =>
         (await b.GetJsonAsync($"api/v1/content/{page}")).GetProperty("labels").EnumerateArray().Select(l => l.GetString()!).ToArray();
+
+    private static async Task<JsonElement> CreateHookAsync(Browser admin, string path)
+    {
+        using var r = await admin.PostAsync("api/v1/integrations/webhooks", new { name = "Workflow hook", url = $"https://hooks.example.test/{path}", events = new[] { "content.published" } });
+        return await ReadAsync(r);
+    }
 
     private static object Intake(bool enabled = true) => new
     {
@@ -199,7 +206,7 @@ public sealed class WorkflowTests(SqlServerFixture fx)
             (new { name = "", trigger = "content.created", actions = new object[] { new { type = "AddLabel", label = "x" } } }, "workflow.name_invalid"),
             (new { name = "n", trigger = "comment.created", actions = new object[] { new { type = "AddLabel", label = "x" } } }, "workflow.trigger_invalid"),
             (new { name = "n", trigger = "content.created", actions = Array.Empty<object>() }, "workflow.actions_invalid"),
-            (new { name = "n", trigger = "content.created", actions = new object[] { new { type = "Webhook" } } }, "workflow.action_invalid"),
+            (new { name = "n", trigger = "content.created", actions = new object[] { new { type = "CallWebhook" } } }, "workflow.action_invalid"),
             (new { name = "n", trigger = "content.created", conditions = new object[] { new { field = "Author", @operator = "Equals", value = "x" } }, actions = new object[] { new { type = "AddLabel", label = "x" } } }, "workflow.condition_invalid"),
         })
         {
@@ -240,5 +247,101 @@ public sealed class WorkflowTests(SqlServerFixture fx)
 
         using var gone = await admin.GetAsync($"api/v1/workflows/{id}");
         Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+    }
+
+    [Fact]
+    public async Task Or_conditions_and_else_actions_run_the_right_branch()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var workflow = await CreateAsync(admin, key, new
+        {
+            name = "RFC or notes",
+            trigger = "content.created",
+            conditionsMatchAll = false,
+            conditions = new object[]
+            {
+                new { field = "Title", @operator = "StartsWith", value = "RFC:" },
+                new { field = "Title", @operator = "StartsWith", value = "NOTES:" },
+            },
+            actions = new object[] { new { type = "AddLabel", label = "matched" } },
+            elseActions = new object[] { new { type = "AddLabel", label = "else-branch" } },
+        });
+        var id = workflow.GetProperty("id").GetGuid();
+
+        var rfc = Id(await CreatePageAsync(admin, key, "RFC: One"));
+        var notes = Id(await CreatePageAsync(admin, key, "NOTES: Two"));
+        var other = Id(await CreatePageAsync(admin, key, "Random"));
+        await _kit.DispatchOutboxAsync();
+
+        Assert.Equal(["matched"], await LabelsAsync(admin, rfc));
+        Assert.Equal(["matched"], await LabelsAsync(admin, notes));
+        Assert.Equal(["else-branch"], await LabelsAsync(admin, other));
+
+        var runs = (await admin.GetJsonAsync($"api/v1/workflows/{id}/runs")).EnumerateArray().ToArray();
+        Assert.Equal(3, runs.Length);
+        var byTitle = runs.ToDictionary(r => r.GetProperty("contentTitle").GetString()!);
+        Assert.DoesNotContain("else:", byTitle["RFC: One"].GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("else:", byTitle["NOTES: Two"].GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.StartsWith("else:", byTitle["Random"].GetProperty("message").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_call_webhook_action_delivers_workflow_invoked_to_the_configured_endpoint()
+    {
+        fx.Hooks.Reset();
+        var path = "wf" + Guid.NewGuid().ToString("N")[..8];
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var hook = await CreateHookAsync(admin, path);
+        var webhookId = hook.GetProperty("webhook").GetProperty("id").GetGuid();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var workflow = await CreateAsync(admin, key, new
+        {
+            name = "Notify ERP",
+            trigger = "content.published",
+            actions = new object[] { new { type = "CallWebhook", webhookId } },
+        });
+        var id = workflow.GetProperty("id").GetGuid();
+        var page = Id(await CreatePageAsync(admin, key, "Release notes"));
+        await _kit.DispatchOutboxAsync();
+        var (_, etag) = await GetWithETagAsync(admin, $"api/v1/content/{page}");
+        using (var pub = await UpdatePageAsync(admin, page, etag, "Release notes v2", Doc("go")))
+        {
+            Assert.True(pub.IsSuccessStatusCode);
+        }
+
+        await _kit.DispatchOutboxAsync();
+
+        var hit = Assert.Single(fx.Hooks.Received, h => h.Url.AbsolutePath == "/" + path && h.Headers["X-Raavi-Event"] == WorkflowWebhookInvoker.WorkflowEventType);
+        var ok = (await admin.GetJsonAsync($"api/v1/workflows/{id}/runs")).EnumerateArray().Single(r => r.GetProperty("status").GetString() == "Succeeded");
+        Assert.Contains("webhook delivered", ok.GetProperty("message").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Request_approval_action_creates_a_pending_request_as_the_workflow_author()
+    {
+        var (tenant, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var (approver, _, approverId) = await _kit.Identity.AddMemberAsync(tenant, admin);
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var workflow = await CreateAsync(admin, key, new
+        {
+            name = "Auto approval",
+            trigger = "content.created",
+            actions = new object[] { new { type = "RequestApproval", approvalMode = "Any", approvalUserIds = new[] { approverId }, approvalNote = "Please review" } },
+        });
+        var workflowId = workflow.GetProperty("id").GetGuid();
+        var page = Id(await CreatePageAsync(admin, key, "Policy draft"));
+        await _kit.DispatchOutboxAsync();
+
+        var approvals = (await admin.GetJsonAsync($"api/v1/content/{page}/approvals")).EnumerateArray().ToArray();
+        var request = Assert.Single(approvals);
+        Assert.Equal("Pending", request.GetProperty("status").GetString());
+        Assert.Equal("Please review", request.GetProperty("note").GetString());
+
+        var run = (await admin.GetJsonAsync($"api/v1/workflows/{workflowId}/runs")).EnumerateArray().Single(r => r.GetProperty("contentId").GetGuid() == page);
+        Assert.Equal("Succeeded", run.GetProperty("status").GetString());
+        Assert.Contains("approval requested", run.GetProperty("message").GetString(), StringComparison.Ordinal);
+
+        Assert.Single((await approver.GetJsonAsync("api/v1/approvals?scope=inbox")).EnumerateArray().ToArray());
     }
 }

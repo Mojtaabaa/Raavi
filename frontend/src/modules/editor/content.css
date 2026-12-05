@@ -4,6 +4,25 @@
 .raavi-doc p { margin: 0; }
 .raavi-doc h1, .raavi-doc h2, .raavi-doc h3, .raavi-doc h4, .raavi-doc h5, .raavi-doc h6 { line-height: 1.35; margin-block: 1em 0.3em; }
 .raavi-doc ul, .raavi-doc ol { padding-inline-start: 1.5em; margin: 0; list-style-position: outside; }
+/* Confluence nested lists: empty paragraphs and wrapper rows before nested ul/ol. */
+.raavi-doc li > p:where(:empty, :has(> br:only-child), :has(> br.ProseMirror-trailingBreak:only-child)) {
+  display: none;
+  margin: 0;
+  padding: 0;
+  min-block-size: 0;
+}
+/* Spacer rows: empty item with no nested list (indent-only bullets). */
+.raavi-doc li:has(> p:only-child:where(:empty, :has(> br:only-child), :has(> br.ProseMirror-trailingBreak:only-child))):not(:has(> :is(ul, ol, blockquote, table, div))) {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+/* Wrapper row: empty paragraph then nested list (avoid :has(:not(:where…))) — it mis-matches in Chromium). */
+.raavi-doc li:has(> p:where(:empty, :has(> br:only-child), :has(> br.ProseMirror-trailingBreak:only-child)) + :is(ul, ol)) {
+  list-style: none;
+}
+.raavi-doc li:has(> p:only-child:where(:empty, :has(> br:only-child), :has(> br.ProseMirror-trailingBreak:only-child))) { list-style: none; }
 /* List chrome follows the first block's used direction (incl. dir=auto) so RTL bullets indent on the correct side. */
 .raavi-doc li:has(> :dir(rtl)) { direction: rtl; unicode-bidi: isolate; }
 .raavi-doc li:has(> :dir(ltr)) { direction: ltr; unicode-bidi: isolate; }

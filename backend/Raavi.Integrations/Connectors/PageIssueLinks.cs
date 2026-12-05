@@ -1,5 +1,6 @@
-using Raavi.Domain.Common;
 using Raavi.Application.Abstractions.Tenancy;
+using Raavi.Application.Common;
+using Raavi.Domain.Common;
 
 namespace Raavi.Integrations.Persistence;
 
@@ -282,5 +283,28 @@ public sealed class PageIssueLinkContext : Entity, ITenantOwned
 
         var t = value.Trim();
         return t.Length <= max ? t : t[..max];
+    }
+}
+
+/// <summary>Remote Link upsert may fail with read-only tokens while issue metadata still loads; treat that as synced in Raavi.</summary>
+public static class PageIssueLinkRemoteSync
+{
+    public static bool HasDisplayableIssueMetadata(PageIssueLink link) =>
+        !string.IsNullOrWhiteSpace(link.Summary) || !string.IsNullOrWhiteSpace(link.IssueKey);
+
+    public static bool IsStoredRemoteLinkPermissionError(string? error) =>
+        error is not null
+        && (error.Contains("issue.upstream_denied", StringComparison.Ordinal)
+            || error.Contains("issue.forbidden", StringComparison.Ordinal));
+
+    public static bool TryCompleteWithoutRemoteLink(PageIssueLink link, Error error, DateTimeOffset now)
+    {
+        if (error.Code is not ("issue.upstream_denied" or "issue.forbidden") || !HasDisplayableIssueMetadata(link))
+        {
+            return false;
+        }
+
+        link.MarkRemoteLink(null, now);
+        return true;
     }
 }

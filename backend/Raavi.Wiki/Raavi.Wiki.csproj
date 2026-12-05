@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\Raavi.AI\Raavi.AI.csproj" />
     <ProjectReference Include="..\Raavi.Infrastructure\Raavi.Infrastructure.csproj" />
     <ProjectReference Include="..\Raavi.Application\Raavi.Application.csproj" />
     <ProjectReference Include="..\Raavi.Domain\Raavi.Domain.csproj" />
@@ -11,6 +10,8 @@
   <ItemGroup>
     <PackageReference Include="DocumentFormat.OpenXml" />
     <PackageReference Include="HtmlSanitizer" />
+    <PackageReference Include="SmartReader" />
+    <PackageReference Include="PdfPig" />
     <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" />
   </ItemGroup>
 

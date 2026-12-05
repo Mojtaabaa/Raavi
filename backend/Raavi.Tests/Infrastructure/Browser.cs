@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace Raavi.Tests.Infrastructure;
 
@@ -15,11 +16,11 @@ public sealed class Browser : IDisposable
     private readonly HttpClient _client;
     private string? _xsrf;
 
-    public Browser(ApiFactory api, string host)
+    public Browser(WebApplicationFactory<Program> api, string host)
     {
         ArgumentNullException.ThrowIfNull(api);
         Host = host;
-        _client = api.ForHost(host);
+        _client = api.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri($"https://{host}/"), AllowAutoRedirect = false, HandleCookies = false });
     }
 
     public string Host { get; }
@@ -122,6 +123,49 @@ public sealed class Browser : IDisposable
         {
             Assert.Contains($"\"{code}\"", body, StringComparison.Ordinal);
         }
+    }
+
+    public void Dispose() => _client.Dispose();
+}
+
+/// <summary>HTTP client authenticated with a PAT <c>Authorization: Bearer</c> header (no session cookies or CSRF).</summary>
+public sealed class BearerClient : IDisposable
+{
+    private readonly HttpClient _client;
+    private readonly string _token;
+
+    public BearerClient(WebApplicationFactory<Program> api, string host, string bearerToken)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+        Host = host;
+        _token = bearerToken;
+        _client = api.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri($"https://{host}/"), AllowAutoRedirect = false });
+    }
+
+    public string Host { get; }
+
+    public Task<HttpResponseMessage> GetAsync(string path) => SendAsync(HttpMethod.Get, path, null);
+
+    public Task<HttpResponseMessage> PostAsync(string path, object? body = null) => SendAsync(HttpMethod.Post, path, body);
+
+    public async Task<JsonElement> PostOkAsync(string path, object? body = null)
+    {
+        using var response = await PostAsync(path, body);
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, $"POST {path} → {(int)response.StatusCode} {text}");
+        return text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone();
+    }
+
+    public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body)
+    {
+        using var request = new HttpRequestMessage(method, path);
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _token);
+        if (body is not null)
+        {
+            request.Content = body as HttpContent ?? JsonContent.Create(body, options: Browser.Json);
+        }
+
+        return await _client.SendAsync(request);
     }
 
     public void Dispose() => _client.Dispose();

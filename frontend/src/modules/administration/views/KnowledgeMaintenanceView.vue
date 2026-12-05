@@ -13,6 +13,8 @@ const toast = useToast()
 const rows = ref<KnowledgeMaintenanceSuggestion[]>([])
 const loading = ref(false)
 const busy = ref<string | null>(null)
+const backfillBusy = ref(false)
+const backfillSummary = ref<string | null>(null)
 
 async function load() {
   loading.value = true
@@ -63,6 +65,24 @@ async function createTask(s: KnowledgeMaintenanceSuggestion) {
   }
 }
 
+async function runBackfill() {
+  backfillBusy.value = true
+  backfillSummary.value = null
+  try {
+    const r = await wikiApi.knowledgeRecordsBackfill()
+    backfillSummary.value = t('wiki.maintenance.backfillDone', {
+      decision: r.decisionTagged,
+      incident: r.incidentTagged,
+      scanned: r.scanned,
+      skipped: r.skipped,
+    })
+  } catch (e) {
+    toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 6000 })
+  } finally {
+    backfillBusy.value = false
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -73,8 +93,20 @@ onMounted(load)
         <h1>{{ t('wiki.maintenance.title') }}</h1>
         <p class="muted">{{ t('wiki.maintenance.lead') }}</p>
       </div>
-      <Button :label="t('wiki.maintenance.refresh')" icon="pi pi-refresh" outlined :loading="loading" @click="load" />
+      <div class="head-actions">
+        <Button :label="t('wiki.maintenance.refresh')" icon="pi pi-refresh" outlined :loading="loading" @click="load" />
+        <Button
+          :label="t('wiki.maintenance.backfillRecords')"
+          icon="pi pi-tags"
+          outlined
+          :loading="backfillBusy"
+          data-testid="knowledge-records-backfill"
+          @click="runBackfill"
+        />
+      </div>
     </header>
+    <p class="muted small">{{ t('wiki.maintenance.backfillRecordsHint') }}</p>
+    <p v-if="backfillSummary" class="muted" data-testid="backfill-summary">{{ backfillSummary }}</p>
 
     <p v-if="!loading && rows.length === 0" class="muted" data-testid="maintenance-empty">{{ t('wiki.maintenance.empty') }}</p>
     <table v-else class="table" data-testid="maintenance-table">

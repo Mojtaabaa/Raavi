@@ -13,7 +13,7 @@ import { tagName } from '@/modules/editor/extensions/promptVariables'
 import { createRaaviI18n } from '@/core/i18n'
 import { configureHttp } from '@/core/api/http'
 import { createRaaviRouter, resetRouterBootstrap } from '@/router'
-import type { PromptSummary, RenderedPrompt } from '@/core/api/prompts'
+import { MODE_COPY, type PromptSummary, type RenderedPrompt } from '@/core/api/prompts'
 import { fakeFetch, json, problem, type Handler } from './support/fakeApi'
 
 const settle = async (ms = 30) => {
@@ -64,7 +64,28 @@ describe('Prompt Hub: using prompts', () => {
       'POST /api/v1/prompts/p1/render': () => json(rendered()),
       'POST /api/v1/prompts/p1/copied': () => new Response(null, { status: 204 }),
       'POST /api/v1/prompts/p1/manual-use': () => new Response(null, { status: 204 }),
-      'POST /api/v1/prompts/p1/execute': () => json({ id: 'e1', promptId: 'p1', versionId: 'v1', versionNumber: 1, contextKind: 'page', status: 'Completed', result: 'Risk: scope creep', model: 'm', promptTokens: 10, completionTokens: 5, durationMs: 800, estimatedTokens: 7, errorClass: null, sources: [], startedAt: '2026-11-10T00:00:00Z', completedAt: '2026-11-10T00:00:01Z' }),
+      'POST /api/v1/prompts/p1/execute-stream': () => {
+        const execution = {
+          id: 'e1',
+          promptId: 'p1',
+          versionId: 'v1',
+          versionNumber: 1,
+          contextKind: 'page',
+          status: 'Completed',
+          result: 'Risk: scope creep',
+          model: 'wiki-model',
+          promptTokens: 10,
+          completionTokens: 5,
+          durationMs: 1200,
+          estimatedTokens: 7,
+          errorClass: null,
+          sources: [],
+          startedAt: '2026-11-01T00:00:00Z',
+          completedAt: '2026-11-01T00:00:02Z',
+        }
+        const body = `data: ${JSON.stringify({ text: 'Risk: scope creep' })}\n\ndata: ${JSON.stringify({ done: true, execution })}\n\ndata: [DONE]\n\n`
+        return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+      },
     })
     const w: VueWrapper = mount(PromptRunDialog as Component, { attachTo: document.body, props: { visible: false, prompt: prompt(), pageId: 'page1', context: { kind: 'page', pageId: 'page1' } }, global: { plugins: plugins() } })
     await w.setProps({ visible: true })
@@ -72,7 +93,7 @@ describe('Prompt Hub: using prompts', () => {
     const box = () => document.body.querySelector<HTMLTextAreaElement>('[data-testid="run-final"]')!
     expect(box().value).toBe('Find risks in: Roadmap')
     expect(document.body.querySelector('[data-testid="run-tokens"]')!.textContent).toContain('7')
-    expect(f.calls.filter((c) => c.url.endsWith('/execute') || c.url.endsWith('/copied')).length).toBe(0) // previewing is free of side effects
+    expect(f.calls.filter((c) => c.url.endsWith('/execute-stream') || c.url.endsWith('/copied')).length).toBe(0) // previewing is free of side effects
 
     // run is locked until the consent box is ticked
     const run = () => document.body.querySelector<HTMLButtonElement>('[data-testid="run-execute"]')!
@@ -81,7 +102,7 @@ describe('Prompt Hub: using prompts', () => {
     await settle()
     expect(writeText).toHaveBeenCalledWith('Find risks in: Roadmap')
     expect(f.calls.some((c) => c.url.endsWith('/copied'))).toBe(true)
-    expect(f.calls.some((c) => c.url.endsWith('/execute'))).toBe(false) // copying never runs the AI
+    expect(f.calls.some((c) => c.url.endsWith('/execute-stream'))).toBe(false) // copying never runs the AI
     document.body.querySelector<HTMLButtonElement>('[data-testid="run-confirm-use"]')!.click()
     await settle()
     expect(f.calls.some((c) => c.url.endsWith('/manual-use'))).toBe(true)
@@ -92,7 +113,7 @@ describe('Prompt Hub: using prompts', () => {
     expect(run().disabled).toBe(false)
     run().click()
     await settle()
-    const sent = f.calls.find((c) => c.url.endsWith('/execute'))!.body as { confirmed: boolean; render: { context: { kind: string; pageId: string } } }
+    const sent = f.calls.find((c) => c.url.endsWith('/execute-stream'))!.body as { confirmed: boolean; render: { context: { kind: string; pageId: string } } }
     expect(sent.confirmed).toBe(true)
     expect(sent.render.context).toMatchObject({ kind: 'page', pageId: 'page1' })
     expect(document.body.querySelector('[data-testid="run-answer"]')!.textContent).toBe('Risk: scope creep')
@@ -113,18 +134,24 @@ describe('Prompt Hub: using prompts', () => {
     await w.setProps({ visible: true })
     await settle(60)
     expect(document.body.querySelector('[data-testid="run-missing"]')!.textContent).toContain('input.audience')
-    expect(document.body.querySelector<HTMLButtonElement>('[data-testid="run-copy"]')!.disabled).toBe(true)
+    expect(document.body.querySelector('[data-testid="run-copy"]')).toBeNull()
     expect(document.body.querySelector('[data-testid="run-inputs"]')!.textContent).toContain('Audience')
     w.unmount()
   })
 
-  it('keeps a copy-only prompt from offering a run button', async () => {
+  it('keeps a copy-only prompt from offering a run button but allows insert on the page', async () => {
     install({ 'POST /api/v1/prompts/p1/render': () => json(rendered()) })
-    const w: VueWrapper = mount(PromptRunDialog as Component, { attachTo: document.body, props: { visible: false, prompt: prompt({ modes: 2 }), pageId: 'page1' }, global: { plugins: plugins() } })
+    const w: VueWrapper = mount(PromptRunDialog as Component, {
+      attachTo: document.body,
+      props: { visible: false, prompt: prompt({ modes: MODE_COPY }), pageId: 'page1' },
+      global: { plugins: plugins() },
+      attrs: { onInsert: () => undefined },
+    })
     await w.setProps({ visible: true })
     await settle(60)
     expect(document.body.querySelector('[data-testid="run-execute"]')).toBeNull()
     expect(document.body.querySelector('[data-testid="run-copy"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="run-insert-copy"]')).not.toBeNull()
     w.unmount()
   })
 

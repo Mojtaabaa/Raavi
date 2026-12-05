@@ -8,7 +8,7 @@ using Raavi.Wiki.Security;
 
 namespace Raavi.Wiki.Application;
 
-/// <summary>Feeds the smart-search index (ADR-049): the published text of current pages, nothing else. Runs in a tenant scope (RLS applies).</summary>
+/// <summary>Feeds the smart-search index (ADR-049): published page text plus non-deleted comments. Runs in a tenant scope (RLS applies).</summary>
 public sealed class ContentIndexSource(WikiDbContext db) : IContentIndexSource
 {
     public async Task<IReadOnlyList<IndexablePageVersion>> ListCurrentAsync(int skip, int take, CancellationToken cancellationToken) =>
@@ -38,7 +38,29 @@ public sealed class ContentIndexSource(WikiDbContext db) : IContentIndexSource
             body = string.IsNullOrEmpty(body) ? string.Join(' ', labels) : body + "\n" + string.Join(' ', labels);
         }
 
-        return new IndexablePage(node.Id, node.SpaceId, node.CurrentVersionId!.Value, node.Title, key, body);
+        var (comments, commentActivity) = await CommentSearchText.ForPageAsync(db, contentId, cancellationToken).ConfigureAwait(false);
+        if (!string.IsNullOrEmpty(comments))
+        {
+            body = string.IsNullOrEmpty(body) ? comments : body + "\n\n" + comments;
+        }
+
+        return new IndexablePage(node.Id, node.SpaceId, node.CurrentVersionId!.Value, node.Title, key, body, commentActivity);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> CommentActivityAsync(IReadOnlyCollection<Guid> contentIds, CancellationToken cancellationToken)
+    {
+        if (contentIds.Count == 0)
+        {
+            return new Dictionary<Guid, DateTimeOffset>();
+        }
+
+        var ids = contentIds.Distinct().ToList();
+        var rows = await db.Comments.AsNoTracking()
+            .Where(c => ids.Contains(c.ContentId) && c.DeletedAt == null)
+            .GroupBy(c => c.ContentId)
+            .Select(g => new { ContentId = g.Key, At = g.Max(c => c.EditedAt ?? c.CreatedAt) })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return rows.ToDictionary(r => r.ContentId, r => r.At);
     }
 }
 

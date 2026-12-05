@@ -20,6 +20,11 @@ public interface IConfluencePageReader
 
 public sealed record ConfluenceConnectionInfo(string BaseUrl, bool HasToken);
 
-public sealed record ConfluenceConnectionAdmin(string BaseUrl, bool HasToken);
+public sealed record ConfluenceConnectionAdmin(
+    string BaseUrl,
+    bool HasToken,
+    DateTimeOffset? LastDeltaSyncAt = null,
+    IReadOnlyList<string>? SyncSpaces = null,
+    IReadOnlyDictionary<string, string>? SyncKeyMap = null);
 
 public sealed record ConfluencePageImportResult(string Title, string BodyDocJson, IReadOnlyList<string> Warnings);

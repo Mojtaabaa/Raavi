@@ -91,20 +91,22 @@ public sealed class AnalyticsService(WikiDbContext db, WikiAuthorizer authz, Spa
 
         var cutoff = clock.UtcNow.AddDays(-Math.Clamp(days, 1, 365));
 
-        // Join PageViewBuckets with Content scoped to the space
-        var popular = await db.PageViewBuckets
+        // Aggregate in SQL; project to anonymous type (record ctor in GroupBy.Select is not translatable on SQL Server).
+        var rows = await db.PageViewBuckets
             .AsNoTracking()
             .Where(b => b.BucketHour >= cutoff)
-            .Join(db.Nodes.Where(c => c.SpaceId == space.Space.Id && c.DeletedAt == null),
-                  b => b.ContentId,
-                  c => c.Id,
-                  (b, c) => new { b.ContentId, b.Views, c.Title, SpaceKey = spaceKey })
-            .GroupBy(x => new { x.ContentId, x.Title, x.SpaceKey })
-            .Select(g => new PopularPageDto(g.Key.ContentId, g.Key.Title, g.Key.SpaceKey, (long)g.Sum(x => x.Views)))
-            .OrderByDescending(p => p.Views)
+            .Join(
+                db.Nodes.Where(c => c.SpaceId == space.Space.Id && c.DeletedAt == null),
+                b => b.ContentId,
+                c => c.Id,
+                (b, c) => new { b.ContentId, b.Views, c.Title })
+            .GroupBy(x => new { x.ContentId, x.Title })
+            .Select(g => new { g.Key.ContentId, g.Key.Title, Views = g.Sum(x => x.Views) })
+            .OrderByDescending(x => x.Views)
             .Take(20)
             .ToListAsync(ct).ConfigureAwait(false);
 
+        var popular = rows.Select(x => new PopularPageDto(x.ContentId, x.Title, spaceKey, x.Views)).ToList();
         return Result<IReadOnlyList<PopularPageDto>>.Success(popular);
     }
 }

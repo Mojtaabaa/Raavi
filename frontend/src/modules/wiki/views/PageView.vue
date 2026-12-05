@@ -16,9 +16,16 @@ import { wikiApi, type Page, type TreeNode } from '@/core/api/wiki'
 import { errorMessage } from '@/core/api/errors'
 import { formatDate } from '@/core/i18n/locales'
 import { useLocaleStore } from '@/stores/locale'
+import { useHostStore } from '@/stores/host'
+import { useAuthStore } from '@/stores/auth'
+import { isFavoritePage } from '../pagePinsStorage'
+import { touchRecentPageRemote } from '../pageRecentSync'
+import { ensureFavoritePagesSynced, toggleFavoritePageRemote } from '../pageFavoriteSync'
 import DocumentBody from '../components/DocumentBody.vue'
 import MoveDialog from '../components/MoveDialog.vue'
 import RestrictionsDialog from '../components/RestrictionsDialog.vue'
+import ContentGrantsDialog from '../components/ContentGrantsDialog.vue'
+import ShareLinksDialog from '../components/ShareLinksDialog.vue'
 import { useSpaceContext } from '../spaceContext'
 import { useCrumbsStore } from '@/stores/crumbs'
 import { spaceTrail } from '@/core/navigation/trail'
@@ -32,9 +39,13 @@ import PageAssistant from '@/modules/ai/PageAssistant.vue'
 import WikiAskPanel from '@/modules/ai/WikiAskPanel.vue'
 import RelatedPagesPanel from '../components/RelatedPagesPanel.vue'
 import PagePromptsDialog from '@/modules/prompts/PagePromptsDialog.vue'
+import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
+import { docToPlainText } from '@/modules/handoff/services/contentPrep'
+import type { HandoffContentType } from '@/modules/handoff/services/contentPrep'
 import { aiApi } from '@/core/api/ai'
 import { textToDoc } from '@/core/api/prompts'
 import { commentsApi } from '@/core/api/comments'
+import CollectionPickerDialog from '../components/CollectionPickerDialog.vue'
 import type { AnchorHighlight, TextQuote } from '@/modules/editor/extensions/commentAnchors'
 
 const { t, te } = useI18n()
@@ -43,6 +54,8 @@ const router = useRouter()
 const toast = useToast()
 const confirm = useConfirm()
 const locale = useLocaleStore()
+const host = useHostStore()
+const auth = useAuthStore()
 const ctx = useSpaceContext()
 const crumbs = useCrumbsStore()
 
@@ -57,6 +70,8 @@ const showLineNums = ref(false)
 const jiraLocateQuote = ref<AnchorHighlight | null>(null)
 const moveOpen = ref(false)
 const restrictOpen = ref(false)
+const grantsOpen = ref(false)
+const shareOpen = ref(false)
 const newLabel = ref('')
 const labelSuggestions = ref<string[]>([])
 const pageLabelSuggestions = ref<{ slug: string; displayName: string; source: string }[]>([])
@@ -71,6 +86,7 @@ const selectionRect = ref<{ top: number; left: number } | null>(null)
 const pendingQuote = ref<TextQuote | null>(null)
 const watching = ref(false)
 const watchBusy = ref(false)
+const favorited = ref(false)
 const discussable = computed(() => page.value?.contentType === 'page' && page.value.status === 'Current')
 const bodyAnchors = computed(() => {
   const base = discussable.value ? anchors.value : []
@@ -83,14 +99,29 @@ function onQuote(q: TextQuote | null) {
   if (q) {
     const sel = window.getSelection()
     if (sel && sel.rangeCount > 0) {
-      const rect = sel.getRangeAt(0).getBoundingClientRect()
-      selectionRect.value = { top: rect.bottom + window.scrollY + 8, left: Math.max(8, rect.left + window.scrollX) }
+      const rect = sel.getRangeAt(0).getBoundingClientRect?.()
+      selectionRect.value = rect
+        ? { top: rect.bottom + window.scrollY + 8, left: Math.max(8, rect.left + window.scrollX) }
+        : null
     }
   } else {
     selectionRect.value = null
   }
 }
 const promptsOpen = ref(false)
+const handoffOpen = ref(false)
+const documentBodyRef = ref<InstanceType<typeof DocumentBody> | null>(null)
+
+function handoffContent(mode: HandoffContentType): string {
+  if (!page.value) return ''
+  if (mode === 'selection') return selection.value?.exact ?? ''
+  if (mode === 'page') {
+    const fromEditor = documentBodyRef.value?.getPlainText() ?? ''
+    if (fromEditor.trim()) return fromEditor
+    return docToPlainText(page.value.body)
+  }
+  return docToPlainText(page.value.body)
+}
 const jiraPanel = ref<InstanceType<typeof LinkedJiraPanel> | null>(null)
 const tasksPanel = ref<InstanceType<typeof PageRelatedTasksPanel> | null>(null)
 
@@ -186,6 +217,19 @@ async function toggleWatch() {
 
 const fail = (e: unknown) => toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 6000 })
 
+async function toggleFavorite() {
+  const p = page.value
+  if (!p || p.contentType !== 'page') return
+  favorited.value = await toggleFavoritePageRemote(host.tenant?.slug, auth.me?.id, {
+    id: p.id,
+    spaceKey: p.spaceKey,
+    title: p.title,
+    slug: p.slug ?? undefined,
+  })
+}
+
+const collectionPickerOpen = ref(false)
+
 async function load() {
   loading.value = true
   notFound.value = false
@@ -202,6 +246,18 @@ async function load() {
     // A page moved to another space is shown under its new space.
     if (r.value.spaceKey !== route.params.key) await router.replace({ name: 'page', params: { key: r.value.spaceKey, id: r.value.id, slug: r.value.slug || undefined } })
     await loadPageLabelSuggestions()
+    if (r.value.contentType === 'page') {
+      void touchRecentPageRemote(host.tenant?.slug, auth.me?.id, {
+        id: r.value.id,
+        spaceKey: r.value.spaceKey,
+        title: r.value.title,
+        slug: r.value.slug ?? undefined,
+      })
+      await ensureFavoritePagesSynced(host.tenant?.slug, auth.me?.id)
+      favorited.value = isFavoritePage(host.tenant?.slug, auth.me?.id, r.value.id)
+    } else {
+      favorited.value = false
+    }
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) notFound.value = true
     else fail(e)
@@ -226,7 +282,14 @@ const actions = computed(() => {
     items.push({ label: t('wiki.page.moveDown'), icon: 'pi pi-arrow-down', command: () => reorder(1) })
   }
   if (p.rights.canRestrict) items.push({ label: t('wiki.page.restrictions'), icon: 'pi pi-lock', command: () => (restrictOpen.value = true) })
+  if (p.rights.canRestrict) items.push({ label: t('wiki.page.contentGrants'), icon: 'pi pi-shield', command: () => (grantsOpen.value = true) })
+  if (p.rights.canRestrict && p.contentType === 'page' && p.version > 0) {
+    items.push({ label: t('wiki.page.shareLink'), icon: 'pi pi-share-alt', command: () => (shareOpen.value = true) })
+  }
   if (p.contentType === 'page' && p.version > 0) items.push({ label: t('wiki.page.history'), icon: 'pi pi-history', command: () => void router.push({ name: 'page-history', params: { key: p.spaceKey, id: p.id } }) })
+  if (p.contentType === 'page' && p.version > 0) {
+    items.push({ label: t('wiki.graph.title'), icon: 'pi pi-sitemap', command: () => void router.push({ name: 'page-graph', params: { key: p.spaceKey, id: p.id } }) })
+  }
   if (p.rights.canArchive) {
     items.push(
       p.status === 'Archived'
@@ -380,6 +443,27 @@ function onMoved(p: Page, newEtag: string | null) {
           @click="toggleWatch"
         />
         <Button
+          v-if="page.contentType === 'page'"
+          :icon="favorited ? 'pi pi-star-fill' : 'pi pi-star'"
+          text
+          rounded
+          size="small"
+          :aria-pressed="favorited"
+          :aria-label="favorited ? t('wiki.page.removeFavorite') : t('wiki.page.addFavorite')"
+          data-testid="page-favorite"
+          @click="toggleFavorite"
+        />
+        <Button
+          v-if="page.contentType === 'page'"
+          icon="pi pi-folder-plus"
+          text
+          rounded
+          size="small"
+          :aria-label="t('collections.addToCollection')"
+          data-testid="page-add-collection"
+          @click="collectionPickerOpen = true"
+        />
+        <Button
           v-if="page.rights.canCreateChild"
           as="router-link"
           :to="{ name: 'page-create', params: { key: page.spaceKey }, query: { parentId: page.id } }"
@@ -389,6 +473,7 @@ function onMoved(p: Page, newEtag: string | null) {
           severity="secondary"
         />
         <Button v-if="page.contentType === 'page'" icon="pi pi-bookmark" :label="t('prompts.page.button')" size="small" severity="secondary" outlined data-testid="page-prompts-button" @click="promptsOpen = true" />
+        <Button v-if="page.contentType === 'page'" icon="pi pi-external-link" :label="t('handoff.button')" size="small" severity="secondary" outlined data-testid="page-handoff-button" @click="handoffOpen = true" />
         <Button v-if="page.contentType === 'page'" :icon="showLineNums ? 'pi pi-list-check' : 'pi pi-list'" :title="t('wiki.page.toggleLineNums')" size="small" severity="secondary" outlined :aria-pressed="showLineNums" @click="showLineNums = !showLineNums" />
         <template v-if="actions.length">
           <Button icon="pi pi-ellipsis-h" text rounded size="small" :aria-label="t('wiki.page.more')" aria-haspopup="true" aria-controls="page-actions" @click="(e) => menu?.toggle(e)" />
@@ -425,6 +510,7 @@ function onMoved(p: Page, newEtag: string | null) {
 
     <DocumentBody
       v-if="page.contentType === 'page'"
+      ref="documentBodyRef"
       :doc="page.body"
       :anchors="discussable ? bodyAnchors : null"
       :active-anchor="bodyActiveAnchor"
@@ -433,12 +519,29 @@ function onMoved(p: Page, newEtag: string | null) {
       @activate="(id) => (activeThread = id === JIRA_LOCATE_ID ? null : id)"
       @located="(ids) => (located = ids)"
     />
+    <CollectionPickerDialog
+      v-if="page.contentType === 'page'"
+      v-model:visible="collectionPickerOpen"
+      kind="page"
+      :target-id="page.id"
+    />
     <PagePromptsDialog v-if="page.contentType === 'page'" v-model:visible="promptsOpen" :page-id="page.id" :space-key="page.spaceKey" :selected-text="selection?.exact ?? null" @insert="insertIntoPage" />
+    <AiHandoffDialog
+      v-if="page.contentType === 'page'"
+      v-model:visible="handoffOpen"
+      :modes="selection?.exact ? ['selection', 'page', 'custom'] : ['page', 'custom']"
+      :page-id="page.id"
+      :space-key="page.spaceKey"
+      :selected-text="selection?.exact ?? null"
+      :content-title="page.title"
+      :get-content="handoffContent"
+    />
     <div v-if="selection && discussable && (page.rights.canComment || page.rights.canEdit)" class="selection-bar" role="region" :aria-label="t('comments.selection')" :style="selectionRect ? { position: 'absolute', top: selectionRect.top + 'px', left: selectionRect.left + 'px', insetBlockEnd: 'unset' } : {}">
       <Button v-if="page.rights.canComment" size="small" icon="pi pi-comment" :label="t('comments.commentOnSelection')" data-testid="comment-selection" @click="commentOnSelection" />
       <Button v-if="page.rights.canEdit" size="small" icon="pi pi-ticket" :label="t('jiraLinks.create')" data-testid="jira-selection-create" @click="createJiraFromSelection" />
       <Button v-if="page.rights.canEdit" size="small" text icon="pi pi-link" :label="t('jiraLinks.linkExisting')" data-testid="jira-selection-link" @click="linkJiraFromSelection" />
       <Button v-if="page.rights.canEdit" size="small" icon="pi pi-check-square" :label="t('tasks.pagePanel.createFromSelection')" data-testid="task-selection-create" @click="createTaskFromSelection" />
+      <Button size="small" icon="pi pi-external-link" :label="t('handoff.button')" data-testid="selection-handoff" @click="handoffOpen = true" />
       <span class="muted" dir="auto">“{{ selection.exact.length > 80 ? selection.exact.slice(0, 80) + '…' : selection.exact }}”</span>
     </div>
 
@@ -490,6 +593,7 @@ function onMoved(p: Page, newEtag: string | null) {
       ref="tasksPanel"
       :content-id="page.id"
       :space-key="page.spaceKey"
+      :page-title="page.title"
       :preset-title="selectionTaskTitle()"
       :preset-notes="selectionTaskNotes()"
     />
@@ -511,6 +615,8 @@ function onMoved(p: Page, newEtag: string | null) {
       v-model:pending-quote="pendingQuote"
       v-model:active="activeThread"
       :content-id="page.id"
+      :page-title="page.title"
+      :space-key="page.spaceKey"
       :located="located"
       @anchors="(a) => (anchors = a)"
       @watching="(w) => (watching = w)"
@@ -518,6 +624,12 @@ function onMoved(p: Page, newEtag: string | null) {
 
     <MoveDialog v-if="page.rights.canMove" v-model:visible="moveOpen" :page="page" :etag="etag" @moved="onMoved" />
     <RestrictionsDialog v-if="page.rights.canRestrict" v-model:visible="restrictOpen" :content-id="page.id" @saved="load" />
+    <ContentGrantsDialog v-if="page.rights.canRestrict" v-model:visible="grantsOpen" :content-id="page.id" @saved="load" />
+    <ShareLinksDialog
+      v-if="page.rights.canRestrict && page.contentType === 'page' && page.version > 0"
+      v-model:visible="shareOpen"
+      :content-id="page.id"
+    />
   </article>
 </template>
 

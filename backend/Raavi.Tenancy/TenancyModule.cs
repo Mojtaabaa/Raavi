@@ -36,6 +36,8 @@ public static class TenancyModule
         services.AddScoped<TenantDeletionService>();
         services.AddScoped<TenantPurgeJob>();
         services.AddScoped<TenantConfigurationService>();
+        services.AddScoped<IAclRevisionService, AclRevisionService>();
+        services.AddScoped<ITenantSettingsReader, TenantSettingsReader>();
         services.AddScoped<RaaviFeatureService>();
         services.AddScoped<IRaaviFeatureGate>(sp => sp.GetRequiredService<RaaviFeatureService>());
         services.AddScoped<FeatureSettingsService>();

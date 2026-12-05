@@ -20,7 +20,8 @@ public sealed record ImportPageRequest(
     IReadOnlyList<ImportVersion> Versions,
     IReadOnlyList<string> Labels,
     Guid ActorId,
-    bool Reconvert = false);
+    bool Reconvert = false,
+    string ContentType = "page");
 
 public sealed record ImportedPage(Guid ContentId, bool Created, int VersionsImported, int VersionsSkipped, IReadOnlyList<string> Warnings, int VersionsRewritten = 0);
 
@@ -97,4 +98,7 @@ public interface IContentImporter
     Task<LinkPassResult> ResolveLinksAsync(string sourceSystem, CancellationToken cancellationToken);
 
     Task<ImportedCounts> CountAsync(string sourceSystem, string sourceSpaceId, CancellationToken cancellationToken);
+
+    /// <summary>All imported pages for a source system: Confluence content id → Raavi node id.</summary>
+    Task<IReadOnlyDictionary<string, Guid>> ImportedPageIdsBySourceAsync(string sourceSystem, CancellationToken cancellationToken);
 }

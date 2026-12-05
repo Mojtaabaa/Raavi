@@ -32,24 +32,28 @@ Complexity: S / M / L / XL. Priority: P0–P2.
 **Objective:** Avoid dual mental models.  
 **Story:** Jira links and labels appear as relationships.  
 **Requirements:** Read model or sync job; provenance Integration/System.  
-**Complexity:** M. **Priority:** P1. **Deps:** 1.3.
+**Complexity:** M. **Priority:** P1. **Deps:** 1.3.  
+**Status:** Done (2026-12-05) — Jira via `IKnowledgeRelationshipProjection` (Integration); labels → `TaggedWith`/`Label` (System) on assign/remove + `POST /admin/label-relationships/backfill`.
 
 ### EKOS-1.5 Saved searches  
 **Objective:** Reusable discovery.  
 **Story:** As user, I save a tag+space query.  
 **Requirements:** User-owned rows; run reapplies ACL.  
-**Complexity:** S. **Priority:** P1.
+**Complexity:** S. **Priority:** P1.  
+**Status:** Done (2026-12-05) — `content.SavedSearches`, `GET/PUT/DELETE /me/saved-searches`, Smart Search UI.
 
 ### EKOS-1.6 Search UI filter bar  
 **Objective:** Unified discovery.  
 **Story:** Combine text + tags + space (extend SmartSearch).  
-**Complexity:** M. **Priority:** P0. **Deps:** Labels search exists.
+**Complexity:** M. **Priority:** P0. **Deps:** Labels search exists.  
+**Status:** Done (2026-12-05) — Smart Search advanced filters, label-only search, saved searches, active filter chips.
 
 ### EKOS-2.1 Editor AI actions  
 **Objective:** Writing help with control.  
 **Story:** Summarize selection; apply only on confirm.  
 **Requirements:** AiService; no auto-publish.  
-**Complexity:** L. **Priority:** P1. **Deps:** AI enabled. **Risk:** provider.
+**Complexity:** L. **Priority:** P1. **Deps:** AI enabled. **Risk:** provider.  
+**Status:** Done — six actions on page edit selection bar + `EditorAiDialog` (consent → preview → apply draft only); APIs `POST /ai/pages/{id}/editor/*`; see `P2_EDITOR_AI_REPORT.md` + `IMPLEMENTATION_STATUS` Phase 11.
 
 ### EKOS-2.2 Stale/duplicate scanner  
 **Objective:** Maintenance suggestions.  
@@ -62,7 +66,8 @@ Complexity: S / M / L / XL. Priority: P0–P2.
 **Objective:** ADR/decision knowledge.  
 **Story:** Create decision with context/alternatives/outcome.  
 **Requirements:** Entity or content type; template; relate to pages/Jira.  
-**Complexity:** L. **Priority:** P1. **Deps:** 1.3 preferred.
+**Complexity:** L. **Priority:** P1. **Deps:** 1.3 preferred.  
+**Status:** Done (P2.09, 2026-12-05) — system templates, `RecordKind`, `/decisions` + `/incidents`, relationships/Jira via existing panels; see `P2_DECISION_RECORD_REPORT.md`, `KnowledgeRecordRegisterTests`, `frontend/tests/knowledge-records.test.ts`.
 
 ### EKOS-3.2 Incident knowledge  
 **Objective:** Postmortem knowledge layer (not IM tool).  

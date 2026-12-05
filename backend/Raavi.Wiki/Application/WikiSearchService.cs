@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Raavi.Application.Abstractions.Ai;
 using Raavi.Application.Abstractions.Search;
 using Raavi.Application.Common;
-using Raavi.Search.Text;
 using Raavi.Wiki.ContentTypes;
 using Raavi.Wiki.Domain;
 using Raavi.Wiki.Persistence;
@@ -113,8 +112,7 @@ public sealed class WikiSearchService(
         SearchFacets? facets,
         CancellationToken ct)
     {
-        var normalized = PersianTextNormalizer.Normalize(query);
-        var pattern = $"%{normalized}%";
+        var titleVariants = SearchText.TitleQueryVariants(query);
 
         var contentType = facets?.ContentType ?? PageContentProvider.Type;
         var q = db.Nodes.AsNoTracking()
@@ -129,9 +127,10 @@ public sealed class WikiSearchService(
             q = q.Where(n => spaceIds.Contains(n.SpaceId));
         }
 
-        if (!string.IsNullOrWhiteSpace(normalized))
+        if (titleVariants.Count > 0)
         {
-            q = q.Where(n => EF.Functions.Like(n.Title, pattern));
+            q = q.Where(n => titleVariants.Any(v => n.Title.Contains(v))
+                || db.Comments.Any(c => c.ContentId == n.Id && c.DeletedAt == null && titleVariants.Any(v => c.Excerpt.Contains(v))));
         }
 
         // Facets

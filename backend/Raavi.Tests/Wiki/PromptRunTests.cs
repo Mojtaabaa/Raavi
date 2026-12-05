@@ -177,6 +177,27 @@ public sealed class PromptRunTests(SqlServerFixture fx)
     }
 
     [Fact]
+    public async Task Editors_see_shared_draft_text_in_page_content_not_only_the_published_version()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin, name: "Ops")).GetProperty("key").GetString()!;
+        var page = await CreatePageAsync(admin, key, "Runbook", body: Doc("Published line."));
+        using (var pub = await admin.PostAsync($"api/v1/content/{Id(page)}/publish", new { })) { _ = pub.StatusCode; }
+        var (_, etag) = await GetWithETagAsync(admin, $"api/v1/content/{Id(page)}/draft");
+        using var save = await admin.SendAsync(HttpMethod.Put, $"api/v1/content/{Id(page)}/draft", new { title = "Runbook", body = Doc("Draft line only.") }, withXsrf: true, ifMatch: etag);
+        Assert.True(save.IsSuccessStatusCode, await save.Content.ReadAsStringAsync());
+
+        var prompt = await PromptAsync(admin, "Body", "C={{page.content}}", contexts: ["page"]);
+        var id = PId(prompt);
+        await PublishAsync(admin, id);
+        using var r = await RenderAsync(admin, id, new { context = new { kind = "page", pageId = Id(page) } });
+        var rendered = await ReadAsync(r);
+        var text = rendered.GetProperty("text").GetString()!;
+        Assert.Contains("Draft line only.", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Published line.", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Selection_section_and_space_contexts_fill_their_variables()
     {
         var (tenant, admin, _) = await _kit.Identity.TenantWithAdminAsync();

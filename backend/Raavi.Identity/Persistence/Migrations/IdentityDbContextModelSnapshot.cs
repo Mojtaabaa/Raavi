@@ -374,6 +374,9 @@ namespace Raavi.Identity.Persistence.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("nvarchar(128)");
 
+                    b.Property<Guid?>("ParentGroupId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("Source")
                         .HasColumnType("int");
 
@@ -384,6 +387,8 @@ namespace Raavi.Identity.Persistence.Migrations
 
                     b.HasIndex("TenantId", "NormalizedName")
                         .IsUnique();
+
+                    b.HasIndex("TenantId", "ParentGroupId");
 
                     b.ToTable("TenantGroups", "identity");
                 });
@@ -754,6 +759,15 @@ namespace Raavi.Identity.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Raavi.Identity.Domain.TenantGroup", b =>
+                {
+                    b.HasOne("Raavi.Identity.Domain.TenantGroup", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ParentGroupId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Raavi.Identity.Domain.TenantGroupMember", b =>

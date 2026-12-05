@@ -30,6 +30,10 @@ public sealed record JiraIssueDetailDto(string Id, string Key, string Summary, s
 
 public sealed record JiraRemoteLinkDto(string? Id, string GlobalId);
 
+public sealed record JiraRemoteLinkRefDto(string? Id, string? Url, string? GlobalId, string? Title);
+
+public sealed record JiraSearchPageDto(int Total, IReadOnlyList<JiraSearchHitDto> Issues);
+
 /// <summary>Jira REST helpers (API v2 on Server/DC, v3 on Cloud) used by Page–Issue linking. Reuses the connector HTTP client and SSRF policy.</summary>
 public sealed class JiraIssueClient(
     IHttpClientFactory clients,
@@ -307,6 +311,82 @@ public sealed class JiraIssueClient(
         }
     }
 
+    public async Task<Result<JiraSearchPageDto>> SearchJqlAsync(IssueConnector connector, string jql, int startAt, int maxResults, CancellationToken ct)
+    {
+        var q = (jql ?? string.Empty).Trim();
+        if (q.Length is 0 or > 1000)
+        {
+            return Result<JiraSearchPageDto>.Failure(new Error("jira.search_invalid", "The JQL query is not valid.", ErrorKind.Validation));
+        }
+
+        maxResults = Math.Clamp(maxResults, 1, 100);
+        startAt = Math.Max(0, startAt);
+        var root = await ApiRootAsync(connector, ct).ConfigureAwait(false);
+        var path = $"{root}/search?jql={Uri.EscapeDataString(q)}&startAt={startAt}&maxResults={maxResults}&fields=summary,status,issuetype,priority,assignee,project";
+        var raw = await SendAsync(connector, HttpMethod.Get, path, null, ct).ConfigureAwait(false);
+        if (!raw.IsSuccess)
+        {
+            return Result<JiraSearchPageDto>.Failure(raw.Error!);
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(raw.Value);
+            var total = doc.RootElement.TryGetProperty("total", out var t) && t.TryGetInt32(out var n) ? n : 0;
+            var list = new List<JiraSearchHitDto>();
+            if (doc.RootElement.TryGetProperty("issues", out var issues))
+            {
+                foreach (var issue in issues.EnumerateArray())
+                {
+                    if (ParseHit(connector, issue) is { } hit)
+                    {
+                        list.Add(hit);
+                    }
+                }
+            }
+
+            return Result<JiraSearchPageDto>.Success(new JiraSearchPageDto(total, list));
+        }
+        catch (JsonException)
+        {
+            return Result<JiraSearchPageDto>.Failure(IssueLookupService.BadResponse);
+        }
+    }
+
+    public async Task<Result<IReadOnlyList<JiraRemoteLinkRefDto>>> ListRemoteLinksAsync(IssueConnector connector, string issueIdOrKey, CancellationToken ct)
+    {
+        var root = await ApiRootAsync(connector, ct).ConfigureAwait(false);
+        var raw = await SendAsync(connector, HttpMethod.Get, $"{root}/issue/{Uri.EscapeDataString(issueIdOrKey)}/remotelink", null, ct).ConfigureAwait(false);
+        if (!raw.IsSuccess)
+        {
+            return Result<IReadOnlyList<JiraRemoteLinkRefDto>>.Failure(raw.Error!);
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(raw.Value);
+            var list = new List<JiraRemoteLinkRefDto>();
+            foreach (var el in EnumerateRemoteLinkElements(doc.RootElement))
+            {
+                string? url = null;
+                string? title = null;
+                if (el.TryGetProperty("object", out var obj))
+                {
+                    url = Str(obj, "url");
+                    title = Str(obj, "title");
+                }
+
+                list.Add(new JiraRemoteLinkRefDto(JsonIdStr(el, "id"), url, Str(el, "globalId"), title));
+            }
+
+            return Result<IReadOnlyList<JiraRemoteLinkRefDto>>.Success(list);
+        }
+        catch (JsonException)
+        {
+            return Result<IReadOnlyList<JiraRemoteLinkRefDto>>.Failure(IssueLookupService.BadResponse);
+        }
+    }
+
     public async Task<Result<JiraIssueDetailDto>> GetIssueAsync(IssueConnector connector, string issueIdOrKey, CancellationToken ct)
     {
         var root = await ApiRootAsync(connector, ct).ConfigureAwait(false);
@@ -416,7 +496,7 @@ public sealed class JiraIssueClient(
         try
         {
             using var doc = JsonDocument.Parse(raw.Value);
-            foreach (var el in doc.RootElement.EnumerateArray())
+            foreach (var el in EnumerateRemoteLinkElements(doc.RootElement))
             {
                 if (string.Equals(Str(el, "globalId"), globalId, StringComparison.Ordinal))
                 {
@@ -429,6 +509,32 @@ public sealed class JiraIssueClient(
         catch (JsonException)
         {
             return Result<JiraRemoteLinkDto?>.Failure(IssueLookupService.BadResponse);
+        }
+    }
+
+    private static IEnumerable<JsonElement> EnumerateRemoteLinkElements(JsonElement root)
+    {
+        if (root.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var el in root.EnumerateArray())
+            {
+                yield return el;
+            }
+
+            yield break;
+        }
+
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            yield break;
+        }
+
+        if (root.TryGetProperty("remoteLinks", out var links) && links.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var el in links.EnumerateArray())
+            {
+                yield return el;
+            }
         }
     }
 

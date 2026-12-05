@@ -41,6 +41,16 @@ import TaskRecurrencePanel from '@/modules/tasks/TaskRecurrencePanel.vue'
 import { formatDuration } from '@/modules/tasks/duration'
 import TaskAiPanel from '@/modules/tasks/TaskAiPanel.vue'
 import TaskAnalyticsView from '@/modules/tasks/TaskAnalyticsView.vue'
+import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
+import { taskToHandoffText } from '@/modules/handoff/services/contentPrep'
+import { useAuthStore } from '@/stores/auth'
+import { useHostStore } from '@/stores/host'
+import { presetsForSpace, type TaskFilterPreset } from './taskFilterPresetsStorage'
+import {
+  removeTaskFilterPresetRemote,
+  saveTaskFilterPresetRemote,
+  syncTaskFilterPresets,
+} from './taskFilterPresetSync'
 
 /**
  * Tasks (Phase 9a + ADR-056). Under a space: create/edit/export need Edit; archive soft-hides.
@@ -52,6 +62,13 @@ const router = useRouter()
 const toast = useToast()
 const confirm = useConfirm()
 const locale = useLocaleStore()
+const auth = useAuthStore()
+const host = useHostStore()
+
+const filterPresets = ref<TaskFilterPreset[]>([])
+const activePresetId = ref<string>('')
+const savePresetOpen = ref(false)
+const savePresetName = ref('')
 
 type FormAssignee = { userId: string; name: string; role: TaskAssigneeRole; isPrimary: boolean }
 const roleOptions = computed(() =>
@@ -112,6 +129,17 @@ const saveTemplateOpen = ref(false)
 const saveTemplateName = ref('')
 
 const editing = ref<Task | 'new' | null>(null)
+const handoffOpen = ref(false)
+const handoffBody = ref('')
+const handoffTitle = ref('')
+const handoffSpaceKey = ref('')
+
+function openTaskHandoff(task: Task) {
+  handoffBody.value = taskToHandoffText(task)
+  handoffTitle.value = task.title
+  handoffSpaceKey.value = task.spaceKey
+  handoffOpen.value = true
+}
 const form = ref({
   title: '',
   notes: '',
@@ -233,8 +261,73 @@ async function load() {
     loading.value = false
   }
 }
-onMounted(load)
+onMounted(() => {
+  void syncPresets().then(() => load())
+})
 watch([filter, spaceKey, showArchived, layout, sourceKind], load)
+
+function refreshPresets() {
+  filterPresets.value = presetsForSpace(host.tenant?.slug, auth.me?.id, spaceKey.value)
+}
+
+async function syncPresets() {
+  await syncTaskFilterPresets(host.tenant?.slug, auth.me?.id)
+  refreshPresets()
+}
+
+const presetOptions = computed(() => [
+  { id: '', name: t('tasks.filterPresetNone') },
+  ...filterPresets.value,
+])
+
+function applyPreset(id: string | null | undefined) {
+  activePresetId.value = id ?? ''
+  if (!id) return
+  const p = filterPresets.value.find((x) => x.id === id)
+  if (!p) return
+  filter.value = p.state.filter
+  sourceKind.value = p.state.sourceKind
+  showArchived.value = p.state.showArchived
+  layout.value = p.state.layout
+}
+
+function openSavePreset() {
+  savePresetName.value = ''
+  savePresetOpen.value = true
+}
+
+async function confirmSavePreset() {
+  const name = savePresetName.value.trim()
+  if (!name) return
+  await saveTaskFilterPresetRemote(host.tenant?.slug, auth.me?.id, {
+    name,
+    spaceKey: spaceKey.value,
+    state: {
+      filter: filter.value,
+      sourceKind: sourceKind.value,
+      showArchived: showArchived.value,
+      layout: layout.value,
+    },
+  })
+  refreshPresets()
+  const saved = filterPresets.value.find((p) => p.name === name)
+  activePresetId.value = saved?.id ?? ''
+  savePresetOpen.value = false
+  toast.add({ severity: 'success', summary: t('tasks.filterPresetSaved'), life: 2500 })
+}
+
+async function deletePreset() {
+  if (!activePresetId.value) return
+  const id = activePresetId.value
+  await removeTaskFilterPresetRemote(host.tenant?.slug, auth.me?.id, id)
+  refreshPresets()
+  activePresetId.value = ''
+}
+
+watch(spaceKey, () => {
+  refreshPresets()
+  activePresetId.value = ''
+})
 
 watch(layout, (v) => {
   if (!spaceKey.value) return
@@ -273,6 +366,31 @@ async function openTaskFromQuery() {
 }
 
 watch(() => route.query.task, () => void openTaskFromQuery(), { immediate: true })
+
+function openNewFromQuery() {
+  if (route.query.new !== '1') return
+  if (spaceKey.value && canCreate.value) {
+    openEditor('new')
+    const titleQ = typeof route.query.title === 'string' ? route.query.title.trim() : ''
+    if (titleQ) {
+      form.value.title = titleQ.slice(0, 500)
+      if (!form.value.notes && typeof route.query.notes === 'string') {
+        form.value.notes = route.query.notes.slice(0, 4000)
+      }
+    }
+  }
+  const query = { ...route.query }
+  delete query.new
+  delete query.title
+  delete query.notes
+  router.replace({ query })
+}
+
+watch(
+  () => [route.query.new, spaceKey.value, space.value?.rights.canCreate],
+  () => openNewFromQuery(),
+  { immediate: true },
+)
 
 async function openInboxNativeTask(taskId: string) {
   try {
@@ -553,6 +671,27 @@ async function removeItem(itemId: string) {
       <div class="tools">
         <SelectButton v-if="spaceKey" v-model="layout" :options="layoutOptions" option-label="label" option-value="value" :allow-empty="false" :aria-label="t('tasks.layout')" data-testid="task-layout" />
         <SelectButton v-model="filter" :options="filters" option-label="label" option-value="value" :allow-empty="false" :aria-label="t('tasks.filter')" />
+        <Select
+          v-if="spaceKey"
+          v-model="activePresetId"
+          :options="presetOptions"
+          option-label="name"
+          option-value="id"
+          :aria-label="t('tasks.filterPresets')"
+          data-testid="task-filter-preset"
+          @update:model-value="applyPreset"
+        />
+        <Button v-if="spaceKey" type="button" text size="small" icon="pi pi-save" :label="t('tasks.saveFilterPreset')" data-testid="task-save-preset" @click="openSavePreset" />
+        <Button
+          v-if="activePresetId"
+          type="button"
+          text
+          size="small"
+          severity="danger"
+          icon="pi pi-trash"
+          :aria-label="t('tasks.deleteFilterPreset')"
+          @click="deletePreset"
+        />
         <SelectButton v-if="layout === 'list'" v-model="sourceKind" :options="sourceKinds" option-label="label" option-value="value" :allow-empty="false" :aria-label="t('tasks.sourceKind')" data-testid="task-source-kind" />
         <label v-if="spaceKey" class="archived">
           <Checkbox v-model="showArchived" binary input-id="tasks-archived" data-testid="show-archived" />
@@ -694,11 +833,12 @@ async function removeItem(itemId: string) {
               <RouterLink v-if="!spaceKey" :to="{ name: 'space-tasks', params: { key: task.spaceKey } }">· {{ task.spaceName }}</RouterLink>
             </p>
           </div>
-          <div v-if="task.rights.canEdit" class="actions">
-            <Button text rounded size="small" icon="pi pi-sitemap" :aria-label="t('tasks.addChild')" data-testid="add-child" @click="openAsChild(task)" />
-            <Button text rounded size="small" icon="pi pi-pencil" :aria-label="t('common.edit')" @click="openEditor(task)" />
-            <Button text rounded size="small" :icon="task.archivedAt ? 'pi pi-replay' : 'pi pi-inbox'" :aria-label="t(task.archivedAt ? 'tasks.restore' : 'tasks.archive')" data-testid="archive-task" @click="archiveOrRestore(task)" />
-            <Button text rounded size="small" severity="danger" icon="pi pi-trash" :aria-label="t('common.delete')" @click="remove(task)" />
+          <div class="actions">
+            <Button text rounded size="small" icon="pi pi-external-link" :aria-label="t('handoff.taskAria')" data-testid="task-handoff" @click="openTaskHandoff(task)" />
+            <Button v-if="task.rights.canEdit" text rounded size="small" icon="pi pi-sitemap" :aria-label="t('tasks.addChild')" data-testid="add-child" @click="openAsChild(task)" />
+            <Button v-if="task.rights.canEdit" text rounded size="small" icon="pi pi-pencil" :aria-label="t('common.edit')" @click="openEditor(task)" />
+            <Button v-if="task.rights.canEdit" text rounded size="small" :icon="task.archivedAt ? 'pi pi-replay' : 'pi pi-inbox'" :aria-label="t(task.archivedAt ? 'tasks.restore' : 'tasks.archive')" data-testid="archive-task" @click="archiveOrRestore(task)" />
+            <Button v-if="task.rights.canDelete" text rounded size="small" severity="danger" icon="pi pi-trash" :aria-label="t('common.delete')" @click="remove(task)" />
           </div>
         </li>
         <li v-for="child in (spaceKey ? childrenOf(task.id) : [])" :key="child.id" :class="['task', 'child', { done: child.status === 'Done' }]" data-testid="task">
@@ -707,8 +847,9 @@ async function removeItem(itemId: string) {
             <label :for="`t-${child.id}`" class="title" dir="auto">{{ child.title }}</label>
             <p class="meta"><Tag severity="secondary" :value="t('tasks.subtask')" /></p>
           </div>
-          <div v-if="child.rights.canEdit" class="actions">
-            <Button text rounded size="small" icon="pi pi-pencil" @click="openEditor(child)" />
+          <div class="actions">
+            <Button text rounded size="small" icon="pi pi-external-link" :aria-label="t('handoff.taskAria')" @click="openTaskHandoff(child)" />
+            <Button v-if="child.rights.canEdit" text rounded size="small" icon="pi pi-pencil" @click="openEditor(child)" />
           </div>
         </li>
       </template>
@@ -827,7 +968,7 @@ async function removeItem(itemId: string) {
             @fail="fail"
           />
           <TaskTimePanel :task-id="editing.id" />
-          <TaskCollaborationPanel :task-id="editing.id" />
+          <TaskCollaborationPanel :task-id="editing.id" :task-title="editing.title" :space-key="editing.spaceKey" />
         </template>
 
         <Button type="submit" :label="t('common.save')" :loading="saving" :disabled="!form.title.trim() || saving" data-testid="save-task" />
@@ -848,6 +989,21 @@ async function removeItem(itemId: string) {
         <Button type="button" :label="t('common.save')" :loading="templateSaving" :disabled="!saveTemplateName.trim()" @click="confirmSaveTemplate" />
       </div>
     </Dialog>
+    <Dialog v-model:visible="savePresetOpen" modal :header="t('tasks.saveFilterPreset')" :style="{ inlineSize: 'min(22rem, 95vw)' }">
+      <label for="filter-preset-name">{{ t('tasks.filterPresetName') }}</label>
+      <InputText id="filter-preset-name" v-model="savePresetName" maxlength="80" data-testid="filter-preset-name" />
+      <div class="row">
+        <Button type="button" :label="t('common.save')" :disabled="!savePresetName.trim()" @click="confirmSavePreset" />
+      </div>
+    </Dialog>
+
+    <AiHandoffDialog
+      v-model:visible="handoffOpen"
+      :modes="['custom']"
+      :space-key="handoffSpaceKey"
+      :content-title="t('handoff.taskSource', { title: handoffTitle })"
+      :get-content="() => handoffBody"
+    />
   </section>
 </template>
 

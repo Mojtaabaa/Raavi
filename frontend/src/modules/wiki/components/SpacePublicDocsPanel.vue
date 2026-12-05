@@ -13,6 +13,7 @@ import { wikiApi, type PublicPageMatrixItem, type PublicPortalAdmin } from '@/co
 import { errorMessage } from '@/core/api/errors'
 import { prefixed } from '@/core/runtime/base'
 import { useSpaceContext } from '../spaceContext'
+import { publicPageUrl } from '@/modules/public-docs/publicPageUrl'
 
 const { t, te } = useI18n()
 const toast = useToast()
@@ -104,7 +105,7 @@ async function bulkPublish() {
 }
 
 async function copyUrl(slug: string) {
-  const url = `${window.location.origin}${docsBase.value}/${encodeURIComponent(slug)}`
+  const url = publicPageUrl(spaceKey.value, slug)
   await navigator.clipboard.writeText(url)
   toast.add({ severity: 'info', summary: t('publicDocs.admin.copied'), life: 2000 })
 }

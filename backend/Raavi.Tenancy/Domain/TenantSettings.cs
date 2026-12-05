@@ -24,6 +24,12 @@ public sealed class TenantSettings : Entity, ITenantOwned
 
     public int SettingsVersion { get; private set; } = 1;
 
+    /// <summary>Monotonic stamp bumped when ACL-affecting data changes (ADR-012).</summary>
+    public long AclRevision { get; private set; }
+
+    /// <summary>When false, share links cannot be created or used.</summary>
+    public bool AllowShareLinks { get; private set; } = true;
+
     public byte[] RowVersion { get; private set; } = [];
 
     public static TenantSettings CreateDefault(string locale, string timeZone, string calendar)
@@ -60,6 +66,10 @@ public sealed class TenantSettings : Entity, ITenantOwned
         Calendar = calendar!;
         StorageQuotaBytes = storageQuotaBytes;
     }
+
+    public long BumpAclRevision() => ++AclRevision;
+
+    public void SetAllowShareLinks(bool allow) => AllowShareLinks = allow;
 }
 
 /// <summary>Tenant branding (MULTI_TENANT_ARCHITECTURE.md §8). Plain values only — nothing here can carry script or CSS.</summary>

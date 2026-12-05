@@ -128,6 +128,10 @@ function classSeverity(c: string | undefined) {
         <dt>{{ t('wiki.governance.lifecycle') }}</dt>
         <dd><Tag severity="secondary" :value="labelOf('wiki.governance.life', g.lifecycleStatus)" /></dd>
       </div>
+      <div v-if="g.recordKind">
+        <dt>{{ t('wiki.governance.recordKind') }}</dt>
+        <dd><Tag severity="info" :value="labelOf('wiki.governance.record', g.recordKind)" /></dd>
+      </div>
       <div>
         <dt>{{ t('wiki.governance.reviewAt') }}</dt>
         <dd>{{ g.reviewAt ? formatDate(g.reviewAt, locale.locale, { dateStyle: 'medium' }) : t('wiki.governance.none') }}</dd>

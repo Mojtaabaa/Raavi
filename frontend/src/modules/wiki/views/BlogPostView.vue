@@ -1,14 +1,34 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { wikiApi, type BlogPost } from '@/core/api/wiki'
+import Button from 'primevue/button'
+import { wikiApi, type BlogPost, type RaaviDoc } from '@/core/api/wiki'
 import DocumentBody from '../components/DocumentBody.vue'
+import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
+import { blogPostToHandoffText, docToPlainText } from '@/modules/handoff/services/contentPrep'
 
 const { t } = useI18n()
 const route = useRoute()
 const post = ref<BlogPost | null>(null)
 const loading = ref(true)
+const handoffOpen = ref(false)
+
+const handoffBody = computed(() => {
+  const p = post.value
+  if (!p) return ''
+  const bodyText = p.body ? docToPlainText(p.body as RaaviDoc) : ''
+  return blogPostToHandoffText({
+    title: p.title,
+    createdAt: p.createdAt,
+    createdByName: p.createdByName,
+    bodyText,
+  })
+})
+
+function blogHandoffContent() {
+  return handoffBody.value
+}
 
 onMounted(async () => {
   try {
@@ -32,6 +52,14 @@ function formatDate(iso: string) {
         <span class="author">{{ post.createdByName ?? '—' }}</span>
         <span class="dot">·</span>
         <time :datetime="post.createdAt">{{ formatDate(post.createdAt) }}</time>
+        <Button
+          icon="pi pi-external-link"
+          text
+          size="small"
+          :label="t('handoff.button')"
+          data-testid="blog-post-handoff"
+          @click="handoffOpen = true"
+        />
       </div>
     </header>
     <div v-if="post.body" class="post-body">
@@ -40,6 +68,14 @@ function formatDate(iso: string) {
     <p v-else class="muted">{{ t('wiki.blog.noContent') }}</p>
   </div>
   <div v-else class="muted">{{ t('wiki.page.notFound') }}</div>
+  <AiHandoffDialog
+    v-if="post"
+    v-model:visible="handoffOpen"
+    :modes="['page', 'custom']"
+    :space-key="post.spaceKey"
+    :content-title="t('handoff.blogSource', { title: post.title })"
+    :get-content="blogHandoffContent"
+  />
 </template>
 
 <style scoped>

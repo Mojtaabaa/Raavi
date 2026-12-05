@@ -6,7 +6,7 @@ namespace Raavi.Tests.Architecture;
 public sealed class DependencyRulesTests
 {
     private static readonly string[] FeatureModules =
-        ["Raavi.Tenancy", "Raavi.Identity", "Raavi.Wiki", "Raavi.Migration", "Raavi.Search", "Raavi.AI", "Raavi.Integrations"];
+        ["Raavi.Tenancy", "Raavi.Identity", "Raavi.Wiki", "Raavi.Migration", "Raavi.Search", "Raavi.AI", "Raavi.Agents", "Raavi.Integrations"];
 
     private static string[] RaaviReferences(string assemblyName) =>
         Assembly.Load(assemblyName).GetReferencedAssemblies()
@@ -54,6 +54,7 @@ public sealed class DependencyRulesTests
     [InlineData("Raavi.Search")]
     [InlineData("Raavi.AI")]
     [InlineData("Raavi.Integrations")]
+    [InlineData("Raavi.Agents")]
     public void Feature_modules_do_not_reference_each_other_or_hosts(string module)
     {
         var refs = RaaviReferences(module);

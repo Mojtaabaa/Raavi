@@ -8,7 +8,7 @@ namespace Raavi.Wiki.Application;
 
 /// <summary>
 /// Plain text of a page for AI/Prompt context, after <see cref="PageService.LoadAsync"/>.
-/// Readers get the published version only; editors with no publish yet may read the shared draft text (never visible to readers).
+/// Viewers get the published version; editors prefer the shared draft when one exists (Prompt Hub, AI, RAG ports).
 /// </summary>
 public sealed class PageTextReader(PageService pages, WikiDbContext db) : IPageTextReader
 {
@@ -31,25 +31,43 @@ public sealed class PageTextReader(PageService pages, WikiDbContext db) : IPageT
         Guid? updatedBy;
         DateTimeOffset? updatedAt;
 
-        if (node.Status == ContentStatus.Current)
+        // Editors with an open shared draft see that text in AI / Prompt Hub (not the last published version).
+        if (loaded.Value.Rights.CanEdit)
+        {
+            var draft = await db.Drafts.AsNoTracking()
+                .Where(d => d.ContentId == node.Id)
+                .Select(d => new { d.Title, d.ContentJson, d.UpdatedBy, d.UpdatedAt })
+                .FirstOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (draft is not null)
+            {
+                json = draft.ContentJson;
+                title = draft.Title;
+                updatedBy = draft.UpdatedBy;
+                updatedAt = draft.UpdatedAt;
+            }
+            else if (node.Status == ContentStatus.Draft)
+            {
+                return null;
+            }
+            else if (node.Status != ContentStatus.Current)
+            {
+                return null;
+            }
+            else
+            {
+                json = await db.PageVersions.AsNoTracking().Where(v => v.Id == node.CurrentVersionId).Select(v => v.ContentJson).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+                title = node.Title;
+                updatedBy = node.UpdatedBy;
+                updatedAt = node.UpdatedAt;
+            }
+        }
+        else if (node.Status == ContentStatus.Current)
         {
             json = await db.PageVersions.AsNoTracking().Where(v => v.Id == node.CurrentVersionId).Select(v => v.ContentJson).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             title = node.Title;
             updatedBy = node.UpdatedBy;
             updatedAt = node.UpdatedAt;
-        }
-        else if (node.Status == ContentStatus.Draft && loaded.Value.Rights.CanEdit)
-        {
-            var draft = await db.Drafts.AsNoTracking().Where(d => d.ContentId == node.Id).Select(d => new { d.Title, d.ContentJson, d.UpdatedBy, d.UpdatedAt }).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-            if (draft is null)
-            {
-                return null;
-            }
-
-            json = draft.ContentJson;
-            title = draft.Title;
-            updatedBy = draft.UpdatedBy;
-            updatedAt = draft.UpdatedAt;
         }
         else
         {

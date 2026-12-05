@@ -51,9 +51,13 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
 
     public DbSet<ContentRestriction> Restrictions => Set<ContentRestriction>();
 
+    public DbSet<ContentShareLink> ShareLinks => Set<ContentShareLink>();
+
     public DbSet<OutboxMessage> Outbox => Set<OutboxMessage>();
 
     public DbSet<Attachment> Attachments => Set<Attachment>();
+
+    public DbSet<WebImportPreview> WebImportPreviews => Set<WebImportPreview>();
 
     public DbSet<PageDraft> Drafts => Set<PageDraft>();
 
@@ -106,6 +110,31 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
     public DbSet<CalendarEventAttendee> CalendarEventAttendees => Set<CalendarEventAttendee>();
     public DbSet<CalendarUserPreference> CalendarUserPreferences => Set<CalendarUserPreference>();
 
+    public DbSet<InboxRowDisposition> InboxRowDispositions => Set<InboxRowDisposition>();
+
+    public DbSet<ContentPageFavorite> ContentPageFavorites => Set<ContentPageFavorite>();
+
+    public DbSet<HomeUserPreference> HomeUserPreferences => Set<HomeUserPreference>();
+
+    public DbSet<UserQuickCapture> UserQuickCaptures => Set<UserQuickCapture>();
+
+    public DbSet<UserRecentPageVisit> UserRecentPageVisits => Set<UserRecentPageVisit>();
+
+    public DbSet<InboxViewPreference> InboxViewPreferences => Set<InboxViewPreference>();
+
+    public DbSet<UserTaskFilterPreset> UserTaskFilterPresets => Set<UserTaskFilterPreset>();
+
+    public DbSet<SavedSearch> SavedSearches => Set<SavedSearch>();
+
+    public DbSet<UserNamedList> UserNamedLists => Set<UserNamedList>();
+
+    public DbSet<UserNamedListItem> UserNamedListItems => Set<UserNamedListItem>();
+
+    public DbSet<UserNamedListShare> UserNamedListShares => Set<UserNamedListShare>();
+    public DbSet<UserNamedListGroupShare> UserNamedListGroupShares => Set<UserNamedListGroupShare>();
+
+    public DbSet<SpaceQualityDailySnapshot> SpaceQualityDailySnapshots => Set<SpaceQualityDailySnapshot>();
+
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
 
     public DbSet<TaskMeetingCapture> TaskMeetingCaptures => Set<TaskMeetingCapture>();
@@ -156,6 +185,8 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
 
     public DbSet<BlogMeta> BlogMeta => Set<BlogMeta>();
 
+    public DbSet<TenantPathLinkRewrite> TenantPathLinkRewrites => Set<TenantPathLinkRewrite>();
+
     public DbSet<WikiAiPrompt> AiPrompts => Set<WikiAiPrompt>();
     public DbSet<WikiAiPromptExecution> AiPromptExecutions => Set<WikiAiPromptExecution>();
 
@@ -166,6 +197,7 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
+        modelBuilder.Ignore<ApprovalStepDefinition>();
 
         modelBuilder.Entity<Space>(b =>
         {
@@ -229,6 +261,8 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             Keys(b);
             b.Property(x => x.Classification).HasMaxLength(ContentClassifications.MaxLength).IsUnicode(false).UseCollation(Bin2);
             b.Property(x => x.LifecycleStatus).HasMaxLength(GovernanceLifecycles.MaxLength).IsUnicode(false).UseCollation(Bin2);
+            b.Property(x => x.RecordKind).HasMaxLength(KnowledgeRecordKinds.MaxLength).IsUnicode(false).UseCollation(Bin2);
+            b.HasIndex(x => new { x.TenantId, x.RecordKind, x.LifecycleStatus });
             b.HasIndex(x => new { x.TenantId, x.OwnerUserId });
             b.HasIndex(x => new { x.TenantId, x.ReviewOwnerUserId });
             b.HasIndex(x => new { x.TenantId, x.ReviewAt });
@@ -356,7 +390,19 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.Property(x => x.Action).HasConversion<int>();
             b.Property(x => x.Effect).HasConversion<int>();
             b.HasIndex(x => new { x.TenantId, x.SpaceId, x.Action });
+            b.HasIndex(x => new { x.TenantId, x.ContentId, x.Action });
             b.HasOne<Space>().WithMany().HasForeignKey(x => new { x.TenantId, x.SpaceId }).HasPrincipalKey(s => new { s.TenantId, s.Id }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<ContentNode>().WithMany().HasForeignKey(x => new { x.TenantId, x.ContentId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ContentShareLink>(b =>
+        {
+            b.ToTable("ContentShareLinks", "security");
+            Keys(b);
+            b.Property(x => x.TokenHash).HasMaxLength(ContentShareLink.TokenHashLength).IsUnicode(false);
+            b.HasIndex(x => x.TokenHash).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.ContentId });
+            b.HasOne<ContentNode>().WithMany().HasForeignKey(x => new { x.TenantId, x.ContentId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<ContentRestriction>(b =>
@@ -382,6 +428,24 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.Ignore(x => x.IsExternal);
             b.HasIndex(x => new { x.TenantId, x.ContentId });
             b.HasOne<ContentNode>().WithMany().HasForeignKey(x => new { x.TenantId, x.ContentId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<WebImportPreview>(b =>
+        {
+            b.ToTable("WebImportPreviews", "content");
+            Keys(b);
+            b.Property(x => x.RequestUrl).HasMaxLength(2000);
+            b.Property(x => x.FinalUrl).HasMaxLength(2000);
+            b.Property(x => x.CanonicalUrl).HasMaxLength(2000);
+            b.Property(x => x.Title).HasMaxLength(500);
+            b.Property(x => x.IdempotencyKey).HasMaxLength(128);
+            b.Property(x => x.SourceMetadataJson).HasColumnType("nvarchar(max)");
+            b.Property(x => x.BaselineBodyJson).HasColumnType("nvarchar(max)");
+            b.Property(x => x.CurrentBodyJson).HasColumnType("nvarchar(max)");
+            b.Property(x => x.WarningsJson).HasMaxLength(4000);
+            b.Property(x => x.StagedImagesJson).HasColumnType("nvarchar(max)");
+            b.Property(x => x.Revision).IsConcurrencyToken();
+            b.HasIndex(x => new { x.TenantId, x.UserId, x.ExpiresAt });
         });
 
         modelBuilder.Entity<PageDraft>(b =>
@@ -706,6 +770,134 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.HasIndex(x => new { x.TenantId, x.UserId }).IsUnique();
         });
 
+        modelBuilder.Entity<InboxRowDisposition>(b =>
+        {
+            b.ToTable("InboxRowDispositions", "content");
+            Keys(b);
+            b.Property(x => x.RowKey).HasMaxLength(InboxRowDisposition.MaxRowKeyLength).IsUnicode(false);
+            b.HasIndex(x => new { x.TenantId, x.UserId, x.RowKey }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.UserId });
+        });
+
+        modelBuilder.Entity<ContentPageFavorite>(b =>
+        {
+            b.ToTable("ContentPageFavorites", "content");
+            Keys(b);
+            b.HasIndex(x => new { x.TenantId, x.UserId, x.ContentId }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.UserId });
+            b.HasOne<ContentNode>().WithMany().HasForeignKey(x => new { x.TenantId, x.ContentId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<HomeUserPreference>(b =>
+        {
+            b.ToTable("HomeUserPreferences", "content");
+            Keys(b);
+            b.Property(x => x.WidgetsJson).HasColumnType("nvarchar(max)");
+            b.HasIndex(x => new { x.TenantId, x.UserId }).IsUnique();
+        });
+
+        modelBuilder.Entity<UserQuickCapture>(b =>
+        {
+            b.ToTable("UserQuickCaptures", "content");
+            Keys(b);
+            b.Property(x => x.Kind).HasMaxLength(UserQuickCapture.MaxKindLength).IsUnicode(false);
+            b.Property(x => x.Title).HasMaxLength(UserQuickCapture.MaxTitleLength);
+            b.Property(x => x.Body).HasMaxLength(UserQuickCapture.MaxBodyLength);
+            b.Property(x => x.SpaceKey).HasMaxLength(UserQuickCapture.MaxSpaceKeyLength).IsUnicode(false);
+            b.Property(x => x.NormalizedUrl).HasMaxLength(UserQuickCapture.MaxNormalizedUrlLength).IsUnicode(false);
+            b.HasIndex(x => new { x.TenantId, x.UserId, x.CreatedAt });
+            b.HasIndex(x => new { x.TenantId, x.UserId, x.NormalizedUrl });
+        });
+
+        modelBuilder.Entity<UserRecentPageVisit>(b =>
+        {
+            b.ToTable("UserRecentPageVisits", "content");
+            Keys(b);
+            b.HasIndex(x => new { x.TenantId, x.UserId, x.ContentId }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.UserId, x.VisitedAt });
+            b.HasOne<ContentNode>().WithMany().HasForeignKey(x => new { x.TenantId, x.ContentId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<InboxViewPreference>(b =>
+        {
+            b.ToTable("InboxViewPreferences", "content");
+            Keys(b);
+            b.Property(x => x.Filter).HasMaxLength(InboxViewPreference.MaxFilterLength).IsUnicode(false);
+            b.HasIndex(x => new { x.TenantId, x.UserId }).IsUnique();
+        });
+
+        modelBuilder.Entity<UserTaskFilterPreset>(b =>
+        {
+            b.ToTable("UserTaskFilterPresets", "content");
+            Keys(b);
+            b.Property(x => x.Name).HasMaxLength(UserTaskFilterPreset.MaxNameLength);
+            b.Property(x => x.SpaceKey).HasMaxLength(UserTaskFilterPreset.MaxSpaceKeyLength).IsUnicode(false);
+            b.Property(x => x.StatusFilter).HasMaxLength(UserTaskFilterPreset.MaxFilterLength).IsUnicode(false);
+            b.Property(x => x.SourceKind).HasMaxLength(UserTaskFilterPreset.MaxSourceKindLength).IsUnicode(false);
+            b.Property(x => x.Layout).HasMaxLength(UserTaskFilterPreset.MaxLayoutLength).IsUnicode(false);
+            b.HasIndex(x => new { x.TenantId, x.UserId });
+            b.HasIndex(x => new { x.TenantId, x.UserId, x.SpaceKey, x.Name })
+                .IsUnique()
+                .HasFilter("[SpaceKey] IS NOT NULL");
+            b.HasIndex(x => new { x.TenantId, x.UserId, x.Name })
+                .IsUnique()
+                .HasFilter("[SpaceKey] IS NULL");
+        });
+
+        modelBuilder.Entity<SavedSearch>(b =>
+        {
+            b.ToTable("SavedSearches", "content");
+            Keys(b);
+            b.Property(x => x.Name).HasMaxLength(SavedSearch.MaxNameLength);
+            b.Property(x => x.QueryJson).HasMaxLength(SavedSearch.MaxQueryJsonLength).IsUnicode(false);
+            b.HasIndex(x => new { x.TenantId, x.UserId });
+            b.HasIndex(x => new { x.TenantId, x.UserId, x.Name }).IsUnique();
+        });
+
+        modelBuilder.Entity<UserNamedList>(b =>
+        {
+            b.ToTable("UserNamedLists", "content");
+            Keys(b);
+            b.Property(x => x.Name).HasMaxLength(UserNamedList.MaxNameLength);
+            b.HasIndex(x => new { x.TenantId, x.UserId });
+        });
+
+        modelBuilder.Entity<UserNamedListItem>(b =>
+        {
+            b.ToTable("UserNamedListItems", "content");
+            Keys(b);
+            b.Property(x => x.ItemKind).HasMaxLength(UserNamedListItem.MaxKindLength).IsUnicode(false);
+            b.HasIndex(x => new { x.TenantId, x.CollectionId, x.ItemKind, x.TargetId }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.CollectionId, x.SortOrder });
+            b.HasOne<UserNamedList>().WithMany().HasForeignKey(x => new { x.TenantId, x.CollectionId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<UserNamedListShare>(b =>
+        {
+            b.ToTable("UserNamedListShares", "content");
+            Keys(b);
+            b.HasIndex(x => new { x.TenantId, x.CollectionId, x.GranteeUserId }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.GranteeUserId });
+            b.HasOne<UserNamedList>().WithMany().HasForeignKey(x => new { x.TenantId, x.CollectionId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<UserNamedListGroupShare>(b =>
+        {
+            b.ToTable("UserNamedListGroupShares", "content");
+            Keys(b);
+            b.HasIndex(x => new { x.TenantId, x.CollectionId, x.GranteeGroupId }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.GranteeGroupId });
+            b.HasOne<UserNamedList>().WithMany().HasForeignKey(x => new { x.TenantId, x.CollectionId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<SpaceQualityDailySnapshot>(b =>
+        {
+            b.ToTable("SpaceQualityDailySnapshots", "content");
+            Keys(b);
+            b.Property(x => x.Day).HasColumnType("date");
+            b.HasIndex(x => new { x.TenantId, x.SpaceId, x.Day }).IsUnique();
+        });
+
         modelBuilder.Entity<CalendarEvent>(b =>
         {
             b.ToTable("CalendarEvents", "content");
@@ -899,9 +1091,12 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.Property(x => x.Trigger).HasMaxLength(64).IsUnicode(false);
             b.Property(x => x.ConditionsJson).HasColumnType("nvarchar(max)");
             b.Property(x => x.ActionsJson).HasColumnType("nvarchar(max)");
+            b.Property(x => x.ConditionsMatchAll).HasDefaultValue(true);
+            b.Property(x => x.ElseActionsJson).HasColumnType("nvarchar(max)");
             b.Property(x => x.Revision).IsConcurrencyToken();
             b.Ignore(x => x.Conditions);
             b.Ignore(x => x.Actions);
+            b.Ignore(x => x.ElseActions);
             b.HasIndex(x => new { x.TenantId, x.SpaceId, x.Trigger, x.Enabled });
             b.HasOne<Space>().WithMany().HasForeignKey(x => new { x.TenantId, x.SpaceId }).HasPrincipalKey(s => new { s.TenantId, s.Id }).OnDelete(DeleteBehavior.Restrict);
         });
@@ -924,6 +1119,8 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             Keys(b);
             b.Property(x => x.Note).HasMaxLength(ApprovalRequest.MaxNoteLength);
             b.Property(x => x.Mode).HasConversion<int>();
+            b.Property(x => x.FlowKind).HasConversion<int>();
+            b.Property(x => x.StepsJson).HasMaxLength(ApprovalRequest.MaxStepsJsonLength);
             b.Property(x => x.Status).HasConversion<int>();
             b.Property(x => x.Revision).IsConcurrencyToken();
             b.HasIndex(x => new { x.TenantId, x.ContentId, x.Status });
@@ -934,7 +1131,7 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
         modelBuilder.Entity<ApprovalAssignment>(b =>
         {
             b.ToTable("ApprovalAssignments", "content");
-            b.HasKey(x => new { x.TenantId, x.RequestId, x.UserId }).IsClustered();
+            b.HasKey(x => new { x.TenantId, x.RequestId, x.StepIndex, x.UserId }).IsClustered();
             b.Property(x => x.Comment).HasMaxLength(ApprovalRequest.MaxCommentLength);
             b.Property(x => x.Decision).HasConversion<int>();
             b.HasIndex(x => new { x.TenantId, x.UserId, x.Decision });
@@ -1005,7 +1202,18 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
         {
             b.ToTable("BlogMeta", "content");
             Keys(b);
-            b.HasIndex(x => x.ContentId).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.ContentId }).IsUnique();
+            b.HasOne<ContentNode>().WithMany().HasForeignKey(x => x.ContentId).HasPrincipalKey(c => c.Id).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TenantPathLinkRewrite>(b =>
+        {
+            b.ToTable("TenantPathLinkRewrites", "content");
+            Keys(b);
+            b.Property(x => x.Prefix).HasMaxLength(TenantPathLinkRewrite.MaxPrefixLength).IsUnicode(false).UseCollation(Bin2);
+            b.Property(x => x.BaseUrl).HasMaxLength(TenantPathLinkRewrite.MaxBaseUrlLength);
+            b.HasIndex(x => new { x.TenantId, x.Prefix }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.SortOrder });
         });
 
         modelBuilder.Entity<WikiAiPrompt>(b =>

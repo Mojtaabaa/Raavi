@@ -399,10 +399,12 @@ public sealed class NotificationEmailer(
                 continue;
             }
 
-            var link = n.ContentId.HasValue
-                ? new Uri(baseUrl, $"/spaces/{Uri.EscapeDataString(spaceKeys.GetValueOrDefault(n.SpaceId, string.Empty))}/pages/{n.ContentId.Value:D}"
-                    + (n.CommentId is { } c ? $"#comment-{c:D}" : string.Empty))
-                : new Uri(baseUrl, "/calendar");
+            var link = n.Kind.StartsWith("agent.", StringComparison.Ordinal)
+                ? new Uri(baseUrl, "/me/agent-approvals")
+                : n.ContentId.HasValue
+                    ? new Uri(baseUrl, $"/spaces/{Uri.EscapeDataString(spaceKeys.GetValueOrDefault(n.SpaceId, string.Empty))}/pages/{n.ContentId.Value:D}"
+                        + (n.CommentId is { } c ? $"#comment-{c:D}" : string.Empty))
+                    : new Uri(baseUrl, "/calendar");
             var message = NotificationEmailTemplate.Build(n, contact, actors.GetValueOrDefault(n.ActorId) ?? "—", link);
             await sender.SendAsync(message, ct).ConfigureAwait(false);
             n.Emailed(EmailDelivery.Sent, clock.UtcNow);

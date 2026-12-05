@@ -63,6 +63,36 @@ public sealed class PublicDocumentationTests(SqlServerFixture fx)
         await db.SaveChangesAsync();
     }
 
+    private static async Task SeedPublicPageOnlyAsync(SqlServerFixture fx, IdentityTestKit.TestTenant tenant, Guid spaceId, Guid pageId, Guid adminId)
+    {
+        await using var scope = fx.TenantScope(ToTenantDto(tenant));
+        var db = scope.ServiceProvider.GetRequiredService<WikiDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var settings = await db.PagePublicSettings.FirstOrDefaultAsync(p => p.Id == pageId);
+        if (settings is null)
+        {
+            settings = PagePublicSettings.Create(tenant.Id, pageId, spaceId);
+            db.PagePublicSettings.Add(settings);
+        }
+
+        settings.Publish(adminId, now, allowSearchIndexing: true, metaDescription: null);
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Anonymous_can_read_public_page_without_portal_when_simple_public_pages()
+    {
+        var (tenant, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var spaceId = (await admin.GetJsonAsync($"api/v1/spaces/{key}")).GetProperty("id").GetGuid();
+        var pageId = (await CreatePageAsync(admin, key, "Open note", body: DocV1("hello public"))).GetProperty("id").GetGuid();
+        await SeedPublicPageOnlyAsync(fx, tenant, spaceId, pageId, await AdminIdAsync(admin));
+
+        using var guest = new Browser(fx.Api, tenant.Host);
+        var body = await guest.GetJsonAsync($"api/v1/public/docs/spaces/{key}/pages/open-note");
+        Assert.Equal("Open note", body.GetProperty("title").GetString());
+    }
+
     [Fact]
     public async Task Anonymous_can_read_explicitly_published_pages_only()
     {
@@ -284,7 +314,7 @@ public sealed class PublicDocumentationTests(SqlServerFixture fx)
         await ReadAsync(pubSettings);
 
         var portal = await admin.GetJsonAsync($"api/v1/spaces/{key}/public-portal");
-        Assert.True(portal.GetProperty("enabled").GetBoolean());
+        Assert.False(portal.GetProperty("enabled").GetBoolean());
 
         using var guest = new Browser(fx.Api, tenant.Host);
         var page = await guest.GetJsonAsync($"api/v1/public/docs/spaces/{key}/pages/public-auto");

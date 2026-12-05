@@ -1,0 +1,12 @@
+﻿
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.0 [39m[90mC:/Projects/Ravi/frontend[39m
+
+[90mstderr[2m | tests/wiki.test.ts[2m > [22m[2mwiki views[2m > [22m[2mloads the draft editor after create when reusing PageEditView on the same component instance
+[22m[39m[Vue warn]: Unhandled error during execution of mounted hook 
+  at <SpaceShortcuts space-key="ENG" can-administer=false > 
+  at <SpaceLayout onVnodeUnmounted=fn<onVnodeUnmounted> ref=Ref< {} > > 
+  at <RouterView> 
+  at <AppShell key=1 > 
+  at <App ref="VTU_COMPONENT" > 
+  at <VTUROOT>
+

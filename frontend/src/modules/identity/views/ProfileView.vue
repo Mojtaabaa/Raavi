@@ -23,6 +23,8 @@ import ThemePicker from '@/app/ThemePicker.vue'
 import { useLocaleStore } from '@/stores/locale'
 import { useFeatureStore } from '@/stores/features'
 import PersonalCalendarSettings from '@/modules/integrations/PersonalCalendarSettings.vue'
+import HandoffProfileSettings from '@/modules/handoff/components/HandoffProfileSettings.vue'
+import { RouterLink } from 'vue-router'
 
 const { t, te } = useI18n()
 const route = useRoute()
@@ -207,6 +209,11 @@ onMounted(async () => {
 <template>
   <section class="page">
     <h1>{{ t('profile.title') }}</h1>
+    <p v-if="isTenant" class="account-links">
+      <RouterLink v-if="features.on('Wiki')" :to="{ name: 'favorites' }" data-testid="favorites-link">{{ t('favorites.title') }}</RouterLink>
+      <RouterLink v-if="features.on('Wiki')" :to="{ name: 'collections' }" data-testid="collections-link">{{ t('collections.title') }}</RouterLink>
+      <RouterLink :to="{ name: 'agent-approvals' }" data-testid="agent-approvals-link">{{ t('profile.agentApprovals') }}</RouterLink>
+    </p>
     <Card>
       <template #content>
         <div v-if="canHavePicture" class="picture" data-testid="picture">
@@ -262,6 +269,11 @@ onMounted(async () => {
       </div>
       <p v-if="browserPushAvailable" class="muted small">{{ t('profile.notifications.browserPushHelp', 'Receive OS-level notifications even when this tab is in the background.') }}</p>
     </template>
+    <template v-if="isTenant">
+      <h2>{{ t('handoff.profile.title') }}</h2>
+      <p class="muted small">{{ t('handoff.profile.help') }}</p>
+      <HandoffProfileSettings />
+    </template>
     <template v-if="features.on('Calendar')">
       <h2>{{ t('calendar.connections.title') }}</h2>
       <p class="muted small">{{ t('calendar.connections.help') }}</p>
@@ -301,6 +313,9 @@ onMounted(async () => {
 .pref { display: flex; gap: var(--raavi-space-2); align-items: center; }
 .page { max-inline-size: 48rem; margin-inline: auto; display: grid; gap: var(--raavi-space-4); }
 h1 { margin: 0; font-size: 1.4rem; }
+.account-links { margin: 0; }
+.account-links a { color: var(--p-primary-color); text-decoration: none; font-weight: 600; }
+.account-links a:hover { text-decoration: underline; }
 h2 { margin: var(--raavi-space-2) 0 0; font-size: 1.1rem; }
 .picture { display: flex; gap: var(--raavi-space-4); align-items: center; margin-block-end: var(--raavi-space-4); }
 .picture-actions { display: flex; flex-wrap: wrap; gap: var(--raavi-space-2); align-items: center; }

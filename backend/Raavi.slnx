@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="Raavi.AI/Raavi.AI.csproj" />
+  <Project Path="Raavi.Agents/Raavi.Agents.csproj" />
   <Project Path="Raavi.Api/Raavi.Api.csproj" />
   <Project Path="Raavi.Application/Raavi.Application.csproj" />
   <Project Path="Raavi.Domain/Raavi.Domain.csproj" />

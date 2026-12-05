@@ -101,6 +101,20 @@ public sealed class FakeConfluence : IConfluenceSourceFactory
             }
         }
 
+        public async IAsyncEnumerable<SourcePage> StreamPagesModifiedSinceAsync(string spaceKey, DateTimeOffset sinceUtc, [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            Check();
+            await Task.Yield();
+            foreach (var p in data.Pages.GetValueOrDefault(spaceKey, []))
+            {
+                var latest = p.Versions.Count == 0 ? DateTimeOffset.MinValue : p.Versions.Max(v => v.CreatedAtUtc);
+                if (latest >= sinceUtc)
+                {
+                    yield return p.Page;
+                }
+            }
+        }
+
         public Task<SourcePageContent> GetCurrentPageByIdAsync(string sourceContentId, CancellationToken cancellationToken)
         {
             Check();
@@ -210,10 +224,13 @@ public sealed class FakeConfluence : IConfluenceSourceFactory
     // ── Builders ───────────────────────────────────────────────────────────────────────────────
 
     public FakePage AddPage(string spaceKey, string id, string title, string? parent, int position, params (int Number, string Body, string? Author, string? Comment, DateTimeOffset At)[] versions)
+        => AddPage(spaceKey, id, title, parent, position, "page", versions);
+
+    public FakePage AddPage(string spaceKey, string id, string title, string? parent, int position, string contentType, params (int Number, string Body, string? Author, string? Comment, DateTimeOffset At)[] versions)
     {
         var last = versions.Max(v => v.Number);
         var page = new FakePage(
-            new SourcePage(id, spaceKey, title, parent, position, last, []),
+            new SourcePage(id, spaceKey, title, parent, position, last, [], contentType),
             [.. versions.Select(v => new SourceVersion(id, v.Number, v.Number == last ? title : title + $" (v{v.Number})", v.Body, v.Author, v.Author is null ? null : char.ToUpperInvariant(v.Author[0]) + v.Author[1..], v.At, v.Comment, v.Number == last))]);
         if (!Pages.TryGetValue(spaceKey, out var list))
         {
@@ -255,5 +272,6 @@ public sealed class FakeConfluence : IConfluenceSourceFactory
         AddAttachment("101", "huge.bin", [1, 2, 3], declaredSize: 50L * 1024 * 1024);
         AddAttachment("100", "logo.png", Png(10));
         AddPage("ops", "200", "Runbook", null, 0, (1, "<ul><li>restart</li></ul>", "sara", null, t.AddDays(5)));
+        AddPage("eng", "150", "Release notes", null, 0, "blog", (1, "<p>We shipped.</p>", "sara", null, t.AddDays(7)));
     }
 }

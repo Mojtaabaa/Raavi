@@ -205,14 +205,14 @@ Global configuration (`sandbox/config/ai.json`, `Raavi:Ai`): `AllowedHosts` (emp
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/content/{id}/approvals` | Edit right on the page. `{note?, mode: All|Any, approverIds: [1–10 users], dueAt?}`; one pending request per page (409 `approval.already_pending`) |
+| POST | `/content/{id}/approvals` | Edit right on the page. **Flat (parallel):** `{note?, mode: All|Any, approverUserIds?, approverGroupIds?, dueAt?}` (1–10 approvers per step after group expansion). **Chain (sequential):** `{note?, steps: [{mode, userIds?, groupIds?}, …]}` with 1–5 steps (each `All|Any`, users and/or groups; requester cannot be an approver). Response includes `flowKind` (`Parallel`|`Sequential`), `currentStepIndex`, and per-assignment `stepIndex`. One pending request per page (409 `approval.already_pending`) |
 | GET | `/content/{id}/approvals` | View; latest 50 requests of the page |
 | GET | `/approvals?scope=inbox|requested` | Waiting for my decision (due date first) / requested by me |
 | GET | `/approvals/{id}` | View of the page; `status`, `approvers[]` (decision, comment), `pageChanged`, `overdue`, `canDecide`, `canCancel` |
 | POST | `/approvals/{id}/decision` | Assigned approvers only. `{decision: Approved|Rejected, comment}`; a rejection needs a comment; 409 once final |
 | POST | `/approvals/{id}/cancel` | Requester or space administrator, while pending |
 
-Errors: `approval.not_found`, `approval.not_approver`, `approval.self_approver`, `approval.approvers_invalid`, `approval.already_pending`, `approval.not_pending`, `approval.already_decided`, `approval.note_invalid`, `approval.mode_invalid`, `approval.due_invalid`, `approval.decision_invalid`, `approval.comment_required`, `approval.comment_invalid`, `approval.scope_invalid`. Notification kinds: `approval.requested|approved|rejected|cancelled|reminder|overdue`. With a `dueAt`, a reminder is sent one day before the due date and an overdue notice at the due date (approvers still waiting; the overdue notice also reaches the requester).
+Errors: `approval.not_found`, `approval.not_approver`, `approval.self_approver`, `approval.approvers_invalid`, `approval.already_pending`, `approval.not_pending`, `approval.already_decided`, `approval.note_invalid`, `approval.mode_invalid`, `approval.due_invalid`, `approval.decision_invalid`, `approval.comment_required`, `approval.comment_invalid`, `approval.scope_invalid`. Notification kinds: `approval.requested|approved|rejected|cancelled|reminder|overdue`. With a `dueAt`, a reminder lead is configurable (`Raavi:Approvals:ReminderLeadDays`); overdue also notifies space permission administrators. Inbox lists only assignments on the request’s `currentStepIndex` with decision `Pending`.
 
 ## Workflows (Phase 10a, ADR-031)
 
@@ -222,12 +222,12 @@ Space administrators only (403 for other viewers of the space, 404 when the spac
 |---|---|---|
 | GET | `/workflows/catalog` | Supported triggers |
 | GET | `/spaces/{key}/workflows` | Rules of the space |
-| POST | `/spaces/{key}/workflows` | `{name, enabled?, trigger, staleDays? (only for content.stale, 1–3650), conditions: [{field: Title|ContentType|Label, operator: Contains|Equals|StartsWith|Has, value}], actions: [{type: AddLabel, label} | {type: Notify, recipients: Watchers|Actor, message}]}` — ≤ 10 conditions, 1–5 actions |
+| POST | `/spaces/{key}/workflows` | `{name, enabled?, trigger, staleDays? (only for content.stale, 1–3650), conditionsMatchAll?, conditions: [{field, operator, value}], elseActions: [{type, …}]?, actions: [{type, …}]}` — ≤ 10 conditions, 1–5 actions per branch. Action types: `AddLabel`, `Notify`, `SendWebhook`, `RequestApproval` (`approvalNote?`, `approvalMode?`, `approvalUserIds?`, `approvalGroupIds?`, `approvalSteps?` — same shape as page approval request; runs as workflow author) |
 | GET/PUT | `/workflows/{id}` | PUT replaces the definition, needs **If-Match** `"r{n}"` |
 | DELETE | `/workflows/{id}` | Also deletes the run history |
 | GET | `/workflows/{id}/runs?take=` | Latest runs (≤ 100): `status` Succeeded/Skipped/Failed, `message`, `attempts` |
 
-Triggers: `content.created|updated|moved|archived|trashed|published|publish_requested`, and the time-based `content.stale` (a daily sweep runs the rule for current pages not updated for `staleDays` days, once per page update; run history shows `eventType: content.stale`). Extra error: `workflow.stale_days_invalid`. Errors: `workflow.name_invalid`, `workflow.trigger_invalid`, `workflow.too_many_conditions`, `workflow.actions_invalid`, `workflow.condition_invalid`, `workflow.action_invalid`, `label.invalid`, `workflow.not_found`.
+Triggers: `content.created|updated|moved|archived|trashed|published|publish_requested`, `approval.requested|approval.decided` (page in workflow space), and the time-based `content.stale` (a daily sweep runs the rule for current pages not updated for `staleDays` days, once per page update; run history shows `eventType: content.stale`). Extra error: `workflow.stale_days_invalid`. Errors: `workflow.name_invalid`, `workflow.trigger_invalid`, `workflow.too_many_conditions`, `workflow.actions_invalid`, `workflow.condition_invalid`, `workflow.action_invalid`, `label.invalid`, `workflow.not_found`.
 
 ## Whiteboards (Phase 9e+, ADR-030 / ADR-035)
 

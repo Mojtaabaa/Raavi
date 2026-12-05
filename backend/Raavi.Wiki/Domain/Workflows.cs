@@ -32,6 +32,8 @@ public enum WfActionType
 {
     AddLabel = 1,
     Notify = 2,
+    CallWebhook = 3,
+    RequestApproval = 4,
 }
 
 public enum WfRecipients
@@ -42,12 +44,12 @@ public enum WfRecipients
     TaskAssignees = 4,
 }
 
-/// <summary>An action: <c>AddLabel</c> uses <see cref="Label"/>; <c>Notify</c> uses <see cref="Recipients"/> and <see cref="Message"/>.</summary>
-public sealed record WfAction(WfActionType Type, string? Label, WfRecipients? Recipients, string? Message);
+/// <summary>An action: <c>AddLabel</c> uses <see cref="Label"/>; <c>Notify</c> uses <see cref="Recipients"/> and <see cref="Message"/>; <c>CallWebhook</c> uses <see cref="WebhookId"/>; <c>RequestApproval</c> uses the approval fields.</summary>
+public sealed record WfAction(WfActionType Type, string? Label, WfRecipients? Recipients, string? Message, Guid? WebhookId = null, string? ApprovalNote = null, ApprovalMode? ApprovalMode = null, Guid[]? ApprovalUserIds = null, Guid[]? ApprovalGroupIds = null);
 
 public sealed record WfConditionInput(WfField Field, WfOperator Operator, string? Value);
 
-public sealed record WfActionInput(WfActionType Type, string? Label, WfRecipients? Recipients, string? Message);
+public sealed record WfActionInput(WfActionType Type, string? Label, WfRecipients? Recipients, string? Message, Guid? WebhookId = null, string? ApprovalNote = null, string? ApprovalMode = null, Guid[]? ApprovalUserIds = null, Guid[]? ApprovalGroupIds = null);
 
 public static class WorkflowTriggers
 {
@@ -57,7 +59,7 @@ public static class WorkflowTriggers
     /// <summary>Page and task outbox events a workflow can start from (no action re-emits them).</summary>
     public static readonly IReadOnlyList<string> All =
     [
-        "content.created", "content.updated", "content.moved", "content.archived", "content.trashed", "content.published", "content.publish_requested", Stale,
+        "content.created", "content.updated", "content.moved", "content.archived", "content.trashed", "content.published", "content.publish_requested", "approval.requested", "approval.decided", Stale,
         "task.created", "task.assigned", "task.completed", "task.reopened", "task.archived", "task.status.changed",
     ];
 
@@ -108,6 +110,11 @@ public sealed class Workflow : Entity, ITenantOwned
 
     public string ActionsJson { get; private set; } = "[]";
 
+    /// <summary>When false, any one condition is enough (OR); default is all must match (AND).</summary>
+    public bool ConditionsMatchAll { get; private set; } = true;
+
+    public string ElseActionsJson { get; private set; } = "[]";
+
     public Guid CreatedBy { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
@@ -120,21 +127,23 @@ public sealed class Workflow : Entity, ITenantOwned
 
     public IReadOnlyList<WfAction> Actions => JsonSerializer.Deserialize<List<WfAction>>(ActionsJson, WorkflowJson.Options) ?? [];
 
-    public static Workflow Create(Guid spaceId, string? name, bool enabled, string? trigger, int? staleDays, IReadOnlyList<WfConditionInput>? conditions, IReadOnlyList<WfActionInput>? actions, Guid userId, DateTimeOffset now)
+    public IReadOnlyList<WfAction> ElseActions => JsonSerializer.Deserialize<List<WfAction>>(ElseActionsJson, WorkflowJson.Options) ?? [];
+
+    public static Workflow Create(Guid spaceId, string? name, bool enabled, string? trigger, int? staleDays, bool conditionsMatchAll, IReadOnlyList<WfConditionInput>? conditions, IReadOnlyList<WfActionInput>? actions, IReadOnlyList<WfActionInput>? elseActions, Guid userId, DateTimeOffset now)
     {
         var w = new Workflow { SpaceId = spaceId, CreatedBy = userId, CreatedAt = now, UpdatedAt = now };
-        w.Set(name, enabled, trigger, staleDays, conditions ?? [], actions ?? []);
+        w.Set(name, enabled, trigger, staleDays, conditionsMatchAll, conditions ?? [], actions ?? [], elseActions ?? []);
         return w;
     }
 
-    public void Update(string? name, bool enabled, string? trigger, int? staleDays, IReadOnlyList<WfConditionInput>? conditions, IReadOnlyList<WfActionInput>? actions, DateTimeOffset now)
+    public void Update(string? name, bool enabled, string? trigger, int? staleDays, bool conditionsMatchAll, IReadOnlyList<WfConditionInput>? conditions, IReadOnlyList<WfActionInput>? actions, IReadOnlyList<WfActionInput>? elseActions, DateTimeOffset now)
     {
-        Set(name, enabled, trigger, staleDays, conditions ?? [], actions ?? []);
+        Set(name, enabled, trigger, staleDays, conditionsMatchAll, conditions ?? [], actions ?? [], elseActions ?? []);
         UpdatedAt = now;
         Revision++;
     }
 
-    private void Set(string? name, bool enabled, string? trigger, int? staleDays, IReadOnlyList<WfConditionInput> conditions, IReadOnlyList<WfActionInput> actions)
+    private void Set(string? name, bool enabled, string? trigger, int? staleDays, bool conditionsMatchAll, IReadOnlyList<WfConditionInput> conditions, IReadOnlyList<WfActionInput> actions, IReadOnlyList<WfActionInput> elseActions)
     {
         var n = (name ?? string.Empty).Trim();
         if (n.Length is 0 or > MaxNameLength || n.Any(char.IsControl))
@@ -162,15 +171,23 @@ public sealed class Workflow : Entity, ITenantOwned
             throw new DomainException("workflow.actions_invalid", $"A workflow needs 1–{MaxActions} actions.");
         }
 
+        if (elseActions.Count > MaxActions)
+        {
+            throw new DomainException("workflow.actions_invalid", $"At most {MaxActions} else actions.");
+        }
+
         var isTask = WorkflowTriggers.IsTaskTrigger(trigger);
         var cs = conditions.Select(c => ToCondition(c, isTask)).ToList();
         var acts = actions.Select(a => ToAction(a, isTask)).ToList();
+        var elseActs = elseActions.Select(a => ToAction(a, isTask)).ToList();
         Name = n;
         Enabled = enabled;
         Trigger = trigger!;
         StaleDays = staleDays;
+        ConditionsMatchAll = conditionsMatchAll;
         ConditionsJson = JsonSerializer.Serialize(cs, WorkflowJson.Options);
         ActionsJson = JsonSerializer.Serialize(acts, WorkflowJson.Options);
+        ElseActionsJson = JsonSerializer.Serialize(elseActs, WorkflowJson.Options);
     }
 
     private static WfCondition ToCondition(WfConditionInput c, bool isTaskTrigger)
@@ -254,6 +271,39 @@ public sealed class Workflow : Entity, ITenantOwned
                 }
 
                 return new WfAction(a.Type, null, r, message);
+            case WfActionType.CallWebhook:
+                if (a.WebhookId is not { } webhookId || webhookId == Guid.Empty)
+                {
+                    throw new DomainException("workflow.action_invalid", "A webhook action needs a webhook id.");
+                }
+
+                return new WfAction(a.Type, null, null, null, webhookId);
+            case WfActionType.RequestApproval:
+                var note = (a.ApprovalNote ?? string.Empty).Trim();
+                if (note.Length > ApprovalRequest.MaxNoteLength || note.Any(char.IsControl))
+                {
+                    throw new DomainException("workflow.action_invalid", "An approval request needs a note of up to 500 characters.");
+                }
+
+                var mode = ApprovalMode.All;
+                if (!string.IsNullOrWhiteSpace(a.ApprovalMode) && !Enum.TryParse(a.ApprovalMode, true, out mode))
+                {
+                    throw new DomainException("workflow.action_invalid", "The approval mode must be All or Any.");
+                }
+
+                var users = (a.ApprovalUserIds ?? []).Distinct().ToArray();
+                var groups = (a.ApprovalGroupIds ?? []).Distinct().ToArray();
+                if (users.Length + groups.Length is 0 or > ApprovalRequest.MaxApprovers)
+                {
+                    throw new DomainException("workflow.action_invalid", "An approval action needs 1–10 approvers or groups.");
+                }
+
+                if (!isTaskTrigger)
+                {
+                    return new WfAction(a.Type, null, null, null, null, note.Length == 0 ? null : note, mode, users, groups);
+                }
+
+                throw new DomainException("workflow.action_invalid", "Approval requests apply only to content triggers.");
             default:
                 throw new DomainException("workflow.action_invalid", "The action is not supported.");
         }

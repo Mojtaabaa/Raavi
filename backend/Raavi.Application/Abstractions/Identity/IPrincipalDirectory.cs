@@ -52,6 +52,9 @@ public interface IPrincipalDirectory
     /// <summary>Names of groups of the current tenant (others are omitted).</summary>
     Task<IReadOnlyDictionary<Guid, string>> GetGroupNamesAsync(IReadOnlyCollection<Guid> groupIds, CancellationToken cancellationToken = default);
 
+    /// <summary>Distinct active member user ids of the given groups in the current tenant (unknown groups are ignored).</summary>
+    Task<IReadOnlyList<Guid>> GetActiveGroupMemberUserIdsAsync(IReadOnlyCollection<Guid> groupIds, CancellationToken cancellationToken = default);
+
     /// <summary>Active members and groups whose name (or member e-mail) contains <paramref name="query"/>.</summary>
     Task<IReadOnlyList<DirectoryEntry>> SearchAsync(string query, int take, CancellationToken cancellationToken = default);
 

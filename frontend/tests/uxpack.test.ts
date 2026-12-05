@@ -45,7 +45,7 @@ describe('smart search highlighting follows the folding', () => {
     vi.stubGlobal('fetch', f.fn)
     const router = createRaaviRouter(createMemoryHistory())
     await router.push('/search')
-    const w = mount(SmartSearchView, { attachTo: document.body, global: { plugins: [createRaaviI18n('fa'), PrimeVue, router] } })
+    const w = mount(SmartSearchView, { attachTo: document.body, global: { plugins: [createRaaviI18n('fa'), PrimeVue, ToastService, router] } })
     await flushPromises()
     await w.get('[data-testid="smart-q"]').setValue('کتاب ۱۴۰۵')
     await new Promise((r) => setTimeout(r, 450))

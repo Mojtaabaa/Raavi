@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Raavi.Application.Abstractions.Ai;
 using Raavi.Application.Abstractions.Tenancy;
 using Raavi.Application.Abstractions.Time;
@@ -18,7 +19,8 @@ public sealed class PageIssueLinkOutboxHandler(
     IPageTextReader pages,
     ITenantUrlResolver urls,
     ITenantContext tenant,
-    IClock clock) : IOutboxHandler
+    IClock clock,
+    IConfiguration configuration) : IOutboxHandler
 {
     public bool CanHandle(string eventType) =>
         eventType is "content.updated" or "content.published" or "content.moved" or "content.trashed" or "content.archived";
@@ -76,12 +78,18 @@ public sealed class PageIssueLinkOutboxHandler(
                 continue;
             }
 
+            if (configuration.GetValue("Raavi:Integrations:Jira:SkipRemoteLinkSync", false))
+            {
+                link.MarkRemoteLink(null, clock.UtcNow);
+                continue;
+            }
+
             var remote = await jira.UpsertRemoteLinkAsync(connector, link.IssueKey, link.RemoteLinkGlobalId, page.Title, pageUrl, cancellationToken).ConfigureAwait(false);
             if (remote.IsSuccess)
             {
                 link.MarkRemoteLink(remote.Value.Id, clock.UtcNow);
             }
-            else
+            else if (!PageIssueLinkRemoteSync.TryCompleteWithoutRemoteLink(link, remote.Error!, clock.UtcNow))
             {
                 var err = remote.Error!;
                 link.MarkSyncFailure(string.IsNullOrWhiteSpace(err.Message) ? err.Code : $"{err.Code}: {err.Message}", clock.UtcNow);

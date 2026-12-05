@@ -55,7 +55,8 @@ public sealed record TenantPublicContextDto(
     string Calendar,
     TenantBrandingDto Branding,
     IReadOnlyDictionary<string, bool> Features,
-    TenantPublicPresentationDto Presentation);
+    TenantPublicPresentationDto Presentation,
+    long AclRevision);
 
 public sealed record LocalizedText(string Fa, string En);
 

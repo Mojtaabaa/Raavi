@@ -1,11 +1,13 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Features;
 using Raavi.Application.Common;
 using Raavi.Infrastructure.Http;
 using Raavi.Wiki.Application;
+using Raavi.Wiki.Editor;
 
 namespace Raavi.Wiki.Api;
 
@@ -19,6 +21,7 @@ public static class WikiEndpoints
     public static void MapWikiEndpoints(this RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
+        api.MapLegacyWikiAiPromptEndpoints();
         var g = api.MapGroup("").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser).RequireRaaviFeature(RaaviFeatures.Wiki);
 
         // ── Spaces ─────────────────────────────────────────────────────────────────────────────
@@ -72,6 +75,35 @@ public static class WikiEndpoints
         g.MapPost("/spaces/{key}/confluence-import", async (string key, ConfluenceImportPageRequest body, Guid? parentId, ConfluencePageImportService svc, CancellationToken ct) =>
             (await svc.ImportAsync(key, parentId, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
+        g.MapPost("/spaces/{key}/file-import", async (string key, IFormFile file, Guid? parentId, FilePageImportService svc, CancellationToken ct) =>
+            {
+                await using var stream = file.OpenReadStream();
+                return (await svc.ImportAsync(key, parentId, file.FileName, stream, file.Length, ct).ConfigureAwait(false)).ToHttp(Results.Ok);
+            })
+            .WithMetadata(
+                new RequestSizeLimitAttribute(DocumentFileImporter.MaxBytes),
+                new RequestFormLimitsAttribute { MultipartBodyLengthLimit = DocumentFileImporter.MaxBytes })
+            .DisableAntiforgery();
+
+        g.MapPost("/spaces/{key}/web-import/preview", async (string key, WebImportPreviewUrlRequest body, Guid? parentId, WebImportService svc, CancellationToken ct) =>
+            (await svc.PreviewAsync(key, parentId, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPost("/spaces/{key}/web-import/previews/{previewId:guid}/ai", async (string key, Guid previewId, WebImportAiRequest body, int revision, WebImportService svc, CancellationToken ct) =>
+            (await svc.ApplyAiAsync(key, previewId, revision, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPost("/spaces/{key}/web-import/commit", async (string key, WebImportCreateRequest body, WebImportService svc, HttpContext http, CancellationToken ct) =>
+            (await svc.CreateAsync(key, body, ct).ConfigureAwait(false)).ToHttp(p =>
+            {
+                ETags.Set(http.Response, p.Revision);
+                return Results.Created($"/api/v1/content/{p.Id}", p);
+            }));
+
+        g.MapGet("/web-import/previews/{previewId:guid}/images/{orderIndex:int}", async (Guid previewId, int orderIndex, WebImportService svc, CancellationToken ct) =>
+        {
+            var img = await svc.GetStagedImageAsync(previewId, orderIndex, ct).ConfigureAwait(false);
+            return img.ToHttp(b => Results.File(b.Data, b.MediaType));
+        }).RequireAuthorization();
+
         g.MapGet("/spaces/{key}/templates", async (string key, TemplateService svc, CancellationToken ct) =>
             (await svc.ListForSpaceAsync(key, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
@@ -119,6 +151,21 @@ public static class WikiEndpoints
         g.MapGet("/spaces/{key}/analytics/popular", async (string key, int? days, AnalyticsService svc, CancellationToken ct) =>
             (await svc.PopularPagesAsync(key, days ?? 30, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
+        g.MapGet("/spaces/{key}/quality", async (string key, int? take, Raavi.Application.Abstractions.Content.IKnowledgeMaintenanceScanner scanner, SpaceQualityTrendService trends, SpaceService spaces, CancellationToken ct) =>
+        {
+            if (await spaces.LoadAsync(key, requireView: true, ct).ConfigureAwait(false) is null)
+            {
+                return Results.NotFound();
+            }
+
+            var suggestions = await scanner.ScanForSpaceAsync(key, take ?? 30, ct).ConfigureAwait(false);
+            await trends.RecordFromSuggestionsAsync(key, suggestions, ct).ConfigureAwait(false);
+            return Results.Ok(suggestions);
+        });
+
+        g.MapGet("/spaces/{key}/quality/trends", async (string key, int? days, SpaceQualityTrendService trends, CancellationToken ct) =>
+            (await trends.GetTrendAsync(key, days ?? 30, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
         g.MapPut("/content/{id:guid}/governance", async (Guid id, UpdateGovernanceRequest body, PageService svc, HttpContext http, CancellationToken ct) =>
             (await svc.UpdateGovernanceAsync(id, body, ct).ConfigureAwait(false)).ToHttp(e => ETags.OkWithETag(http, e, e.Revision)));
 
@@ -127,6 +174,12 @@ public static class WikiEndpoints
 
         g.MapGet("/content/{id:guid}/relationships", async (Guid id, KnowledgeRelationshipService svc, CancellationToken ct) =>
             (await svc.ListAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapGet("/content/{id:guid}/graph", async (Guid id, int? depth, KnowledgeRelationshipService svc, CancellationToken ct) =>
+            (await svc.GetGraphAsync(id, depth, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapGet("/knowledge-records", async (string kind, string? spaceKey, string? lifecycleStatus, int? skip, int? take, KnowledgeRecordRegisterService svc, CancellationToken ct) =>
+            (await svc.ListAsync(kind, spaceKey, lifecycleStatus, skip, take, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
         g.MapPost("/content/{id:guid}/relationships", async (Guid id, CreateKnowledgeRelationshipRequest body, KnowledgeRelationshipService svc, CancellationToken ct) =>
             (await svc.CreateAsync(id, body, ct).ConfigureAwait(false)).ToHttp(r => Results.Created($"/api/v1/content/{id}/relationships/{r.Id}", r)));
@@ -160,6 +213,21 @@ public static class WikiEndpoints
 
         g.MapPut("/content/{id:guid}/restrictions", async (Guid id, ReplaceRestrictionsRequest body, PageService svc, CancellationToken ct) =>
             (await svc.ReplaceRestrictionsAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapGet("/content/{id:guid}/grants", async (Guid id, PageService svc, CancellationToken ct) =>
+            (await svc.GetContentGrantsAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPut("/content/{id:guid}/grants", async (Guid id, ReplaceGrantsRequest body, PageService svc, CancellationToken ct) =>
+            (await svc.ReplaceContentGrantsAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapGet("/content/{id:guid}/share-links", async (Guid id, ShareLinkService svc, CancellationToken ct) =>
+            (await svc.ListAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPost("/content/{id:guid}/share-links", async (Guid id, CreateShareLinkRequest body, ShareLinkService svc, CancellationToken ct) =>
+            (await svc.CreateAsync(id, body, ct).ConfigureAwait(false)).ToHttp(r => Results.Ok(r)));
+
+        g.MapDelete("/content/{id:guid}/share-links/{linkId:guid}", async (Guid id, Guid linkId, ShareLinkService svc, CancellationToken ct) =>
+            (await svc.DeleteAsync(id, linkId, ct).ConfigureAwait(false)).ToHttp());
 
         g.MapPost("/content/{id:guid}/labels", async (Guid id, LabelRequest body, PageService svc, CancellationToken ct) =>
             (await svc.AddLabelAsync(id, body.Name, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
@@ -261,6 +329,14 @@ public static class WikiEndpoints
             Results.Ok(await scanner.ScanAsync(take ?? 50, ct).ConfigureAwait(false)))
             .RequireAuthorization(RaaviPolicies.TenantAdministrator);
 
+        g.MapPost("/admin/knowledge-records/backfill", async (KnowledgeRecordRegisterService svc, CancellationToken ct) =>
+            (await svc.BackfillRecordKindsAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok))
+            .RequireAuthorization(RaaviPolicies.TenantAdministrator);
+
+        g.MapPost("/admin/label-relationships/backfill", async (LabelKnowledgeRelationshipSync svc, CancellationToken ct) =>
+            (await svc.BackfillAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok))
+            .RequireAuthorization(RaaviPolicies.TenantAdministrator);
+
         g.MapGet("/activity", async (int? limit, DiscoveryService svc, CancellationToken ct) =>
             (await svc.ActivityAsync(null, limit ?? 30, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
@@ -274,8 +350,9 @@ public static class WikiEndpoints
 
         // ── Editor & attachments (Phase 4) ─────────────────────────────────────────────────────
         g.MapGet("/editor/schema", () => Results.Ok(EditorService.Schema()));
-        g.MapGet("/editor/link-rewrites", () => Results.Ok(Raavi.Wiki.Editor.LinkPathRewrites.All()
-            .Select(r => new { prefix = r.Prefix, baseUrl = r.BaseUrl })));
+        g.MapGet("/editor/link-rewrites", async (LinkPathRewriteCatalog catalog, CancellationToken ct) =>
+            Results.Ok((await catalog.RulesAsync(ct).ConfigureAwait(false))
+                .Select(r => new { prefix = r.Prefix, baseUrl = r.BaseUrl })));
 
         g.MapGet("/content/{id:guid}/html", async (Guid id, EditorService svc, HttpContext http, CancellationToken ct) =>
             (await svc.RenderAsync(id, ct).ConfigureAwait(false)).ToHttp(html => Results.Ok(new { html = WithPathBase(html, http) })));
@@ -397,7 +474,91 @@ public static class WikiEndpoints
         g.MapDelete("/content/{id:guid}/purge", async (Guid id, PublishingService svc, CancellationToken ct) =>
             (await svc.PurgeAsync(id, ct).ConfigureAwait(false)).ToHttp());
 
+        g.MapGet("/me/saved-searches", async (SavedSearchService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListMineAsync(ct).ConfigureAwait(false)));
+
+        g.MapPut("/me/saved-searches", async (PutSavedSearchRequest body, SavedSearchService svc, CancellationToken ct) =>
+            (await svc.PutAsync(body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapDelete("/me/saved-searches/{id:guid}", async (Guid id, SavedSearchService svc, CancellationToken ct) =>
+            (await svc.DeleteAsync(id, ct).ConfigureAwait(false)).ToHttp());
+
         g.MapGet("/me/drafts", async (PublishingService svc, CancellationToken ct) => Results.Ok(await svc.MyDraftsAsync(ct).ConfigureAwait(false)));
+
+        g.MapGet("/me/favorites", async (UserFavoritesService svc, CancellationToken ct) =>
+            Results.Ok(await svc.GetMineAsync(ct).ConfigureAwait(false)));
+
+        g.MapGet("/me/home-layout", async (HomeLayoutService svc, CancellationToken ct) =>
+        {
+            var dto = await svc.GetMineAsync(ct).ConfigureAwait(false);
+            return Results.Ok(new { widgets = dto.Widgets });
+        });
+
+        g.MapPut("/me/home-layout", async (PutHomeLayoutRequest body, HomeLayoutService svc, CancellationToken ct) =>
+            (await svc.PutAsync(body, ct).ConfigureAwait(false)).ToHttp(d => Results.Ok(new { widgets = d.Widgets })));
+
+        g.MapPut("/me/home-layout/merge", async (MergeHomeLayoutRequest body, HomeLayoutService svc, CancellationToken ct) =>
+            (await svc.MergeFromClientAsync(body, ct).ConfigureAwait(false)).ToHttp(d => Results.Ok(new { widgets = d.Widgets })));
+
+        g.MapGet("/me/captures", async (QuickCaptureService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListMineAsync(ct).ConfigureAwait(false)));
+
+        g.MapPost("/me/captures", async (AddQuickCaptureRequest body, QuickCaptureService svc, CancellationToken ct) =>
+            (await svc.AddAsync(body, ct).ConfigureAwait(false)).ToHttp(r => Results.Ok(r)));
+
+        g.MapDelete("/me/captures/{id:guid}", async (Guid id, QuickCaptureService svc, CancellationToken ct) =>
+            (await svc.DeleteAsync(id, ct).ConfigureAwait(false)).ToHttp());
+
+        g.MapPut("/me/captures/merge", async (MergeQuickCapturesRequest body, QuickCaptureService svc, CancellationToken ct) =>
+            (await svc.MergeFromClientAsync(body, ct).ConfigureAwait(false)).ToHttp(n => Results.Ok(new { merged = n })));
+
+        g.MapGet("/me/recent-pages", async (RecentPageService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListMineAsync(ct).ConfigureAwait(false)));
+
+        g.MapPost("/content/{id:guid}/recent-visit", async (Guid id, RecentPageService svc, CancellationToken ct) =>
+            (await svc.TouchAsync(id, ct).ConfigureAwait(false)).ToHttp());
+
+        g.MapPut("/me/recent-pages/merge", async (MergeRecentPagesRequest body, RecentPageService svc, CancellationToken ct) =>
+            (await svc.MergeFromClientAsync(body, ct).ConfigureAwait(false)).ToHttp(n => Results.Ok(new { merged = n })));
+
+        g.MapGet("/me/collections", async (UserCollectionService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListMineAsync(ct).ConfigureAwait(false)));
+
+        g.MapPost("/me/collections", async (CreateUserCollectionRequest body, UserCollectionService svc, CancellationToken ct) =>
+            (await svc.CreateAsync(body, ct).ConfigureAwait(false)).ToHttp(c => Results.Created($"/api/v1/me/collections/{c.Id}", c)));
+
+        g.MapGet("/me/collections/{id:guid}", async (Guid id, UserCollectionService svc, CancellationToken ct) =>
+            (await svc.GetAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPut("/me/collections/{id:guid}", async (Guid id, RenameUserCollectionRequest body, UserCollectionService svc, CancellationToken ct) =>
+            (await svc.RenameAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapDelete("/me/collections/{id:guid}", async (Guid id, UserCollectionService svc, CancellationToken ct) =>
+            (await svc.DeleteAsync(id, ct).ConfigureAwait(false)).ToHttp());
+
+        g.MapPost("/me/collections/{id:guid}/items", async (Guid id, AddCollectionItemRequest body, UserCollectionService svc, CancellationToken ct) =>
+            (await svc.AddItemAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapDelete("/me/collections/{collectionId:guid}/items/{itemId:guid}", async (Guid collectionId, Guid itemId, UserCollectionService svc, CancellationToken ct) =>
+            (await svc.RemoveItemAsync(collectionId, itemId, ct).ConfigureAwait(false)).ToHttp());
+
+        g.MapGet("/me/collections/{id:guid}/shares", async (Guid id, UserCollectionService svc, CancellationToken ct) =>
+            (await svc.ListSharesAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPut("/me/collections/{id:guid}/shares", async (Guid id, SetCollectionSharesRequest body, UserCollectionService svc, CancellationToken ct) =>
+            (await svc.SetSharesAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapGet("/me/favorite-pages", async (PageFavoriteService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListMineAsync(ct).ConfigureAwait(false)));
+
+        g.MapPut("/content/{id:guid}/favorite", async (Guid id, bool? on, PageFavoriteService svc, CancellationToken ct) =>
+            (await svc.SetFavoriteAsync(id, on != false, ct).ConfigureAwait(false)).ToHttp(f => Results.Ok(new { favorited = f })));
+
+        g.MapDelete("/content/{id:guid}/favorite", async (Guid id, PageFavoriteService svc, CancellationToken ct) =>
+            (await svc.SetFavoriteAsync(id, false, ct).ConfigureAwait(false)).ToHttp(f => Results.Ok(new { favorited = f })));
+
+        g.MapPut("/me/favorite-pages/merge", async (MergeFavoritePagesRequest body, PageFavoriteService svc, CancellationToken ct) =>
+            (await svc.MergeFromClientAsync(body.ContentIds ?? [], ct).ConfigureAwait(false)).ToHttp(n => Results.Ok(new { merged = n })));
 
         // ── Templates ──────────────────────────────────────────────────────────────────────────
         g.MapGet("/templates", async (TemplateService svc, CancellationToken ct) => Results.Ok(await svc.ListGlobalAsync(ct).ConfigureAwait(false)));
@@ -424,6 +585,9 @@ public static class WikiEndpoints
         g.MapGet("/spaces/{key}/public-pages", async (string key, PublicDocumentationAdminService svc, CancellationToken ct) =>
             (await svc.ListPagesAsync(key, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
+        g.MapGet("/content/{id:guid}/public-access", async (Guid id, PublicDocumentationAdminService svc, CancellationToken ct) =>
+            (await svc.GetPagePublicAccessAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
         g.MapPut("/content/{id:guid}/public-settings", async (Guid id, UpdatePagePublicSettingsRequest body, PublicDocumentationAdminService svc, CancellationToken ct) =>
             (await svc.UpdatePageSettingsAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
@@ -435,6 +599,14 @@ public static class WikiEndpoints
 
         // ── Tenant-scope permissions (who may create spaces) ───────────────────────────────────
         var admin = api.MapGroup("/tenant").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.TenantAdministrator);
+        admin.MapGet("/path-link-rewrites", async (TenantPathLinkRewriteService svc, CancellationToken ct) =>
+            (await svc.ListAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        admin.MapPost("/path-link-rewrites", async (UpsertTenantPathLinkRewriteRequest body, TenantPathLinkRewriteService svc, CancellationToken ct) =>
+            (await svc.CreateAsync(body, ct).ConfigureAwait(false)).ToHttp(r => Results.Created($"/api/v1/tenant/path-link-rewrites/{r.Id}", r)));
+        admin.MapPut("/path-link-rewrites/{id:guid}", async (Guid id, UpsertTenantPathLinkRewriteRequest body, TenantPathLinkRewriteService svc, CancellationToken ct) =>
+            (await svc.UpdateAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        admin.MapDelete("/path-link-rewrites/{id:guid}", async (Guid id, TenantPathLinkRewriteService svc, CancellationToken ct) =>
+            (await svc.DeleteAsync(id, ct).ConfigureAwait(false)).ToHttp(_ => Results.NoContent()));
         admin.MapGet("/permissions", async (SpaceService svc, CancellationToken ct) => Results.Ok(await svc.GetTenantPermissionsAsync(ct).ConfigureAwait(false)));
         admin.MapPut("/permissions", async (ReplaceGrantsRequest body, SpaceService svc, CancellationToken ct) =>
             (await svc.ReplaceTenantPermissionsAsync(body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));

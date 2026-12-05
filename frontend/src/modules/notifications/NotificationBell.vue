@@ -42,6 +42,13 @@ const icon: Record<string, string> = {
   'approval.cancelled': 'pi pi-ban',
   'approval.reminder': 'pi pi-clock',
   'approval.overdue': 'pi pi-exclamation-triangle',
+  'agent.pending': 'pi pi-hourglass',
+  'agent.approved': 'pi pi-check',
+  'agent.rejected': 'pi pi-times',
+  'agent.expired': 'pi pi-clock',
+  'agent.committed': 'pi pi-check-circle',
+  'agent.failed': 'pi pi-exclamation-circle',
+  'agent.cancelled': 'pi pi-ban',
 }
 
 function text(n: AppNotification) {
@@ -52,7 +59,8 @@ function text(n: AppNotification) {
 async function open(n: AppNotification) {
   panel.value?.hide()
   await store.markRead(n).catch(() => undefined)
-  if (n.spaceKey && n.contentId) await router.push({ name: 'page', params: { key: n.spaceKey, id: n.contentId }, hash: n.commentId ? `#comment-${n.commentId}` : '' })
+  if (n.kind.startsWith('agent.')) await router.push({ name: 'agent-approvals' })
+  else if (n.spaceKey && n.contentId) await router.push({ name: 'page', params: { key: n.spaceKey, id: n.contentId }, hash: n.commentId ? `#comment-${n.commentId}` : '' })
   else if (n.kind === 'calendar.reminder') await router.push({ name: 'calendar' }).catch(() => undefined)
 }
 </script>
@@ -74,7 +82,16 @@ async function open(n: AppNotification) {
       <div class="inbox" role="dialog" :aria-label="t('notifications.title')">
         <header>
           <strong>{{ t('notifications.title') }}</strong>
-          <Button v-if="store.unread" text size="small" :label="t('notifications.markAllRead')" data-testid="mark-all-read" @click="store.markAllRead()" />
+          <span class="hdr-actions">
+            <Button
+              text
+              size="small"
+              :label="t('inbox.openFull')"
+              data-testid="notifications-open-inbox"
+              @click="() => { panel?.hide?.(); void router.push({ name: 'inbox' }) }"
+            />
+            <Button v-if="store.unread" text size="small" :label="t('notifications.markAllRead')" data-testid="mark-all-read" @click="store.markAllRead()" />
+          </span>
         </header>
         <p v-if="!busy && store.items.length === 0" class="muted">{{ t('notifications.empty') }}</p>
         <ul>
@@ -100,7 +117,8 @@ async function open(n: AppNotification) {
 .bell { position: relative; display: inline-flex; }
 .count { position: absolute; inset-block-start: -0.2rem; inset-inline-end: -0.2rem; pointer-events: none; }
 .inbox { inline-size: min(24rem, 90vw); display: grid; gap: var(--raavi-space-2); }
-.inbox header { display: flex; justify-content: space-between; align-items: center; }
+.inbox header { display: flex; justify-content: space-between; align-items: center; gap: var(--raavi-space-2); flex-wrap: wrap; }
+.hdr-actions { display: flex; flex-wrap: wrap; gap: 0.25rem; justify-content: flex-end; }
 ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--raavi-space-1); max-block-size: 60vh; overflow: auto; }
 .item { all: unset; box-sizing: border-box; inline-size: 100%; display: flex; gap: var(--raavi-space-2); padding: var(--raavi-space-2); border-radius: var(--raavi-radius-sm); cursor: pointer; }
 .item:hover, .item:focus-visible { background: var(--p-content-hover-background, #f4f4f5); }

@@ -10,11 +10,14 @@ import { tasksApi, type Task } from '@/core/api/tasks'
 import { formatDate } from '@/core/i18n/locales'
 import { useLocaleStore } from '@/stores/locale'
 import PageQuickTaskDialog from './PageQuickTaskDialog.vue'
+import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
+import { taskToHandoffText } from '@/modules/handoff/services/contentPrep'
 
 const props = defineProps<{
   contentId: string
   spaceKey: string
   pageId?: string | null
+  pageTitle?: string | null
   presetTitle?: string | null
   presetNotes?: string | null
   selection?: string | null
@@ -27,6 +30,15 @@ const loading = ref(false)
 const error = ref<string | null>(null)
 const createOpen = ref(false)
 const canCreate = ref(false)
+const handoffOpen = ref(false)
+const handoffBody = ref('')
+const handoffTitle = ref('')
+
+function openHandoff(task: Task) {
+  handoffBody.value = taskToHandoffText(task)
+  handoffTitle.value = task.title
+  handoffOpen.value = true
+}
 
 const presetTitle = computed(() => props.presetTitle)
 const presetNotes = computed(() => props.presetNotes)
@@ -98,6 +110,15 @@ defineExpose({ openCreate, reload: load })
           <RouterLink :to="{ name: 'space-tasks', params: { key: spaceKey }, query: { task: task.id } }" class="title-link">
             {{ task.title }}
           </RouterLink>
+          <Button
+            text
+            rounded
+            size="small"
+            icon="pi pi-external-link"
+            :aria-label="t('handoff.taskAria')"
+            data-testid="page-task-handoff"
+            @click="openHandoff(task)"
+          />
           <Tag
             v-if="task.workflowStatus"
             :value="task.workflowStatus.name"
@@ -119,6 +140,15 @@ defineExpose({ openCreate, reload: load })
       :preset-title="presetTitle"
       :preset-notes="presetNotes"
       @created="load"
+    />
+
+    <AiHandoffDialog
+      v-model:visible="handoffOpen"
+      :modes="['custom']"
+      :page-id="contentId"
+      :space-key="spaceKey"
+      :content-title="pageTitle ? t('handoff.taskOnPage', { title: handoffTitle, page: pageTitle }) : t('handoff.taskSource', { title: handoffTitle })"
+      :get-content="() => handoffBody"
     />
   </section>
 </template>

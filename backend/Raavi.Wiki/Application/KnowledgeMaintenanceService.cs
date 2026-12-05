@@ -13,6 +13,7 @@ namespace Raavi.Wiki.Application;
 public sealed class KnowledgeMaintenanceService(
     WikiDbContext db,
     WikiAuthorizer authz,
+    SpaceService spaces,
     IClock clock,
     IOptions<KnowledgeMaintenanceOptions> options) : IKnowledgeMaintenanceScanner
 {
@@ -20,7 +21,31 @@ public sealed class KnowledgeMaintenanceService(
     public const string KindStaleContent = "stale_content";
     public const string KindNearDuplicate = "near_duplicate";
 
-    public async Task<IReadOnlyList<KnowledgeMaintenanceSuggestion>> ScanAsync(int take, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<KnowledgeMaintenanceSuggestion>> ScanAsync(int take, CancellationToken cancellationToken) =>
+        ScanCoreAsync(null, take, cancellationToken);
+
+    public async Task<IReadOnlyList<KnowledgeMaintenanceSuggestion>> ScanForSpaceAsync(string spaceKey, int take, CancellationToken cancellationToken)
+    {
+        var loaded = await spaces.LoadAsync(spaceKey, requireView: true, cancellationToken).ConfigureAwait(false);
+        if (loaded is null)
+        {
+            return [];
+        }
+
+        return await ScanCoreAsync(loaded.Space.Id, take, enforceViewPermissions: true, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Tenant job: issue counts per space without per-user view filtering (RLS still applies).</summary>
+    public async Task<(int ReviewDue, int Stale, int NearDuplicate)> CountQualityMetricsAsync(Guid spaceId, CancellationToken cancellationToken)
+    {
+        var list = await ScanCoreAsync(spaceId, 100, enforceViewPermissions: false, cancellationToken).ConfigureAwait(false);
+        return (
+            list.Count(s => s.Kind == KindReviewDue),
+            list.Count(s => s.Kind == KindStaleContent),
+            list.Count(s => s.Kind == KindNearDuplicate));
+    }
+
+    private async Task<IReadOnlyList<KnowledgeMaintenanceSuggestion>> ScanCoreAsync(Guid? spaceId, int take, bool enforceViewPermissions, CancellationToken cancellationToken)
     {
         take = Math.Clamp(take, 1, 100);
         var cfg = options.Value;
@@ -29,28 +54,32 @@ public sealed class KnowledgeMaintenanceService(
         var now = clock.UtcNow;
         var list = new List<KnowledgeMaintenanceSuggestion>(take);
 
-        await AppendReviewDueAsync(list, take, now, cancellationToken).ConfigureAwait(false);
+        await AppendReviewDueAsync(list, take, now, spaceId, enforceViewPermissions, cancellationToken).ConfigureAwait(false);
         if (list.Count < take)
         {
-            await AppendStaleContentAsync(list, take, now, staleDays, cancellationToken).ConfigureAwait(false);
+            await AppendStaleContentAsync(list, take, now, staleDays, spaceId, enforceViewPermissions, cancellationToken).ConfigureAwait(false);
         }
 
         if (list.Count < take)
         {
-            await AppendNearDuplicatesAsync(list, take, threshold, cancellationToken).ConfigureAwait(false);
+            await AppendNearDuplicatesAsync(list, take, threshold, spaceId, enforceViewPermissions, cancellationToken).ConfigureAwait(false);
         }
 
         return list.Take(take).ToList();
     }
 
-    private async Task AppendReviewDueAsync(List<KnowledgeMaintenanceSuggestion> list, int take, DateTimeOffset now, CancellationToken ct)
+    private Task<IReadOnlyList<KnowledgeMaintenanceSuggestion>> ScanCoreAsync(Guid? spaceId, int take, CancellationToken cancellationToken) =>
+        ScanCoreAsync(spaceId, take, enforceViewPermissions: true, cancellationToken);
+
+    private async Task AppendReviewDueAsync(List<KnowledgeMaintenanceSuggestion> list, int take, DateTimeOffset now, Guid? spaceId, bool enforceViewPermissions, CancellationToken ct)
     {
         var rows = await (from g in db.ContentGovernance.AsNoTracking()
                           join n in db.Nodes.AsNoTracking() on g.Id equals n.Id
                           where n.Status == ContentStatus.Current && g.ReviewAt != null && g.ReviewAt <= now
+                          && (spaceId == null || n.SpaceId == spaceId)
                           orderby g.ReviewAt
                           select new { g, n }).Take(200).ToListAsync(ct).ConfigureAwait(false);
-        var visible = await VisibleAsync(rows.Select(r => (r.n.Id, r.n.SpaceId, r.n, r.g.ReviewAt)).ToList(), ct).ConfigureAwait(false);
+        var visible = await ResolveRowsAsync(rows.Select(r => (r.n.Id, r.n.SpaceId, r.n, r.g.ReviewAt)).ToList(), enforceViewPermissions, ct).ConfigureAwait(false);
         foreach (var row in visible)
         {
             if (list.Count >= take)
@@ -69,15 +98,16 @@ public sealed class KnowledgeMaintenanceService(
         }
     }
 
-    private async Task AppendStaleContentAsync(List<KnowledgeMaintenanceSuggestion> list, int take, DateTimeOffset now, int staleDays, CancellationToken ct)
+    private async Task AppendStaleContentAsync(List<KnowledgeMaintenanceSuggestion> list, int take, DateTimeOffset now, int staleDays, Guid? spaceId, bool enforceViewPermissions, CancellationToken ct)
     {
         var cutoff = now.AddDays(-staleDays);
         var rows = await db.Nodes.AsNoTracking()
-            .Where(n => n.Status == ContentStatus.Current && n.ContentType == PageContentProvider.Type && n.UpdatedAt < cutoff)
+            .Where(n => n.Status == ContentStatus.Current && n.ContentType == PageContentProvider.Type && n.UpdatedAt < cutoff
+                && (spaceId == null || n.SpaceId == spaceId))
             .OrderBy(n => n.UpdatedAt)
             .Take(200)
             .ToListAsync(ct).ConfigureAwait(false);
-        var visible = await VisibleAsync(rows.Select(n => (n.Id, n.SpaceId, n, (DateTimeOffset?)null)).ToList(), ct).ConfigureAwait(false);
+        var visible = await ResolveRowsAsync(rows.Select(n => (n.Id, n.SpaceId, n, (DateTimeOffset?)null)).ToList(), enforceViewPermissions, ct).ConfigureAwait(false);
         foreach (var row in visible)
         {
             if (list.Count >= take)
@@ -96,12 +126,13 @@ public sealed class KnowledgeMaintenanceService(
         }
     }
 
-    private async Task AppendNearDuplicatesAsync(List<KnowledgeMaintenanceSuggestion> list, int take, double threshold, CancellationToken ct)
+    private async Task AppendNearDuplicatesAsync(List<KnowledgeMaintenanceSuggestion> list, int take, double threshold, Guid? spaceId, bool enforceViewPermissions, CancellationToken ct)
     {
         var rows = await db.Nodes.AsNoTracking()
-            .Where(n => n.Status == ContentStatus.Current && n.ContentType == PageContentProvider.Type)
+            .Where(n => n.Status == ContentStatus.Current && n.ContentType == PageContentProvider.Type
+                && (spaceId == null || n.SpaceId == spaceId))
             .OrderByDescending(n => n.UpdatedAt)
-            .Take(800)
+            .Take(spaceId == null ? 800 : 400)
             .Select(n => new { n.Id, n.SpaceId, n.Title, n.UpdatedAt })
             .ToListAsync(ct).ConfigureAwait(false);
         if (rows.Count < 2)
@@ -109,13 +140,18 @@ public sealed class KnowledgeMaintenanceService(
             return;
         }
 
-        var viewable = await authz.FilterViewableAsync(rows.Select(r => (r.Id, r.SpaceId)).ToList(), ct).ConfigureAwait(false);
-        var visible = rows.Where(r => viewable.Contains(r.Id)).ToList();
-        var spaceIds = visible.Select(r => r.SpaceId).Distinct().ToList();
+        var visibleRows = rows;
+        if (enforceViewPermissions)
+        {
+            var viewable = await authz.FilterViewableAsync(rows.Select(r => (r.Id, r.SpaceId)).ToList(), ct).ConfigureAwait(false);
+            visibleRows = rows.Where(r => viewable.Contains(r.Id)).ToList();
+        }
+
+        var spaceIds = visibleRows.Select(r => r.SpaceId).Distinct().ToList();
         var spaces = await db.Spaces.AsNoTracking().Where(s => spaceIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct).ConfigureAwait(false);
 
         var seenPairs = new HashSet<(Guid, Guid)>();
-        foreach (var group in visible.GroupBy(r => r.SpaceId))
+        foreach (var group in visibleRows.GroupBy(r => r.SpaceId))
         {
             if (!spaces.TryGetValue(group.Key, out var space))
             {
@@ -157,6 +193,12 @@ public sealed class KnowledgeMaintenanceService(
         }
     }
 
+    private Task<IReadOnlyList<(ContentNode Node, string SpaceKey, string SpaceName, DateTimeOffset? ReviewAt)>> ResolveRowsAsync(
+        IReadOnlyList<(Guid Id, Guid SpaceId, ContentNode Node, DateTimeOffset? ReviewAt)> rows,
+        bool enforceViewPermissions,
+        CancellationToken ct) =>
+        enforceViewPermissions ? VisibleAsync(rows, ct) : MapTenantRowsAsync(rows, ct);
+
     private async Task<IReadOnlyList<(ContentNode Node, string SpaceKey, string SpaceName, DateTimeOffset? ReviewAt)>> VisibleAsync(
         IReadOnlyList<(Guid Id, Guid SpaceId, ContentNode Node, DateTimeOffset? ReviewAt)> rows,
         CancellationToken ct)
@@ -168,9 +210,21 @@ public sealed class KnowledgeMaintenanceService(
 
         var viewable = await authz.FilterViewableAsync(rows.Select(r => (r.Id, r.SpaceId)).ToList(), ct).ConfigureAwait(false);
         var visible = rows.Where(r => viewable.Contains(r.Id)).ToList();
-        var spaceIds = visible.Select(r => r.SpaceId).Distinct().ToList();
+        return await MapTenantRowsAsync(visible, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<(ContentNode Node, string SpaceKey, string SpaceName, DateTimeOffset? ReviewAt)>> MapTenantRowsAsync(
+        IReadOnlyList<(Guid Id, Guid SpaceId, ContentNode Node, DateTimeOffset? ReviewAt)> rows,
+        CancellationToken ct)
+    {
+        if (rows.Count == 0)
+        {
+            return [];
+        }
+
+        var spaceIds = rows.Select(r => r.SpaceId).Distinct().ToList();
         var spaces = await db.Spaces.AsNoTracking().Where(s => spaceIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct).ConfigureAwait(false);
-        return visible
+        return rows
             .Where(r => spaces.ContainsKey(r.SpaceId))
             .Select(r => (r.Node, spaces[r.SpaceId].Key, spaces[r.SpaceId].Name, r.ReviewAt))
             .ToList();

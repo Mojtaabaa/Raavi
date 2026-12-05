@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
@@ -11,6 +12,8 @@ import { wikiApi, type ContentListItem, type KnowledgeRelationship } from '@/cor
 import { errorMessage } from '@/core/api/errors'
 
 const props = defineProps<{ contentId: string; canEdit: boolean }>()
+const route = useRoute()
+const spaceKey = computed(() => String(route.params.key ?? ''))
 const { t, te } = useI18n()
 const toast = useToast()
 
@@ -92,7 +95,18 @@ async function remove(r: KnowledgeRelationship) {
   <section class="rel" :aria-label="t('wiki.relationships.title')" data-testid="relationships-panel">
     <header class="head">
       <h2>{{ t('wiki.relationships.title') }}</h2>
-      <Button v-if="canEdit" size="small" text icon="pi pi-plus" :label="t('wiki.relationships.add')" data-testid="relationship-add" @click="open = true" />
+      <div class="head-actions">
+        <RouterLink
+          v-if="spaceKey"
+          :to="{ name: 'page-graph', params: { key: spaceKey, id: contentId } }"
+          class="graph-link"
+          data-testid="relationship-graph"
+        >
+          <i class="pi pi-sitemap" aria-hidden="true" />
+          <span>{{ t('wiki.graph.open') }}</span>
+        </RouterLink>
+        <Button v-if="canEdit" size="small" text icon="pi pi-plus" :label="t('wiki.relationships.add')" data-testid="relationship-add" @click="open = true" />
+      </div>
     </header>
     <p v-if="!loading && rows.length === 0" class="muted">{{ t('wiki.relationships.empty') }}</p>
     <ul v-else class="list">
@@ -104,6 +118,11 @@ async function remove(r: KnowledgeRelationship) {
           :to="{ name: 'page', params: { key: r.spaceKey, id: r.targetContentId, slug: r.slug || undefined } }"
           dir="auto"
         >{{ r.title }}</RouterLink>
+        <RouterLink
+          v-else-if="r.targetKind === 'Label' && r.targetExternalKey"
+          :to="{ name: 'label', params: { name: r.targetExternalKey } }"
+          dir="auto"
+        >{{ r.title ?? r.targetExternalKey }}</RouterLink>
         <span v-else dir="auto">{{ r.title ?? r.targetExternalKey }}</span>
         <Tag v-if="r.origin !== 'Manual'" severity="warn" :value="t(`wiki.relationships.origin.${r.origin}`)" />
         <Button
@@ -151,6 +170,9 @@ async function remove(r: KnowledgeRelationship) {
 <style scoped>
 .rel { display: grid; gap: var(--raavi-space-2); border-block-start: 1px solid var(--raavi-border); padding-block-start: var(--raavi-space-3); }
 .head { display: flex; align-items: center; justify-content: space-between; gap: var(--raavi-space-2); }
+.head-actions { display: flex; align-items: center; gap: var(--raavi-space-1); flex-wrap: wrap; }
+.graph-link { display: inline-flex; align-items: center; gap: var(--raavi-space-1); font-size: 0.875rem; color: var(--p-primary-color); text-decoration: none; padding: var(--raavi-space-1); border-radius: var(--p-border-radius-sm); }
+.graph-link:hover { background: var(--p-content-hover-background); }
 .head h2 { margin: 0; font-size: 1rem; }
 .list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--raavi-space-2); }
 .item { display: flex; flex-wrap: wrap; align-items: center; gap: var(--raavi-space-2); }

@@ -62,6 +62,9 @@ public sealed class RagUnitTests
         Assert.Equal(SearchText.Normalize("Hello"), SearchText.Normalize("hELLO"));
         Assert.Equal(["كتاب", "کتاب"], SearchText.Variants("كتاب").Where(v => v.Contains('ت'))); // the spellings a title may have in the database
         Assert.Equal(["ab"], SearchText.Variants("ab"));
+        Assert.Contains("اسلام", SearchText.TitleQueryVariants("إسلام"));
+        Assert.Contains("می شود", SearchText.TitleQueryVariants("می‌شود"));
+        Assert.Contains("کتاب", SearchText.TitleQueryVariants("كتاب"));
 
         // and the search words follow suit
         Assert.Equal(RagService.Tokens("کتاب راهنما"), RagService.Tokens("كتاب راهنما"));
@@ -145,6 +148,37 @@ public sealed class RagTests(SqlServerFixture fx)
 
     private static async Task<JsonElement> SearchAsync(Browser b, string q, string? space = null) =>
         await b.GetJsonAsync($"api/v1/ai/search?q={Uri.EscapeDataString(q)}" + (space is null ? string.Empty : $"&space={space}"));
+
+    [Fact]
+    public async Task Comment_text_is_searchable_in_smart_search_and_wiki_search()
+    {
+        var (tenant, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var (member, _, _) = await _kit.Identity.AddMemberAsync(tenant, admin);
+        var key = (await CreateSpaceAsync(admin, name: "Comments")).GetProperty("key").GetString()!;
+        var page = await PublishedAsync(admin, key, "Weekly agenda", "We discuss only lunch options this week.");
+        var token = $"cmnts-{SqlServerFixture.Unique("x").ToLowerInvariant()}";
+        using (var r = await admin.PostAsync($"api/v1/content/{page.GetProperty("id").GetGuid()}/comments", new
+        {
+            kind = "Page",
+            body = new
+            {
+                schema = "raavi.doc",
+                schemaVersion = 2,
+                doc = new { type = "doc", content = new object[] { new { type = "paragraph", content = new object[] { new { type = "text", text = token } } } } },
+            },
+        }))
+        {
+            r.EnsureSuccessStatusCode();
+        }
+
+        Assert.Equal(2, await IndexAsync(tenant));
+        var smart = await SearchAsync(member, token);
+        Assert.Equal("keyword", smart.GetProperty("mode").GetString());
+        Assert.Contains(smart.GetProperty("hits").EnumerateArray(), h => h.GetProperty("contentId").GetGuid() == page.GetProperty("id").GetGuid());
+
+        var wiki = await member.GetJsonAsync($"api/v1/search?q={Uri.EscapeDataString(token)}");
+        Assert.Contains(wiki.GetProperty("items").EnumerateArray(), i => i.GetProperty("contentId").GetGuid() == page.GetProperty("id").GetGuid());
+    }
 
     [Fact]
     public async Task Keyword_search_works_without_any_AI_and_ranks_the_right_page_first()

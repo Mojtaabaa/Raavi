@@ -1,0 +1,80 @@
+﻿backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:3:/// <param name="SourceSystem">Provenance of everything imported from one source, e.g. <c>confluence:ab12cd34ef56</c>.</param>
+backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:4:/// <param name="SourceId">The space's key in the source system.</param>
+backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:6:public sealed record ImportSpaceRequest(string SourceSystem, string SourceId, string Key, string Name, string? Description, DateTimeOffset? CreatedAt, Guid OwnerId);
+backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:14:    string SourceSystem,
+backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:15:    string SourceId,
+backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:17:    string? ParentSourceId,
+backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:38:/// <summary>One comment of a source page. Replies at any depth are flattened into their thread (parent chain via <see cref="ParentSourceId"/>).</summary>
+backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:39:public sealed record ImportComment(string SourceId, string? ParentSourceId, bool Inline, string? Selection, string DocJson, string? AuthorName, Guid? AuthorUserId, DateTimeOffset CreatedAt, bool Resolved);
+backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:62:    Task<IReadOnlySet<int>> ImportedVersionsAsync(string sourceSystem, string sourceId, CancellationToken cancellationToken);
+backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:67:    Task<IReadOnlySet<Guid>> ImportedAttachmentIdsAsync(string sourceSystem, string pageSourceId, CancellationToken cancellationToken);
+backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:73:    Task<AttachmentImportResult> ImportAttachmentsAsync(string sourceSystem, string pageSourceId, IReadOnlyList<ImportAttachment> files, Guid actorId, bool replaceChanged, CancellationToken cancellationToken);
+backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:81:    Task<bool> ApplyRestrictionsAsync(string sourceSystem, string pageSourceId, bool restrictView, IReadOnlyList<ImportSubject> view, bool restrictEdit, IReadOnlyList<ImportSubject> edit, Guid ownerId, CancellationToken cancellationToken);
+backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:92:    Task<CommentImportResult> ImportCommentsAsync(string sourceSystem, string pageSourceId, IReadOnlyList<ImportComment> comments, CancellationToken cancellationToken);
+backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:94:    Task SetHomePageAsync(string sourceSystem, string sourceSpaceId, string sourcePageId, Guid actorId, CancellationToken cancellationToken);
+backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:96:    /// <summary>Rewrites <c>raavi:confluence-page</c> placeholders of everything imported from <paramref name="sourceSystem"/> into page links.</summary>
+backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:97:    Task<LinkPassResult> ResolveLinksAsync(string sourceSystem, CancellationToken cancellationToken);
+backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:99:    Task<ImportedCounts> CountAsync(string sourceSystem, string sourceSpaceId, CancellationToken cancellationToken);
+backend/Raavi.Application/Abstractions/Content/IKnowledgeRelationshipProjection.cs:13:        string targetExternalKey,
+backend/Raavi.Application/Abstractions/Content/IKnowledgeRelationshipProjection.cs:15:        string sourceSystem,
+backend/Raavi.Application/Abstractions/Content/IKnowledgeRelationshipProjection.cs:22:        string targetExternalKey,
+backend/Raavi.Application/Abstractions/Content/IKnowledgeRelationshipProjection.cs:23:        string sourceSystem,
+backend/Raavi.Application/Abstractions/Content/ImportIds.cs:13:    /// Id of the attachment <paramref name="fileName"/> of the source page <paramref name="pageSourceId"/> in workspace <paramref name="tenantId"/>.
+backend/Raavi.Application/Abstractions/Content/ImportIds.cs:17:    public static Guid Attachment(Guid tenantId, string sourceSystem, string pageSourceId, string fileName)
+backend/Raavi.Application/Abstractions/Content/ImportIds.cs:19:        ArgumentException.ThrowIfNullOrWhiteSpace(sourceSystem);
+backend/Raavi.Application/Abstractions/Content/ImportIds.cs:20:        ArgumentException.ThrowIfNullOrWhiteSpace(pageSourceId);
+backend/Raavi.Application/Abstractions/Content/ImportIds.cs:22:        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"attachment|{tenantId:N}|{sourceSystem}|{pageSourceId}|{fileName}"));
+backend/Raavi.Application/Abstractions/Migration/IConfluencePageReader.cs:6:public interface IConfluencePageReader
+backend/Raavi.Application/Abstractions/Migration/IConfluencePageReader.cs:12:    Task<Result<ConfluencePageImportResult>> FetchPageAsync(string pageUrl, string? accessToken, CancellationToken cancellationToken);
+backend/Raavi.Application/Abstractions/Migration/IConfluencePageReader.cs:25:public sealed record ConfluencePageImportResult(string Title, string BodyDocJson, IReadOnlyList<string> Warnings);
+backend/Raavi.Identity/Domain/TenantIdentity.cs:81:    public string? ExternalKey { get; private set; }
+backend/Raavi.Identity/Domain/TenantIdentity.cs:86:    public static TenantGroup CreateExternal(string name, string externalKey, DateTimeOffset now)
+backend/Raavi.Identity/Domain/TenantIdentity.cs:90:        g.ExternalKey = externalKey;
+backend/Raavi.Identity/ExternalLogin/ExternalSignInService.cs:171:        var mirrored = await db.Groups.Where(g => g.Source == GroupSource.External && g.ExternalKey != null && g.ExternalKey.StartsWith(prefix)).ToListAsync(ct).ConfigureAwait(false);
+backend/Raavi.Identity/ExternalLogin/ExternalSignInService.cs:178:            var group = mirrored.FirstOrDefault(g => g.ExternalKey == key);
+backend/Raavi.Identity/Persistence/IdentityDbContext.cs:228:            b.Property(x => x.ExternalKey).HasMaxLength(256);
+backend/Raavi.Identity/Persistence/Migrations/20261106145437_InitialIdentity.Designer.cs:322:                    b.Property<string>("ExternalKey")
+backend/Raavi.Identity/Persistence/Migrations/20261106145437_InitialIdentity.cs:88:                    ExternalKey = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: true),
+backend/Raavi.Identity/Persistence/Migrations/20261106152959_MembershipIndex.Designer.cs:322:                    b.Property<string>("ExternalKey")
+backend/Raavi.Identity/Persistence/Migrations/20261109051912_BootstrapAdministrator.Designer.cs:322:                    b.Property<string>("ExternalKey")
+backend/Raavi.Identity/Persistence/Migrations/20261109134311_UserAvatars.Designer.cs:322:                    b.Property<string>("ExternalKey")
+backend/Raavi.Identity/Persistence/Migrations/20261109155345_UserTheme.Designer.cs:322:                    b.Property<string>("ExternalKey")
+backend/Raavi.Identity/Persistence/Migrations/20261118140000_PersonalAccessTokens.Designer.cs:366:                    b.Property<string>("ExternalKey")
+backend/Raavi.Identity/Persistence/Migrations/IdentityDbContextModelSnapshot.cs:363:                    b.Property<string>("ExternalKey")
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:49:    public const string RelationshipSourceSystem = "jira";
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:51:    public static string ExternalKey(Guid connectorId, string issueId) => $"jira:{connectorId:N}/{issueId}";
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:172:        await relationships.RemoveExternalAsync(contentId, ExternalKey(link.ConnectorId, link.IssueId), RelationshipSourceSystem, ct).ConfigureAwait(false);
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:335:                page.ContentId, "RelatedTo", ExternalKey(connector.Id, issueId), title, RelationshipSourceSystem, current.UserId, ct).ConfigureAwait(false);
+backend/Raavi.Migration/Confluence/ConfluencePageReader.cs:18:public sealed class ConfluencePageReader(
+backend/Raavi.Migration/Confluence/ConfluencePageReader.cs:23:    IDataProtectionProvider protection) : IConfluencePageReader
+backend/Raavi.Migration/Confluence/ConfluencePageReader.cs:36:    public async Task<Result<ConfluencePageImportResult>> FetchPageAsync(string pageUrl, string? accessToken, CancellationToken cancellationToken)
+backend/Raavi.Migration/Confluence/ConfluencePageReader.cs:38:        ConfluencePageUrlParser.Parsed parsed;
+backend/Raavi.Migration/Confluence/ConfluencePageReader.cs:41:            parsed = ConfluencePageUrlParser.Parse(pageUrl);
+backend/Raavi.Migration/Confluence/ConfluencePageReader.cs:45:            return Result<ConfluencePageImportResult>.Failure(new Error(ex.Code, ex.Message));
+backend/Raavi.Migration/Confluence/ConfluencePageReader.cs:52:            return Result<ConfluencePageImportResult>.Failure(TokenRequired);
+backend/Raavi.Migration/Confluence/ConfluencePageReader.cs:64:            return Result<ConfluencePageImportResult>.Failure(new Error(ex.Code, ex.Message));
+backend/Raavi.Migration/Confluence/ConfluencePageReader.cs:82:            return Result<ConfluencePageImportResult>.Success(new ConfluencePageImportResult(content.Title, converted.Doc.ToJsonString(), warnings));
+backend/Raavi.Migration/Confluence/ConfluencePageReader.cs:86:            return Result<ConfluencePageImportResult>.Failure(new Error(ex.Code, ex.Message));
+backend/Raavi.Migration/Confluence/ConfluencePageReader.cs:90:            return Result<ConfluencePageImportResult>.Failure(new Error("source.timeout", "The source did not answer in time."));
+backend/Raavi.Migration/Confluence/ConfluencePageUrlParser.cs:4:public static class ConfluencePageUrlParser
+backend/Raavi.Migration/Confluence/StorageFormatConverter.cs:20:public sealed record ConversionContext(Guid TenantId, string SourceSystem, string PageSourceId, string? SpaceKey = null);
+backend/Raavi.Migration/Confluence/StorageFormatConverter.cs:350:                id = Raavi.Application.Abstractions.Content.ImportIds.Attachment(ctx.TenantId, ctx.SourceSystem, ctx.PageSourceId, file).ToString("D");
+backend/Raavi.Migration/Confluence/StorageFormatConverter.cs:377:            var extId = Raavi.Application.Abstractions.Content.ImportIds.Attachment(imgCtx.TenantId, imgCtx.SourceSystem, imgCtx.PageSourceId, syntheticFile).ToString("D");
+backend/Raavi.Migration/MigrationModule.cs:38:        services.AddScoped<IConfluencePageReader, ConfluencePageReader>();
+backend/Raavi.Migration/MigrationService.cs:197:        g.MapGet("/connection", async (IConfluencePageReader reader, CancellationToken ct) => (await reader.GetConnectionAdminAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+backend/Raavi.Migration/MigrationService.cs:198:        g.MapPut("/connection", async (UpdateConfluenceConnectionRequest body, IConfluencePageReader reader, CancellationToken ct) =>
+backend/Raavi.Tests/Migration/ConfluencePageImportTests.cs:11:public sealed class ConfluencePageImportTests(SqlServerFixture fx)
+backend/Raavi.Tests/Wiki/LabelTaxonomyTests.cs:92:        var preview = await ReadAsync(await admin.PostAsync("api/v1/admin/labels/merge/preview", new { sourceId = other.GetProperty("id").GetGuid(), destinationId = childId }));
+backend/Raavi.Tests/Wiki/LabelTaxonomyTests.cs:95:        await ReadAsync(await admin.PostAsync("api/v1/admin/labels/merge", new { sourceId = other.GetProperty("id").GetGuid(), destinationId = childId }));
+backend/Raavi.Tests/Wiki/PageIssueLinkTests.cs:93:            && r.GetProperty("sourceSystem").GetString() == "jira"
+backend/Raavi.Tests/Wiki/PageIssueLinkTests.cs:94:            && (r.GetProperty("targetExternalKey").GetString() ?? string.Empty).Contains("10001", StringComparison.Ordinal)
+backend/Raavi.Tests/Wiki/PageIssueLinkTests.cs:108:            r => r.GetProperty("origin").GetString() == "Integration" && r.GetProperty("sourceSystem").GetString() == "jira");
+backend/Raavi.Wiki/Api/WikiEndpoints.cs:69:        g.MapGet("/spaces/{key}/confluence-import", async (string key, ConfluencePageImportService svc, CancellationToken ct) =>
+backend/Raavi.Wiki/Api/WikiEndpoints.cs:72:        g.MapPost("/spaces/{key}/confluence-import", async (string key, ConfluenceImportPageRequest body, Guid? parentId, ConfluencePageImportService svc, CancellationToken ct) =>
+backend/Raavi.Wiki/Application/ConfluencePageImportService.cs:10:public sealed class ConfluencePageImportService(SpaceService spaces, PageService pages, IConfluencePageReader reader)
+backend/Raavi.Wiki/Application/ConfluencePageImportService.cs:22:    public async Task<Result<ConfluencePageImportDto>> ImportAsync(string spaceKey, Guid? parentId, ConfluenceImportPageRequest request, CancellationToken ct)
+backend/Raavi.Wiki/Application/ConfluencePageImportService.cs:27:            return Result<ConfluencePageImportDto>.Failure(WikiErrors.Forbidden);
+backend/Raavi.Wiki/Application/ConfluencePageImportService.cs:33:            return Result<ConfluencePageImportDto>.Failure(fetched.Error!);
+backend/Raavi.Wiki/Application/ConfluencePageImportService.cs:39:        return Result<ConfluencePageImportDto>.Success(new ConfluencePageImportDto(fetched.Value.Title, body, fetched.Value.Warnings));
+backend/Raavi.Wiki/Application/ContentImporter.cs:28:        var existing = await db.Spaces.AsNoTracking().FirstOrDefaultAsync(s => s.SourceSystem == request.SourceSystem && s.SourceId == request.SourceId, ct).ConfigureAwait(false);
+backend/Raavi.Wiki/Application/ContentImporter.cs:41:        space.MarkImported(request.SourceSystem, request.SourceId);

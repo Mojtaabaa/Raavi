@@ -35,9 +35,9 @@ const selectionKeys = ref<Record<string, boolean>>({})
 function toNode(n: TreeNode): PrimeTreeNode {
   return {
     key: n.id,
-    label: n.title,
+    label: n.isUnpublished ? `${n.title} (${t('wiki.draft.unpublished')})` : n.title,
     leaf: !n.hasChildren,
-    icon: n.contentType === 'folder' ? 'pi pi-folder' : 'pi pi-file',
+    icon: n.contentType === 'folder' ? 'pi pi-folder' : n.isUnpublished ? 'pi pi-pencil' : 'pi pi-file',
     selectable: !(props.disabledIds ?? []).includes(n.id),
     data: n,
   }
@@ -107,6 +107,11 @@ async function onDrop(event: TreeNodeDropEvent) {
   if (!dragged?.data || !target?.data) return
   const dragData = dragged.data as TreeNode
   const targetData = target.data as TreeNode
+  if (dragData.isUnpublished) {
+    toast.add({ severity: 'warn', summary: t('wiki.tree.moveUnpublished'), life: 5000 })
+    await loadRoot()
+    return
+  }
 
   // dropPosition: 0 = into target (new child), -1 = before, 1 = after
   const parentId = event.dropPosition === 0 ? targetData.id : targetData.parentId

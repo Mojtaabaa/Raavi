@@ -6,6 +6,12 @@ public sealed class PublicDocumentationOptions
 
     public bool Enabled { get; set; } = true;
 
+    /// <summary>
+    /// When true (default), a page marked public is readable anonymously at <c>/docs/{space}/{slug}</c> without enabling the space portal,
+    /// without view-restriction blocking, and without extra admin checks beyond publish + the public flag.
+    /// </summary>
+    public bool SimplePublicPages { get; set; } = true;
+
     public int RateLimitPerMinute { get; set; } = 60;
 
     public int AttachmentTokenTtlHours { get; set; } = 24;

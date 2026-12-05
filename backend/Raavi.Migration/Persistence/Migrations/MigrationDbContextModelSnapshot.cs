@@ -174,6 +174,9 @@ namespace Raavi.Migration.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<DateTimeOffset?>("LastDeltaSyncAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("ProtectedToken")
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
@@ -183,6 +186,14 @@ namespace Raavi.Migration.Persistence.Migrations
                         .IsRequired()
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("rowversion");
+
+                    b.Property<string>("SyncKeyMapJson")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("SyncSpacesJson")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");

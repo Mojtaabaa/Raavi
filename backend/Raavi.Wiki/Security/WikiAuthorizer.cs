@@ -45,7 +45,8 @@ public sealed class WikiActor(ICurrentUser currentUser)
 /// PermissionEvaluator v1 (ADR-012): space grants (allow/deny, deny wins) at tenant and space scope, inherited View
 /// restrictions and node-only Edit restrictions. Content the caller cannot view is reported as not found. Tenant
 /// administrators may administer every space's permissions (recovery) but do <b>not</b> bypass View for reading content.
-/// Not yet: content-scope grants, role subjects, anonymous access, shared links (later phases).
+/// Content-scope grants apply to Edit/Comment after space grants and restrictions. Shared links use a separate anonymous endpoint.
+/// Not yet: role subjects, anonymous membership principal, EffectiveViewAcl materialization.
 /// </summary>
 public sealed class WikiAuthorizer(WikiDbContext db, IPrincipalDirectory directory, WikiActor currentUser, IContentProviderRegistry providers) : IPermissionEvaluator
 {
@@ -195,7 +196,11 @@ public sealed class WikiAuthorizer(WikiDbContext db, IPrincipalDirectory directo
         var passesEdit = editRestrictions.Count == 0 || editRestrictions.Any(r => Matches(p, r.SubjectType, r.SubjectId));
         var current = node.Status == ContentStatus.Current;
         var editable = node.Status is ContentStatus.Current or ContentStatus.Draft;
-        var edit = passesEdit && editable && space.CanWrite(PermissionAction.Edit);
+        var contentGrants = await db.Grants.AsNoTracking()
+            .Where(g => g.Scope == PermissionScope.Content && g.ContentId == node.Id)
+            .ToListAsync(ct).ConfigureAwait(false);
+        var edit = passesEdit && editable && MergeContentGrant(space.CanWrite(PermissionAction.Edit), contentGrants, PermissionAction.Edit, p);
+        var comment = current && MergeContentGrant(space.CanWrite(PermissionAction.Comment), contentGrants, PermissionAction.Comment, p);
         return new ContentRights(
             CanView: true,
             CanEdit: edit,
@@ -203,11 +208,27 @@ public sealed class WikiAuthorizer(WikiDbContext db, IPrincipalDirectory directo
             CanMove: passesEdit && current && space.CanWrite(PermissionAction.Move),
             CanArchive: passesEdit && node.Status != ContentStatus.Draft && space.CanWrite(PermissionAction.Archive),
             CanDelete: passesEdit && node.Status != ContentStatus.Draft && space.CanWrite(PermissionAction.Delete),
-            CanRestrict: current && ((passesEdit && space.CanWrite(PermissionAction.Edit)) || space.CanAdminister),
+            CanRestrict: current && ((passesEdit && edit) || space.CanAdminister),
             CanPublish: edit && space.CanWrite(PermissionAction.Publish),
             CanApprove: space.Space.Status == SpaceStatus.Active && space.CanAdminister && space.CanView,
-            CanComment: current && space.CanWrite(PermissionAction.Comment),
+            CanComment: comment,
             CanModerateComments: current && space.Space.Status == SpaceStatus.Active && space.CanAdminister);
+    }
+
+    private static bool MergeContentGrant(bool baseAllowed, IReadOnlyList<PermissionGrant> grants, PermissionAction action, PrincipalSnapshot principal)
+    {
+        var matching = grants.Where(g => g.Action == action && Matches(principal, g.SubjectType, g.SubjectId)).ToList();
+        if (matching.Any(g => g.Effect == PermissionEffect.Deny))
+        {
+            return false;
+        }
+
+        if (matching.Any(g => g.Effect == PermissionEffect.Allow))
+        {
+            return true;
+        }
+
+        return baseAllowed;
     }
 
     /// <summary>Every ancestor-or-self carrying View restrictions must list a principal of the caller (ADR-012 step 5).</summary>

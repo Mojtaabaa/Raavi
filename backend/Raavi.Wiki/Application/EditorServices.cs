@@ -167,7 +167,7 @@ public sealed class AttachmentService(
 }
 
 /// <summary>Editor schema discovery and server-rendered HTML.</summary>
-public sealed class EditorService(WikiDbContext db, PageService pages, IPrincipalDirectory directory, DocumentHtmlRenderer renderer)
+public sealed class EditorService(WikiDbContext db, PageService pages, IPrincipalDirectory directory, DocumentHtmlRenderer renderer, LinkPathRewriteCatalog pathRewrites)
 {
     public static EditorSchemaDto Schema()
     {
@@ -195,7 +195,8 @@ public sealed class EditorService(WikiDbContext db, PageService pages, IPrincipa
         var mentioned = new List<Guid>();
         CollectMentions(document.Doc, mentioned);
         var names = await directory.GetUserNamesAsync(mentioned, ct).ConfigureAwait(false);
-        return Result<string>.Success(renderer.Render(document.Doc, names));
+        var rules = await pathRewrites.RulesAsync(ct).ConfigureAwait(false);
+        return Result<string>.Success(renderer.Render(document.Doc, names, rules));
     }
 
     /// <summary>Renders only the first <c>raavi.excerpt</c> node found in the page's current version as HTML. Returns null body if no excerpt node exists.</summary>
@@ -229,7 +230,8 @@ public sealed class EditorService(WikiDbContext db, PageService pages, IPrincipa
         CollectMentions(excerptNode, mentioned);
         var names = await directory.GetUserNamesAsync(mentioned, ct).ConfigureAwait(false);
         var sb = new System.Text.StringBuilder();
-        var html = renderer.RenderChildren(excerptNode, sb, new DocumentHtmlRenderer.RenderContext(names));
+        var rules = await pathRewrites.RulesAsync(ct).ConfigureAwait(false);
+        var html = renderer.RenderChildren(excerptNode, sb, new DocumentHtmlRenderer.RenderContext(names, rules));
         return Result<ExcerptDto?>.Success(new ExcerptDto(contentId, title, html));
     }
 

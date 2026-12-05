@@ -177,14 +177,18 @@ public sealed class AiIndexedPage : Entity, ITenantOwned
 
     public DateTimeOffset IndexedAt { get; private set; }
 
-    public static AiIndexedPage Create(Guid contentId, Guid versionId, int chunks, string embeddingModel, DateTimeOffset now) =>
-        new() { ContentId = contentId, VersionId = versionId, ChunkCount = chunks, EmbeddingModel = embeddingModel, IndexedAt = now };
+    /// <summary>Max <c>EditedAt</c>/<c>CreatedAt</c> of comments on the page when it was last indexed (smart-search staleness).</summary>
+    public DateTimeOffset CommentsIndexedAt { get; private set; }
 
-    public void Update(Guid versionId, int chunks, string embeddingModel, DateTimeOffset now)
+    public static AiIndexedPage Create(Guid contentId, Guid versionId, int chunks, string embeddingModel, DateTimeOffset commentsIndexedAt, DateTimeOffset now) =>
+        new() { ContentId = contentId, VersionId = versionId, ChunkCount = chunks, EmbeddingModel = embeddingModel, CommentsIndexedAt = commentsIndexedAt, IndexedAt = now };
+
+    public void Update(Guid versionId, int chunks, string embeddingModel, DateTimeOffset commentsIndexedAt, DateTimeOffset now)
     {
         VersionId = versionId;
         ChunkCount = chunks;
         EmbeddingModel = embeddingModel;
+        CommentsIndexedAt = commentsIndexedAt;
         IndexedAt = now;
     }
 }
@@ -213,6 +217,10 @@ public sealed class AiDbContext(DbContextOptions<AiDbContext> options, ITenantCo
     public DbSet<Raavi.AI.PromptHub.PromptExecution> PromptExecutions => Set<Raavi.AI.PromptHub.PromptExecution>();
 
     public DbSet<Raavi.AI.PromptHub.PromptRating> PromptRatings => Set<Raavi.AI.PromptHub.PromptRating>();
+
+    public DbSet<Raavi.AI.Handoff.AiHandoffProvider> HandoffProviders => Set<Raavi.AI.Handoff.AiHandoffProvider>();
+
+    public DbSet<Raavi.AI.Handoff.AiHandoffUserPreference> HandoffUserPreferences => Set<Raavi.AI.Handoff.AiHandoffUserPreference>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -344,6 +352,28 @@ public sealed class AiDbContext(DbContextOptions<AiDbContext> options, ITenantCo
             b.Property(x => x.FeedbackKind).HasMaxLength(24).IsUnicode(false);
             b.Property(x => x.Comment).HasMaxLength(1000);
             b.HasIndex(x => new { x.TenantId, x.PromptId, x.UserId }).IsUnique();
+        });
+
+        modelBuilder.Entity<Raavi.AI.Handoff.AiHandoffProvider>(b =>
+        {
+            b.ToTable("HandoffProviders", HistorySchema);
+            Keys(b);
+            b.Property(x => x.Name).HasMaxLength(Raavi.AI.Handoff.AiHandoffProvider.MaxNameLength).IsUnicode(false);
+            b.Property(x => x.DisplayName).HasMaxLength(Raavi.AI.Handoff.AiHandoffProvider.MaxDisplayNameLength);
+            b.Property(x => x.Description).HasMaxLength(Raavi.AI.Handoff.AiHandoffProvider.MaxDescriptionLength);
+            b.Property(x => x.BaseUrl).HasMaxLength(Raavi.AI.Handoff.AiHandoffProvider.MaxUrlLength);
+            b.Property(x => x.Icon).HasMaxLength(Raavi.AI.Handoff.AiHandoffProvider.MaxIconLength).IsUnicode(false);
+            b.Property(x => x.OpenMode).HasConversion<int>();
+            b.HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.SortOrder });
+        });
+
+        modelBuilder.Entity<Raavi.AI.Handoff.AiHandoffUserPreference>(b =>
+        {
+            b.ToTable("HandoffUserPreferences", HistorySchema);
+            Keys(b);
+            b.Property(x => x.DefaultPrompt).HasMaxLength(Raavi.AI.Handoff.AiHandoffUserPreference.MaxPromptLength);
+            b.HasIndex(x => new { x.TenantId, x.UserId }).IsUnique();
         });
 
         base.OnModelCreating(modelBuilder);

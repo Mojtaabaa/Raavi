@@ -26,7 +26,7 @@ public sealed class DiscoveryService(WikiDbContext db, WikiAuthorizer authz, Spa
 
         var viewableSpaces = (await authz.ViewableSpaceIdsAsync(ct).ConfigureAwait(false)).ToList();
         var upper = q.ToUpperInvariant();
-        var variants = Raavi.Application.Common.SearchText.Variants(q); // ی/ي and ک/ك spellings of the title
+        var variants = SearchText.TitleQueryVariants(q);
         var matchingSpaces = await db.Spaces.AsNoTracking()
             .Where(s => viewableSpaces.Contains(s.Id) && (variants.Any(v => s.Name.Contains(v)) || s.Key.Contains(upper)))
             .OrderBy(s => s.Name).Take(limit).ToListAsync(ct).ConfigureAwait(false);

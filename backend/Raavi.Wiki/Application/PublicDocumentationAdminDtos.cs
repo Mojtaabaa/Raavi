@@ -50,3 +50,13 @@ public sealed record PublicPreviewTokenDto(string Token, DateTimeOffset ExpiresA
 public sealed record CreatePublicPreviewTokenRequest(Guid ContentId);
 
 public sealed record BulkPublishPagesResult(int Published, int Skipped);
+
+public sealed record PagePublicAccessDto(
+    bool IsPublic,
+    bool AllowSearchIndexing,
+    string? MetaDescription,
+    string SpaceKey,
+    string Slug,
+    string PublicPath,
+    bool WikiPublished,
+    bool CanManage);

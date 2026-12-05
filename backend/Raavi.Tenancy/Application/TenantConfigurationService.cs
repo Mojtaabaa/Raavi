@@ -33,7 +33,8 @@ public sealed class TenantConfigurationService(TenancyDbContext db, TenancyAudit
             settings?.Calendar ?? "persian",
             ToDto(branding),
             effective,
-            ToPublicPresentation(presentation));
+            ToPublicPresentation(presentation),
+            settings?.AclRevision ?? 0);
     }
 
     public async Task<Result<TenantSettingsDto>> GetSettingsAsync(CancellationToken ct)

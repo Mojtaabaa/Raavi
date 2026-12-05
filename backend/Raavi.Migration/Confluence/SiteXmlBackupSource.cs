@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -23,6 +24,10 @@ public sealed class SiteXmlBackupSource : IConfluenceSourceProvider, IDisposable
 
     private sealed record XAttachment(string Id, string ContentId, string FileName, string? MediaType, long FileSize, int Version);
 
+    private sealed record XComment(
+        string Id, string PageId, string? ParentId, bool Inline, string? Selection, bool Resolved,
+        string? AuthorKey, DateTimeOffset CreatedAtUtc);
+
     private readonly Dictionary<string, XSpace> _spaces = new(StringComparer.Ordinal);
     private readonly Dictionary<string, XPage> _pages = new(StringComparer.Ordinal);
     private readonly Dictionary<string, XBody> _bodies = new(StringComparer.Ordinal);
@@ -30,6 +35,9 @@ public sealed class SiteXmlBackupSource : IConfluenceSourceProvider, IDisposable
 
     // spaceId → list of VIEWSPACE subjects (empty list = permissions exist but are open to everyone; null entry = no permission rows seen)
     private readonly Dictionary<string, List<SourceSubject>> _spaceViewPerms = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _commentBodies = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, XComment> _comments = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<SourceComment>> _commentsByPage = new(StringComparer.Ordinal);
 
     private readonly string _archivePath;
     private bool _loaded;
@@ -76,6 +84,18 @@ public sealed class SiteXmlBackupSource : IConfluenceSourceProvider, IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             yield return new SourcePage(p.Id, spaceKey, p.Title, p.ParentId, p.Position, p.Version, p.Labels);
         }
+    }
+
+    public async IAsyncEnumerable<SourcePage> StreamPagesModifiedSinceAsync(string spaceKey, DateTimeOffset sinceUtc, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        _ = spaceKey;
+        _ = sinceUtc;
+        cancellationToken.ThrowIfCancellationRequested();
+        await Task.CompletedTask.ConfigureAwait(false);
+        throw new ConfluenceSourceException("source.delta_unsupported", "Incremental sync requires the Confluence REST API, not an XML backup.");
+#pragma warning disable CS0162
+        yield break;
+#pragma warning restore CS0162
     }
 
     public Task<SourcePageContent> GetCurrentPageByIdAsync(string sourceContentId, CancellationToken cancellationToken)
@@ -168,7 +188,11 @@ public sealed class SiteXmlBackupSource : IConfluenceSourceProvider, IDisposable
     }
 
     public Task<IReadOnlyList<SourceComment>> ListCommentsAsync(string sourceContentId, CancellationToken cancellationToken)
-        => Task.FromResult<IReadOnlyList<SourceComment>>([]);
+    {
+        EnsureLoaded();
+        IReadOnlyList<SourceComment> result = _commentsByPage.TryGetValue(sourceContentId, out var list) ? list : [];
+        return Task.FromResult(result);
+    }
 
     public Task<SourceRestrictions> GetRestrictionsAsync(string sourceContentId, CancellationToken cancellationToken)
         => Task.FromResult(SourceRestrictions.None);
@@ -362,14 +386,54 @@ public sealed class SiteXmlBackupSource : IConfluenceSourceProvider, IDisposable
         foreach (var obj in root.Elements("object").Where(o => ClassIs(o, "Body") || ClassIs(o, "BodyContent")))
         {
             var id = IdOf(obj);
-            var body = Prop(obj, "body") ?? string.Empty;
+            var body = NormalizeStorageBody(Prop(obj, "body") ?? string.Empty);
             var contentId = PropRef(obj, "content");
             if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(contentId))
             {
                 continue;
             }
 
+            if (ContentClassIs(obj, "Comment"))
+            {
+                _commentBodies[contentId] = body;
+                continue;
+            }
+
             _bodies[id] = new XBody(id, body, contentId);
+        }
+
+        // ── Comments (footer + inline; body text lives in BodyContent rows above) ──────────────
+        foreach (var obj in root.Elements("object").Where(o => ClassIs(o, "Comment")))
+        {
+            var id = IdOf(obj);
+            var pageId = PropRef(obj, "containerContent") ?? PropRef(obj, "container");
+            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(pageId))
+            {
+                continue;
+            }
+
+            var parentId = PropRef(obj, "parent");
+            var inline = string.Equals(Prop(obj, "inlineComment"), "true", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Prop(obj, "location"), "inline", StringComparison.OrdinalIgnoreCase);
+            var status = Prop(obj, "status") ?? Prop(obj, "contentStatus");
+            var resolved = string.Equals(status, "resolved", StringComparison.OrdinalIgnoreCase);
+            var author = Prop(obj, "creatorName") ?? Prop(obj, "lastModifierName");
+            var created = ParseConfluenceDate(Prop(obj, "creationDate") ?? Prop(obj, "lastModificationDate"));
+
+            _comments[id] = new XComment(id, pageId, parentId, inline, Prop(obj, "originalSelection"), resolved, author, created);
+        }
+
+        foreach (var c in _comments.Values)
+        {
+            var body = _commentBodies.GetValueOrDefault(c.Id) ?? string.Empty;
+            var item = new SourceComment(c.Id, c.ParentId, c.Inline, c.Selection, body, c.AuthorKey, c.AuthorKey, c.CreatedAtUtc, c.Resolved);
+            if (!_commentsByPage.TryGetValue(c.PageId, out var list))
+            {
+                list = [];
+                _commentsByPage[c.PageId] = list;
+            }
+
+            list.Add(item);
         }
 
         // ── Space permissions (VIEWSPACE) ────────────────────────────────────────────────────
@@ -454,6 +518,31 @@ public sealed class SiteXmlBackupSource : IConfluenceSourceProvider, IDisposable
     {
         var el = obj.Elements("property").FirstOrDefault(p => (p.Attribute("name")?.Value ?? string.Empty) == name);
         return el?.Element("id")?.Value?.Trim().NullIfEmpty();
+    }
+
+    private static bool ContentClassIs(XElement bodyContent, string className)
+    {
+        var el = bodyContent.Elements("property").FirstOrDefault(p => (p.Attribute("name")?.Value ?? string.Empty) == "content");
+        var cls = el?.Attribute("class")?.Value ?? string.Empty;
+        return string.Equals(cls, className, StringComparison.OrdinalIgnoreCase)
+            || cls.EndsWith("." + className, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizeStorageBody(string body) => body.Replace("]] >", "]]>", StringComparison.Ordinal);
+
+    private static DateTimeOffset ParseConfluenceDate(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return DateTimeOffset.UnixEpoch;
+        }
+
+        if (DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var dt))
+        {
+            return new DateTimeOffset(dt, TimeSpan.Zero);
+        }
+
+        return DateTimeOffset.UnixEpoch;
     }
 }
 

@@ -13,6 +13,8 @@ import { useEntityCrumbs } from '@/core/navigation/useEntityCrumbs'
 import { errorMessage } from '@/core/api/errors'
 import { formatDate } from '@/core/i18n/locales'
 import { useLocaleStore } from '@/stores/locale'
+import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
+import { databaseTableToHandoffText } from '@/modules/handoff/services/contentPrep'
 
 /**
  * One database (Phase 9c): a table whose columns are defined as data. Cells edit in place and save on change (each row has its own ETag);
@@ -355,6 +357,30 @@ async function saveSchema() {
   }
 }
 
+const handoffOpen = ref(false)
+const handoffBody = ref('')
+
+function formatHandoffCell(col: DbColumn, v: CellValue | undefined): string {
+  if (v === undefined || v === null || v === '') return ''
+  if (col.type === 'Select') return optionLabel(col, v)
+  if (col.type === 'Date') return dateLabel(v)
+  if (col.type === 'Checkbox') return v === true || v === 'true' ? t('common.yes') : t('common.no')
+  return String(v)
+}
+
+function openDatabaseHandoff() {
+  const db = database.value
+  if (!db) return
+  handoffBody.value = databaseTableToHandoffText(
+    db.name,
+    columns.value,
+    rows.value,
+    (col, v) => formatHandoffCell(col as DbColumn, v as CellValue | undefined),
+    { total: total.value, showing: rows.value.length },
+  )
+  handoffOpen.value = true
+}
+
 function removeDatabase() {
   const db = database.value
   if (!db) return
@@ -389,6 +415,7 @@ function removeDatabase() {
         <Button v-if="canEdit" icon="pi pi-upload" text :label="t('databases.importCsv')" :loading="importing" data-testid="import-csv" @click="importInput?.click()" />
         <input ref="importInput" type="file" accept=".csv,text/csv,text/plain" class="visually-hidden" tabindex="-1" aria-hidden="true" data-testid="import-input" @change="importFile" />
         <Button as="a" :href="databasesApi.exportUrl(database.id)" icon="pi pi-download" text :label="t('databases.export')" data-testid="export-database" />
+        <Button icon="pi pi-external-link" text :label="t('handoff.button')" data-testid="database-handoff" :disabled="!rows.length" @click="openDatabaseHandoff" />
       </div>
     </header>
 
@@ -525,6 +552,13 @@ function removeDatabase() {
         </div>
       </form>
     </Dialog>
+    <AiHandoffDialog
+      v-model:visible="handoffOpen"
+      :modes="['custom']"
+      :space-key="database.spaceKey"
+      :content-title="t('handoff.databaseSource', { name: database.name })"
+      :get-content="() => handoffBody"
+    />
   </section>
 </template>
 

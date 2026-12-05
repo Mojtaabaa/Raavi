@@ -4,33 +4,252 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
-import { contentRoute, wikiApi, type ContentListItem, type SpaceSummary } from '@/core/api/wiki'
+import { contentRoute, wikiApi, type ContentListItem, type DirectoryEntry, type SpaceSummary } from '@/core/api/wiki'
+import { tasksApi, type Task } from '@/core/api/tasks'
+import { connectorsApi } from '@/core/api/integrations'
+import { useFeatureStore } from '@/stores/features'
+import { useAuthStore } from '@/stores/auth'
+import { useHostStore } from '@/stores/host'
+import { listRecentPages } from '../pagePinsStorage'
 
-/** Quick find (Ctrl/⌘+K): spaces and pages by title, already permission-filtered by the API. */
+/** Quick find (Ctrl/⌘+K): pages, spaces, tasks, people, actions, issue lookup. */
 const visible = defineModel<boolean>('visible', { required: true })
 const { t } = useI18n()
 const router = useRouter()
+const features = useFeatureStore()
+const auth = useAuthStore()
+const host = useHostStore()
+
+function lastSpaceKey(): string | null {
+  return listRecentPages(host.tenant?.slug, auth.me?.id)[0]?.spaceKey ?? null
+}
 
 const q = ref('')
 const spaces = ref<SpaceSummary[]>([])
 const content = ref<ContentListItem[]>([])
+const people = ref<DirectoryEntry[]>([])
+const tasks = ref<Task[]>([])
+const mineTasksCache = ref<Task[] | null>(null)
 const active = ref(0)
 const input = ref<{ $el: HTMLInputElement } | null>(null)
 let timer: ReturnType<typeof setTimeout> | undefined
 let seq = 0
 
-type Item = { kind: 'space'; space: SpaceSummary } | { kind: 'content'; item: ContentListItem }
-const items = computed<Item[]>(() => [
-  ...spaces.value.map((space) => ({ kind: 'space' as const, space })),
-  ...content.value.map((item) => ({ kind: 'content' as const, item })),
-])
+const ISSUE_KEY = /^[A-Z][A-Z0-9]+-\d+$/i
+
+type Item =
+  | { kind: 'space'; space: SpaceSummary }
+  | { kind: 'content'; item: ContentListItem }
+  | { kind: 'task'; task: Task }
+  | { kind: 'user'; entry: DirectoryEntry }
+  | { kind: 'action'; id: string; icon: string; label: string; detail: string | null }
+  | { kind: 'jira'; reference: string }
+
+type ActionDef = { id: string; icon: string; label: string; detail: string | null; phrases: string[]; run: () => unknown }
+
+const staticActions = computed<ActionDef[]>(() => {
+  const out: ActionDef[] = [
+    {
+      id: 'home',
+      icon: 'pi pi-home',
+      label: t('wiki.quickFind.cmd.home'),
+      detail: null,
+      phrases: ['home', 'خانه'],
+      run: () => router.push({ name: 'home' }),
+    },
+    {
+      id: 'inbox',
+      icon: 'pi pi-inbox',
+      label: t('wiki.quickFind.cmd.inbox'),
+      detail: null,
+      phrases: ['inbox', 'صندوق'],
+      run: () => router.push({ name: 'inbox' }),
+    },
+    {
+      id: 'quick-capture',
+      icon: 'pi pi-bookmark',
+      label: t('wiki.quickFind.cmd.quickCapture'),
+      detail: null,
+      phrases: ['capture', 'note', 'یادداشت', 'ثبت سریع'],
+      run: () => window.dispatchEvent(new CustomEvent('raavi:quick-capture')),
+    },
+    ...(features.on('Wiki')
+      ? [
+          {
+            id: 'knowledge-queue',
+            icon: 'pi pi-globe',
+            label: t('wiki.quickFind.cmd.knowledgeQueue'),
+            detail: null,
+            phrases: ['knowledge queue', 'web import', 'capture queue', 'صف دانش', 'صف وب'],
+            run: () => router.push({ name: 'knowledge-queue' }),
+          },
+          {
+            id: 'favorites',
+            icon: 'pi pi-star',
+            label: t('wiki.quickFind.cmd.favorites'),
+            detail: null,
+            phrases: ['favorites', 'bookmarks', 'موردعلاقه'],
+            run: () => router.push({ name: 'favorites' }),
+          },
+          {
+            id: 'collections',
+            icon: 'pi pi-folder',
+            label: t('wiki.quickFind.cmd.collections'),
+            detail: null,
+            phrases: ['collections', 'lists', 'مجموعه'],
+            run: () => router.push({ name: 'collections' }),
+          },
+          {
+            id: 'decisions',
+            icon: 'pi pi-book',
+            label: t('wiki.quickFind.cmd.decisions'),
+            detail: null,
+            phrases: ['decisions', 'adr', 'تصمیم'],
+            run: () => router.push({ name: 'decisions-hub' }),
+          },
+        ]
+      : []),
+    {
+      id: 'search',
+      icon: 'pi pi-search',
+      label: t('wiki.quickFind.cmd.search'),
+      detail: null,
+      phrases: ['search', 'جستجو'],
+      run: () => router.push({ name: 'search' }),
+    },
+    {
+      id: 'spaces',
+      icon: 'pi pi-th-large',
+      label: t('wiki.quickFind.cmd.spaces'),
+      detail: null,
+      phrases: ['spaces', 'فضا'],
+      run: () => router.push({ name: 'spaces' }),
+    },
+  ]
+  if (features.on('Wiki')) {
+    out.push({
+      id: 'create-page',
+      icon: 'pi pi-file-plus',
+      label: t('wiki.quickFind.cmd.createPage'),
+      detail: lastSpaceKey() ? lastSpaceKey()! : t('wiki.quickFind.cmd.pickSpace'),
+      phrases: ['create page', 'new page', 'صفحه جدید'],
+      run: () => {
+        const key = lastSpaceKey()
+        if (key) return router.push({ name: 'page-create', params: { key } })
+        return router.push({ name: 'spaces' })
+      },
+    })
+  }
+  if (features.on('Tasks')) {
+    out.push(
+      {
+        id: 'create-task',
+        icon: 'pi pi-plus-circle',
+        label: t('wiki.quickFind.cmd.createTask'),
+        detail: lastSpaceKey() ? lastSpaceKey()! : t('wiki.quickFind.cmd.pickSpace'),
+        phrases: ['create task', 'new task', 'وظیفه جدید'],
+        run: () => {
+          const key = lastSpaceKey()
+          if (key) return router.push({ name: 'space-tasks', params: { key }, query: { new: '1' } })
+          return router.push({ name: 'tasks' })
+        },
+      },
+      {
+        id: 'tasks',
+        icon: 'pi pi-check-square',
+        label: t('wiki.quickFind.cmd.tasks'),
+        detail: null,
+        phrases: ['tasks', 'وظیفه', 'وظایف'],
+        run: () => router.push({ name: 'tasks' }),
+      },
+      {
+        id: 'my-tasks',
+        icon: 'pi pi-list',
+        label: t('wiki.quickFind.cmd.myTasks'),
+        detail: null,
+        phrases: ['my tasks', 'mine'],
+        run: () => router.push({ name: 'tasks' }),
+      },
+    )
+  }
+  if (features.on('Calendar')) {
+    out.push({
+      id: 'calendar',
+      icon: 'pi pi-calendar',
+      label: t('wiki.quickFind.cmd.calendar'),
+      detail: null,
+      phrases: ['calendar', 'تقویم'],
+      run: () => router.push({ name: 'calendar' }),
+    })
+  }
+  out.push({
+    id: 'agent-approvals',
+    icon: 'pi pi-verified',
+    label: t('wiki.quickFind.cmd.agentApprovals'),
+    detail: null,
+    phrases: ['agent', 'approval', 'تأیید'],
+    run: () => router.push({ name: 'agent-approvals' }),
+  })
+  if (auth.me?.isTenantAdministrator) {
+    out.push({
+      id: 'administration',
+      icon: 'pi pi-cog',
+      label: t('wiki.quickFind.cmd.administration'),
+      detail: null,
+      phrases: ['admin', 'settings', 'مدیریت'],
+      run: () => router.push({ name: 'admin-members' }),
+    })
+  }
+  return out
+})
+
+function matchActions(query: string): Item[] {
+  const trimmed = query.trim()
+  if (!trimmed) {
+    return staticActions.value.map((a) => ({
+      kind: 'action' as const,
+      id: a.id,
+      icon: a.icon,
+      label: a.label,
+      detail: a.detail,
+    }))
+  }
+  const needle = trimmed.toLowerCase()
+  return staticActions.value
+    .filter((a) => a.label.toLowerCase().includes(needle) || a.phrases.some((p) => p.toLowerCase().includes(needle) || needle.includes(p.toLowerCase())))
+    .map((a) => ({ kind: 'action' as const, id: a.id, icon: a.icon, label: a.label, detail: a.detail }))
+}
+
+const jiraRef = computed(() => {
+  const token = q.value.trim()
+  return ISSUE_KEY.test(token) ? token.toUpperCase() : null
+})
+
+const items = computed<Item[]>(() => {
+  const actions = matchActions(q.value)
+  const rest: Item[] = [
+    ...spaces.value.map((space) => ({ kind: 'space' as const, space })),
+    ...content.value.map((item) => ({ kind: 'content' as const, item })),
+    ...tasks.value.map((task) => ({ kind: 'task' as const, task })),
+    ...people.value.filter((d) => d.kind === 'User').map((entry) => ({ kind: 'user' as const, entry })),
+  ]
+  const issue: Item[] = jiraRef.value ? [{ kind: 'jira', reference: jiraRef.value }] : []
+  return [...actions, ...issue, ...rest]
+})
+
+const actionById = computed(() => new Map(staticActions.value.map((a) => [a.id, a])))
 
 watch(visible, async (open) => {
   if (!open) return
   q.value = ''
   spaces.value = []
   content.value = []
+  people.value = []
+  tasks.value = []
   active.value = 0
+  if (features.on('Tasks') && mineTasksCache.value === null) {
+    mineTasksCache.value = await tasksApi.mine('Open').catch(() => [])
+  }
   await nextTick()
   input.value?.$el?.focus()
 })
@@ -39,15 +258,62 @@ watch(q, (value) => {
   clearTimeout(timer)
   timer = setTimeout(async () => {
     const mine = ++seq
-    if (!value.trim()) {
+    const trimmed = value.trim()
+    if (!trimmed) {
       spaces.value = []
       content.value = []
+      people.value = []
+      tasks.value = []
+      active.value = 0
       return
     }
-    const r = await wikiApi.quickFind(value.trim()).catch(() => ({ spaces: [], content: [] }))
+    const needle = trimmed.toLowerCase()
+    const jobs: Promise<void>[] = [
+      wikiApi
+        .quickFind(trimmed)
+        .then((r) => {
+          if (mine !== seq) return
+          spaces.value = r.spaces
+          content.value = r.content
+        })
+        .catch(() => {
+          if (mine !== seq) return
+          spaces.value = []
+          content.value = []
+        }),
+    ]
+    if (trimmed.length >= 2) {
+      jobs.push(
+        wikiApi
+          .directory(trimmed)
+          .then((r) => {
+            if (mine !== seq) return
+            people.value = r
+          })
+          .catch(() => {
+            if (mine !== seq) return
+            people.value = []
+          }),
+      )
+    } else {
+      people.value = []
+    }
+    if (features.on('Tasks')) {
+      const pool = mineTasksCache.value ?? []
+      if (mineTasksCache.value === null) {
+        jobs.push(
+          tasksApi.mine('Open').then((list) => {
+            mineTasksCache.value = list
+            if (mine !== seq) return
+            tasks.value = list.filter((task) => task.title.toLowerCase().includes(needle)).slice(0, 8)
+          }),
+        )
+      } else {
+        tasks.value = pool.filter((task) => task.title.toLowerCase().includes(needle)).slice(0, 8)
+      }
+    }
+    await Promise.all(jobs)
     if (mine !== seq) return
-    spaces.value = r.spaces
-    content.value = r.content
     active.value = 0
   }, 200)
 })
@@ -64,15 +330,38 @@ async function fulltextSearch() {
   await router.push({ name: 'wiki-search', query: text ? { q: text } : {} })
 }
 
+async function openIssue(reference: string) {
+  visible.value = false
+  const connectors = await connectorsApi.available().catch(() => [])
+  for (const c of connectors) {
+    try {
+      const info = await connectorsApi.lookup(c.id, reference)
+      if (info.url) {
+        window.open(info.url, '_blank', 'noopener,noreferrer')
+        return
+      }
+    } catch {
+      /* try next connector */
+    }
+  }
+  await router.push({ name: 'admin-connectors' })
+}
+
 async function open(item: Item | undefined) {
   if (!item) {
-    // Enter with no title match: look in the page TEXT instead
     if (q.value.trim().length >= 2) await textSearch()
     return
   }
   visible.value = false
   if (item.kind === 'space') await router.push({ name: 'space', params: { key: item.space.key } })
-  else await router.push(contentRoute(item.item))
+  else if (item.kind === 'content') await router.push(contentRoute(item.item))
+  else if (item.kind === 'task') await router.push({ name: 'tasks', query: { task: item.task.id } })
+  else if (item.kind === 'user') await router.push({ name: 'search', query: { q: item.entry.displayName } })
+  else if (item.kind === 'jira') await openIssue(item.reference)
+  else if (item.kind === 'action') {
+    const def = actionById.value.get(item.id)
+    if (def) await def.run()
+  }
 }
 
 function onKey(e: KeyboardEvent) {
@@ -109,7 +398,19 @@ function onKey(e: KeyboardEvent) {
       <li
         v-for="(it, i) in items"
         :id="`qf-${i}`"
-        :key="it.kind === 'space' ? `s-${it.space.id}` : `c-${it.item.id}`"
+        :key="
+          it.kind === 'space'
+            ? `s-${it.space.id}`
+            : it.kind === 'content'
+              ? `c-${it.item.id}`
+              : it.kind === 'task'
+                ? `t-${it.task.id}`
+                : it.kind === 'user'
+                  ? `u-${it.entry.id}`
+                  : it.kind === 'jira'
+                    ? `j-${it.reference}`
+                    : `a-${it.id}`
+        "
         role="option"
         :aria-selected="i === active"
         :class="{ active: i === active }"
@@ -121,10 +422,31 @@ function onKey(e: KeyboardEvent) {
           <span class="title">{{ it.space.name }}</span>
           <small class="muted">{{ t('wiki.quickFind.space') }} · {{ it.space.key }}</small>
         </template>
-        <template v-else>
+        <template v-else-if="it.kind === 'content'">
           <i :class="it.item.contentType === 'folder' ? 'pi pi-folder' : 'pi pi-file'" aria-hidden="true" />
           <span class="title">{{ it.item.title }}</span>
           <small class="muted">{{ it.item.spaceName }}</small>
+        </template>
+        <template v-else-if="it.kind === 'task'">
+          <i class="pi pi-check-square" aria-hidden="true" />
+          <span class="title">{{ it.task.title }}</span>
+          <small class="muted">{{ t('wiki.quickFind.task') }} · {{ it.task.spaceName }}</small>
+        </template>
+        <template v-else-if="it.kind === 'user'">
+          <i class="pi pi-user" aria-hidden="true" />
+          <span class="title">{{ it.entry.displayName }}</span>
+          <small class="muted">{{ t('wiki.quickFind.user') }}{{ it.entry.detail ? ` · ${it.entry.detail}` : '' }}</small>
+        </template>
+        <template v-else-if="it.kind === 'jira'">
+          <i class="pi pi-ticket" aria-hidden="true" />
+          <span class="title">{{ t('wiki.quickFind.issueLookup', { key: it.reference }) }}</span>
+          <small class="muted">{{ t('wiki.quickFind.issueHint') }}</small>
+        </template>
+        <template v-else>
+          <i :class="it.icon" aria-hidden="true" />
+          <span class="title">{{ it.label }}</span>
+          <small v-if="it.detail" class="muted">{{ it.detail }}</small>
+          <small v-else class="muted">{{ t('wiki.quickFind.command') }}</small>
         </template>
       </li>
       <li v-if="q.trim() && items.length === 0" class="muted empty">{{ t('wiki.quickFind.none') }}</li>

@@ -55,3 +55,11 @@
 ## 7. Real-time
 
 SignalR hub `/hubs/events` (tenant-scoped groups `t:{tenantId}:u:{userId}`, `t:{tenantId}:content:{id}`); clients join content groups only after a server-side View check.
+
+## 8. Agent operations (ADR-061)
+
+- Base: `/api/v1/agent-operations` (tenant host, authenticated user).
+- **Prepare** and **Commit** accept session or PAT (same user).
+- **Approve** and **Reject** require **interactive session** (PAT → `403`, code `agent.approval_requires_session`).
+- Operations are visible only to `RequestedByUserId`; foreign ids → `404`.
+- Commit is idempotent when status is already `Committed` (returns stored result).

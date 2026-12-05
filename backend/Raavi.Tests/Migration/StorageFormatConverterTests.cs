@@ -54,6 +54,25 @@ public sealed class StorageFormatConverterTests
     }
 
     [Fact]
+    public void Nested_list_items_do_not_keep_duplicate_leading_empty_paragraphs()
+    {
+        var (r, _) = Convert("<ul><li><p></p><p></p><ul><li><p></p>deep</li></ul></li></ul>");
+        var item = r.Doc["content"]![0]!["content"]![0]!["content"]!.AsArray();
+        var leadingEmpty = item.TakeWhile(n => n is not null && (string?)n["type"] == "paragraph" && (n["content"] is null || n["content"]!.AsArray().Count == 0)).Count();
+        Assert.InRange(leadingEmpty, 0, 1);
+    }
+
+    [Fact]
+    public void Lists_drop_spacer_list_items_without_text()
+    {
+        var (r, v) = Convert("<ul><li></li><li></li><li>real</li></ul>");
+        var items = r.Doc["content"]![0]!["content"]!.AsArray();
+        Assert.Single(items);
+        Assert.Contains("real", v.PlainText, StringComparison.Ordinal);
+    }
+
+
+    [Fact]
     public void Tables_become_header_and_data_cells_with_spans()
     {
         var (r, _) = Convert("<table><tbody><tr><th>H</th><th colspan=\"2\">H2</th></tr><tr><td>a</td><td>b</td><td><ul><li>c</li></ul></td></tr></tbody></table>");
@@ -128,8 +147,9 @@ public sealed class StorageFormatConverterTests
         var (plain, _) = Convert(body);
         Assert.Null((string?)plain.Doc["content"]![0]!["attrs"]!["attachmentId"]);
         var (foreign, _) = Convert("<ac:image><ri:attachment ri:filename=\"a.png\"><ri:page ri:content-title=\"Other\"/></ri:attachment></ac:image>", new ConversionContext(tenantA, "confluence:abc", "10"));
-        Assert.Null((string?)foreign.Doc["content"]![0]!["attrs"]!["attachmentId"]);
-        Assert.Contains(foreign.Warnings, w => w.Code == "image.other_page");
+        Assert.Equal(Raavi.Application.Abstractions.Content.ImportIds.Attachment(tenantA, "confluence:abc", "10", "a.png").ToString("D"), (string?)foreign.Doc["content"]![0]!["attrs"]!["attachmentId"]);
+        Assert.Contains(foreign.References, r => r.Kind == ReferenceKind.OtherPageAttachment && r.FileName == "a.png");
+        Assert.DoesNotContain(foreign.Warnings, w => w.Code == "image.other_page");
     }
 
     [Fact]
@@ -316,6 +336,16 @@ public sealed class StorageFormatConverterTests
         var (b, _) = Convert(Macro("roadmap"));
         Assert.Equal("roadmap", (string)b.Doc["content"]![0]!["type"]!);
         Assert.Equal(string.Empty, (string)b.Doc["content"]![0]!["attrs"]!["title"]!);
+    }
+
+    [Fact]
+    public void Legacy_ac_macro_element_is_converted_like_structured_macro()
+    {
+        var xml = "<ac:macro ac:name=\"info\"><ac:rich-text-body><p>Legacy panel</p></ac:rich-text-body></ac:macro>";
+        var (r, _) = Convert(xml);
+        Assert.Equal("panel", (string)r.Doc["content"]![0]!["type"]!);
+        Assert.Equal("info", (string)r.Doc["content"]![0]!["attrs"]!["type"]!);
+        Assert.Empty(r.UnsupportedMacros);
     }
 
     [Fact]

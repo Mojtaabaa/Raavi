@@ -5,6 +5,7 @@ using Raavi.Identity;
 using Raavi.Identity.Api;
 using Raavi.Identity.Security;
 using Raavi.AI;
+using Raavi.Agents;
 using Raavi.Integrations;
 using Raavi.Migration;
 using Raavi.Infrastructure;
@@ -55,6 +56,9 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy(PublicDocsEndpoints.RateLimitPolicy, ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = publicDocsRateLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy(ShareLinkEndpoints.RateLimitPolicy, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 
 builder.Services.AddRaaviHttpFoundation();
@@ -77,7 +81,9 @@ builder.Services.AddWikiRealtime();
 builder.Services.AddSearchModule(builder.Configuration);
 builder.Services.AddMigrationModule(builder.Configuration);
 builder.Services.AddAiModule(builder.Configuration);
+builder.Services.AddScoped<Raavi.Application.Abstractions.Wiki.ILegacyWikiAiPromptMigration, Raavi.Api.Orchestration.LegacyWikiAiPromptMigrationService>();
 builder.Services.AddIntegrationsModule(builder.Configuration);
+builder.Services.AddAgentsModule(builder.Configuration);
 builder.Services.AddOpenApi("v1");
 
 var app = builder.Build();
@@ -106,6 +112,7 @@ var api = app.MapRaaviApiV1();
 api.MapTenancyEndpoints();
 api.MapIdentityEndpoints();
 api.MapWikiEndpoints();
+api.MapShareLinkEndpoints();
 api.MapPublicDocsEndpoints();
 api.MapCollaborationEndpoints();
 api.MapCommentEndpoints();
@@ -120,9 +127,9 @@ api.MapWorkersStatus();
 api.MapEmailSettingsEndpoints();
 api.MapApprovalEndpoints();
 api.MapMigrationEndpoints();
-api.MapAiPromptEndpoints();
 api.MapAiEndpoints();
 api.MapIntegrationsEndpoints();
+api.MapAgentOperationEndpoints();
 app.MapCollaborationInternalEndpoints();
 app.MapWikiRealtime();
 

@@ -111,6 +111,12 @@ if (q.value) doSearch()
 <template>
   <section class="search-view">
     <h1>{{ t('search.title') }}</h1>
+    <p class="muted smart-cross">
+      <RouterLink :to="{ name: 'search', query: q.trim() ? { q: q.trim() } : {} }" data-testid="wiki-to-smart">
+        {{ t('search.smartLink') }}
+      </RouterLink>
+      · {{ t('search.smartHint') }}
+    </p>
 
     <form class="search-form" @submit.prevent="submit">
       <InputText v-model="q" :placeholder="t('search.placeholder')" class="grow" autofocus :aria-label="t('search.placeholder')" />
@@ -158,6 +164,7 @@ if (q.value) doSearch()
 
 <style scoped>
 .search-view { max-inline-size: 48rem; margin-inline: auto; padding: var(--raavi-space-4); display: grid; gap: var(--raavi-space-3); }
+.smart-cross { margin: 0; font-size: 0.9rem; }
 h1 { margin: 0; font-size: 1.35rem; }
 .search-form { display: flex; gap: var(--raavi-space-2); flex-wrap: wrap; align-items: center; }
 .grow { flex: 1; min-inline-size: 12rem; }

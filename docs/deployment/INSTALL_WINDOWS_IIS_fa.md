@@ -184,6 +184,8 @@ $a = "$env:windir\System32\inetsrv\appcmd.exe"
 
 S3/MinIO، OpenSearch و Redis برای قابلیت‌های پیاده‌شده لازم نیستند (رشتهٔ اتصال Redis خالی می‌ماند). ویرایش هم‌زمان به سرور collaboration نیاز دارد (Node نسخهٔ 22.18 یا بالاتر، اجرای `npm ci --omit=dev` در `D:\Raavi\collaboration`، فایل `sandbox\secrets\collaboration.env`، مقدار `Raavi:Collaboration:Enabled`، کلید امضای `.pem`، کلید سرویس حداقل ۳۲ نویسه در هر دو طرف و یک سرویس NSSM دیگر). برای اولین راه‌اندازی آن را خاموش بگذارید.
 
+**عامل‌های MCP (اختیاری، از نسخهٔ 0.30.11.12):** دروازهٔ Node در `mcp\` + سرویس NSSM روی `127.0.0.1:7823` و قانون IIS برای `/mcp`. نصب اولیه و ارتقا: [MCP_INSTALL_UPGRADE_fa.md](MCP_INSTALL_UPGRADE_fa.md).
+
 ## ۱۰. ارتقا
 
 ```powershell

@@ -25,7 +25,8 @@ public sealed record ConfluenceSourceInfo(ConfluenceEdition Edition, string Vers
 public sealed record SourceSpace(string Key, string Name, string? Description, DateTimeOffset? CreatedAtUtc, string? HomePageSourceContentId = null);
 
 /// <summary>A source page as found in the current tree (before its versions are read).</summary>
-public sealed record SourcePage(string SourceContentId, string SpaceKey, string Title, string? ParentSourceContentId, int Position, int CurrentVersionNumber, IReadOnlyList<string> Labels);
+/// <param name="ContentType"><c>page</c> or <c>blog</c> (Confluence blogpost).</param>
+public sealed record SourcePage(string SourceContentId, string SpaceKey, string Title, string? ParentSourceContentId, int Position, int CurrentVersionNumber, IReadOnlyList<string> Labels, string ContentType = "page");
 
 /// <summary>Current body of one page (single-page import).</summary>
 public sealed record SourcePageContent(string SourceContentId, string SpaceKey, string Title, string StorageFormatBody);
@@ -92,6 +93,9 @@ public interface IConfluenceSourceProvider : IDisposable
 
     /// <summary>Current pages of a space (tree information only; bodies are read per version).</summary>
     IAsyncEnumerable<SourcePage> StreamPagesAsync(string spaceKey, CancellationToken cancellationToken);
+
+    /// <summary>Pages in a space whose <c>lastmodified</c> is at or after <paramref name="sinceUtc"/> (REST CQL search only).</summary>
+    IAsyncEnumerable<SourcePage> StreamPagesModifiedSinceAsync(string spaceKey, DateTimeOffset sinceUtc, CancellationToken cancellationToken);
 
     Task<SourcePageContent> GetCurrentPageByIdAsync(string sourceContentId, CancellationToken cancellationToken);
 

@@ -1,10 +1,14 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Raavi.Application.Abstractions.Agents;
 using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Calendar;
 using Raavi.Application.Abstractions.Content;
+using Raavi.Application.Abstractions.Integrations;
 using Raavi.Application.Abstractions.Notifications;
 using Raavi.Application.Abstractions.Search;
+using Raavi.Application.Abstractions.Migration;
 using Raavi.Application.Abstractions.Storage;
 using Raavi.Infrastructure.Messaging;
 using Raavi.Infrastructure.Notifications;
@@ -12,6 +16,7 @@ using Raavi.Infrastructure.Persistence;
 using Raavi.Infrastructure.Storage;
 using Raavi.Wiki.Application;
 using Raavi.Wiki.ContentTypes;
+using Raavi.Wiki.Editor;
 using Raavi.Wiki.Persistence;
 using Raavi.Wiki.Configuration;
 using Raavi.Wiki.Security;
@@ -56,13 +61,40 @@ public static class WikiModule
             c.Timeout = TimeSpan.FromSeconds(6);
             c.DefaultRequestHeaders.Add("User-Agent", "Raavi/1.0 (+unfurl)");
         });
+        services.AddScoped<ShareLinkService>();
         services.AddScoped<PageService>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.WikiPageCreateAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.WikiPageUpdateAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.WikiPageMoveAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.WikiPageLabelAddAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.TaskCreateAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.TaskUpdateAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.TaskAssignAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.TaskTransitionAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.TaskCommentAddAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.TaskTimeLogAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.CalendarEventCreateAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.CalendarEventUpdateAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.CalendarEventCancelAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.ContentRelationshipCreateAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.ContentRelationshipRemoveAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.ContentGovernanceUpdateAgentOperationHandler>();
+        services.Replace(ServiceDescriptor.Scoped<IAgentOperationNotifier, Application.AgentOperations.WikiAgentOperationNotifier>());
         services.AddScoped<ConfluencePageImportService>();
+        services.AddScoped<FilePageImportService>();
+        services.Configure<WebImport.WebImportOptions>(configuration.GetSection(WebImport.WebImportOptions.Section));
+        WebImport.PublicWebFetcherHttpClient.Configure(services, configuration);
+        services.AddScoped<WebImport.PublicWebFetcher>();
+        services.AddScoped<WebImport.WebImportArticleExtractor>();
+        services.AddScoped<WebImport.HtmlToRaaviDocumentConverter>();
+        services.AddScoped<WebImportService>();
         services.AddScoped<KnowledgeRelationshipService>();
+        services.AddScoped<KnowledgeRecordRegisterService>();
         services.AddScoped<Raavi.Application.Abstractions.Content.IKnowledgeRelationshipProjection, KnowledgeRelationshipProjection>();
         services.AddScoped<Raavi.Application.Abstractions.Integrations.ITaskJiraLinkScope, TaskJiraLinkScope>();
         services.AddScoped<Raavi.Application.Abstractions.Ai.IPageTextReader, PageTextReader>();
         services.AddScoped<Raavi.Application.Abstractions.Ai.ITaskAiContextReader, TaskAiContextReader>();
+        services.AddScoped<Raavi.Application.Abstractions.Ai.IDailyBriefingContextReader, DailyBriefingContextReader>();
         services.AddScoped<Raavi.Application.Abstractions.Ai.ITaskAiWriter, TaskAiWriter>();
         services.AddScoped<Raavi.Application.Abstractions.Ai.ICalendarEventNotesReader, CalendarEventNotesReader>();
         services.AddScoped<Raavi.Application.Abstractions.Ai.IPageEditGate, PageEditGate>();
@@ -78,6 +110,7 @@ public static class WikiModule
         services.AddOptions<KnowledgeMaintenanceOptions>().Bind(configuration.GetSection(KnowledgeMaintenanceOptions.Section));
         services.AddScoped<KnowledgeMaintenanceService>();
         services.AddScoped<Raavi.Application.Abstractions.Content.IKnowledgeMaintenanceScanner>(sp => sp.GetRequiredService<KnowledgeMaintenanceService>());
+        services.AddScoped<SpaceQualityTrendService>();
         services.AddScoped<TemplateService>();
         // Object storage: S3 when Raavi:Attachments:S3:BucketName is set, local disk otherwise.
         if (!string.IsNullOrWhiteSpace(configuration["Raavi:Attachments:S3:BucketName"]))
@@ -91,14 +124,21 @@ public static class WikiModule
 
         services.AddScoped<AttachmentService>();
         services.AddScoped<WikiSearchService>();
+        services.AddScoped<WikiPageSearchIndexService>();
         services.AddScoped<AnalyticsService>();
         services.AddScoped<PageExportService>();
         services.AddScoped<EditorService>();
         services.AddScoped<PublishingService>();
         services.AddScoped<ScheduledPublishJob>();
-        services.AddSingleton<Raavi.Wiki.Editor.DocumentHtmlRenderer>();
+        services.AddScoped<Raavi.Wiki.Editor.LinkPathRewriteCatalog>();
+        services.AddScoped<Raavi.Application.Abstractions.Content.ILinkHrefRewriter, Raavi.Wiki.Editor.LinkHrefRewriter>();
+        services.AddScoped<Raavi.Wiki.Editor.DocumentHtmlRenderer>();
+        services.AddScoped<TenantPathLinkRewriteService>();
+        services.AddScoped<IMigrationImportedContentLookup, MigrationImportedContentLookup>();
         services.AddScoped<IOutboxHandler, ActivityProjection>();
         services.AddScoped<Raavi.Application.Abstractions.Content.IContentImporter, ContentImporter>();
+        services.AddScoped<IMigratedPageResolver, MigratedPageResolver>();
+        services.AddScoped<IPageIssueMigrationPageLookup, PageIssueMigrationPageLookup>();
 
         // Web Push sender (optional — push is disabled when VAPID keys are not configured).
         services.AddHttpClient("webpush").ConfigureHttpClient(c =>
@@ -153,13 +193,25 @@ public static class WikiModule
         services.AddScoped<WorkflowService>();
         services.AddScoped<ExportService>();
         services.AddScoped<SpaceImportService>();
+        services.AddOptions<ApprovalOptions>().Bind(configuration.GetSection(ApprovalOptions.Section));
         services.AddScoped<ApprovalService>();
         services.AddScoped<IOutboxHandler, ApprovalNotifier>();
-        services.AddScoped<AiPromptService>();
         services.AddScoped<WorkflowEngine>();
         services.AddScoped<IOutboxHandler>(sp => sp.GetRequiredService<WorkflowEngine>());
         services.AddScoped<StaleSweep>();
+        services.AddScoped<SpaceQualitySnapshotSweep>();
         services.AddScoped<NotificationService>();
+        services.AddScoped<InboxDispositionService>();
+        services.AddScoped<PageFavoriteService>();
+        services.AddScoped<UserFavoritesService>();
+        services.AddScoped<HomeLayoutService>();
+        services.AddScoped<QuickCaptureService>();
+        services.AddScoped<RecentPageService>();
+        services.AddScoped<InboxViewPreferenceService>();
+        services.AddScoped<TaskFilterPresetService>();
+        services.AddScoped<SavedSearchService>();
+        services.AddScoped<LabelKnowledgeRelationshipSync>();
+        services.AddScoped<UserCollectionService>();
         services.AddScoped<IOutboxHandler, NotificationFanOut>();
         services.AddScoped<IOutboxHandler, NotificationEmailer>();
 

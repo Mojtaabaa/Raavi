@@ -1,4 +1,5 @@
 using Raavi.AI;
+using Raavi.Agents;
 using Raavi.Integrations;
 using System.Security.Cryptography;
 using System.Text;
@@ -155,6 +156,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
         await Raavi.Migration.Persistence.MigrationMigrations.ApplyAsync(Services);
         await Raavi.AI.Persistence.AiMigrations.ApplyAsync(Services);
         await Raavi.Integrations.Persistence.IntegrationsMigrations.ApplyAsync(Services);
+        await Raavi.Agents.Persistence.AgentsMigrations.ApplyAsync(Services);
         HangfireExtensions.InstallSchema(ConnectionString);
     }
 
@@ -192,6 +194,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
         services.AddMigrationModule(configuration);
         services.AddAiModule(configuration);
         services.AddIntegrationsModule(configuration);
+        services.AddAgentsModule(configuration);
         services.Replace(ServiceDescriptor.Singleton<IDnsTxtResolver>(Dns));
         RegisterFakes(services);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });

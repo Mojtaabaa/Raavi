@@ -90,6 +90,10 @@ watch(
 onBeforeUnmount(() => crumbs.clear())
 
 function open(node: TreeNode) {
+  if (node.isUnpublished) {
+    void router.push({ name: 'page-edit', params: { key: String(route.params.key), id: node.id } })
+    return
+  }
   void router.push({ name: 'page', params: { key: String(route.params.key), id: node.id, slug: node.slug || undefined } })
 }
 </script>

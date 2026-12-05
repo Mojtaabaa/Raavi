@@ -185,25 +185,64 @@ public sealed class ConfluenceRestSource : IConfluenceSourceProvider, IDisposabl
     public async IAsyncEnumerable<SourcePage> StreamPagesAsync(string spaceKey, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(spaceKey);
-        var path = $"rest/api/content?spaceKey={Uri.EscapeDataString(spaceKey)}&type=page&status=current&expand=version,ancestors,metadata.labels,extensions.position";
+        foreach (var (confluenceType, raaviType) in new[] { ("page", "page"), ("blogpost", "blog") })
+        {
+            var path = $"rest/api/content?spaceKey={Uri.EscapeDataString(spaceKey)}&type={confluenceType}&status=current&expand=version,ancestors,metadata.labels,extensions.position";
+            await foreach (var item in PagedAsync(path, cancellationToken).ConfigureAwait(false))
+            {
+                yield return ReadSourcePage(item, spaceKey, raaviType);
+            }
+        }
+    }
+
+    public async IAsyncEnumerable<SourcePage> StreamPagesModifiedSinceAsync(string spaceKey, DateTimeOffset sinceUtc, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(spaceKey);
+        var cql = BuildDeltaCql(spaceKey, sinceUtc);
+        var path = $"rest/api/content/search?cql={Uri.EscapeDataString(cql)}&expand=version,ancestors,metadata.labels,extensions.position,space";
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         await foreach (var item in PagedAsync(path, cancellationToken).ConfigureAwait(false))
         {
             var id = item.GetProperty("id").GetString()!;
-            string? parent = null;
-            if (item.TryGetProperty("ancestors", out var anc) && anc.ValueKind == JsonValueKind.Array && anc.GetArrayLength() > 0)
+            if (!seen.Add(id))
             {
-                parent = anc[anc.GetArrayLength() - 1].GetProperty("id").GetString();
+                continue;
             }
 
-            var position = item.TryGetProperty("extensions", out var ext) && ext.TryGetProperty("position", out var pos) && pos.ValueKind == JsonValueKind.Number ? pos.GetInt32() : 0;
-            var labels = new List<string>();
-            if (item.TryGetProperty("metadata", out var meta) && meta.TryGetProperty("labels", out var lb) && lb.TryGetProperty("results", out var lr))
-            {
-                labels.AddRange(lr.EnumerateArray().Select(l => l.GetProperty("name").GetString()!).Where(n => n.Length > 0));
-            }
-
-            yield return new SourcePage(id, spaceKey, item.GetProperty("title").GetString() ?? string.Empty, parent, position, item.GetProperty("version").GetProperty("number").GetInt32(), labels);
+            var type = item.TryGetProperty("type", out var t) ? t.GetString() : "page";
+            var raaviType = string.Equals(type, "blogpost", StringComparison.OrdinalIgnoreCase) ? "blog" : "page";
+            var resolvedSpace = item.TryGetProperty("space", out var sp) && sp.TryGetProperty("key", out var sk) ? sk.GetString() ?? spaceKey : spaceKey;
+            yield return ReadSourcePage(item, resolvedSpace, raaviType);
         }
+    }
+
+    public static string BuildDeltaCql(string spaceKey, DateTimeOffset sinceUtc)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(spaceKey);
+        var stamp = sinceUtc.UtcDateTime.ToString("yyyy/MM/dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        return $"space = {EscapeCqlLiteral(spaceKey)} AND type in (page,blogpost) AND lastmodified >= {EscapeCqlLiteral(stamp)}";
+    }
+
+    private static string EscapeCqlLiteral(string value) => "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+
+    private static SourcePage ReadSourcePage(JsonElement item, string spaceKey, string raaviType)
+    {
+        var id = item.GetProperty("id").GetString()!;
+        string? parent = null;
+        if (raaviType == "page" && item.TryGetProperty("ancestors", out var anc) && anc.ValueKind == JsonValueKind.Array && anc.GetArrayLength() > 0)
+        {
+            parent = anc[anc.GetArrayLength() - 1].GetProperty("id").GetString();
+        }
+
+        var position = item.TryGetProperty("extensions", out var ext) && ext.TryGetProperty("position", out var pos) && pos.ValueKind == JsonValueKind.Number ? pos.GetInt32() : 0;
+        var labels = new List<string>();
+        if (item.TryGetProperty("metadata", out var meta) && meta.TryGetProperty("labels", out var lb) && lb.TryGetProperty("results", out var lr))
+        {
+            labels.AddRange(lr.EnumerateArray().Select(l => l.GetProperty("name").GetString()!).Where(n => n.Length > 0));
+        }
+
+        var version = item.GetProperty("version").GetProperty("number").GetInt32();
+        return new SourcePage(id, spaceKey, item.GetProperty("title").GetString() ?? string.Empty, parent, position, version, labels, raaviType);
     }
 
     public async Task<SourcePageContent> GetCurrentPageByIdAsync(string sourceContentId, CancellationToken cancellationToken)

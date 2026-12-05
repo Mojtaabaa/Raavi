@@ -36,6 +36,131 @@ public sealed class TaskIssueLinkService(
     public static readonly Error Duplicate = new("jira_link.duplicate", "This task is already linked to that Jira issue.", ErrorKind.Conflict);
     public static readonly Error NotJira = new("jira_link.not_jira", "Choose an enabled Jira connector.", ErrorKind.Validation);
 
+    public sealed record JiraTaskLinkAgentPreview(
+        Guid TaskId, string TaskTitle, string? SpaceKey, Guid ConnectorId, string ConnectorName,
+        string IssueId, string IssueKey, string? Summary, string? Status, string? IssueType, string? ProjectKey);
+
+    public sealed record JiraTaskUnlinkAgentPreview(
+        Guid TaskId, string TaskTitle, string? SpaceKey, Guid LinkId, Guid ConnectorId, string ConnectorName,
+        string IssueKey, string? Summary, string? Status);
+
+    public sealed record JiraTaskCreateIssueAgentPreview(
+        Guid TaskId, string TaskTitle, string? SpaceKey, Guid ConnectorId, string ConnectorName,
+        string ProjectKey, string IssueTypeId, string Summary, string? Description, bool AppendSourceTemplate);
+
+    /// <summary>Agent prepare: authorize task, resolve issue in Jira (read-only). Does not persist links.</summary>
+    public async Task<Result<JiraTaskLinkAgentPreview>> ValidateLinkExistingForAgentAsync(Guid taskId, LinkJiraIssueRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var task = await RequireTaskAsync(taskId, requireEdit: true, ct).ConfigureAwait(false);
+        if (!task.IsSuccess)
+        {
+            return Result<JiraTaskLinkAgentPreview>.Failure(task.Error!);
+        }
+
+        var connector = await LoadJiraAsync(request.ConnectorId, ct).ConfigureAwait(false);
+        if (!connector.IsSuccess)
+        {
+            return Result<JiraTaskLinkAgentPreview>.Failure(connector.Error!);
+        }
+
+        var detail = await jira.GetIssueAsync(connector.Value, request.IssueKeyOrId, ct).ConfigureAwait(false);
+        if (!detail.IsSuccess)
+        {
+            return Result<JiraTaskLinkAgentPreview>.Failure(detail.Error!);
+        }
+
+        var duplicate = await db.TaskIssueLinks.AsNoTracking().AnyAsync(
+            l => l.TaskId == taskId && l.ConnectorId == connector.Value.Id && l.IssueId == detail.Value.Id && l.StatusFlag == PageIssueLinkStatus.Active, ct).ConfigureAwait(false);
+        if (duplicate)
+        {
+            return Result<JiraTaskLinkAgentPreview>.Failure(Duplicate);
+        }
+
+        return Result<JiraTaskLinkAgentPreview>.Success(new JiraTaskLinkAgentPreview(
+            taskId, task.Value.Title, task.Value.SpaceKey, connector.Value.Id, connector.Value.Name,
+            detail.Value.Id, detail.Value.Key, detail.Value.Summary, detail.Value.Status, detail.Value.IssueType, detail.Value.ProjectKey));
+    }
+
+    /// <summary>Agent prepare: authorize and resolve active link row (no mutation).</summary>
+    public async Task<Result<JiraTaskUnlinkAgentPreview>> ValidateUnlinkForAgentAsync(Guid taskId, Guid linkId, CancellationToken ct)
+    {
+        var task = await RequireTaskAsync(taskId, requireEdit: true, ct).ConfigureAwait(false);
+        if (!task.IsSuccess)
+        {
+            return Result<JiraTaskUnlinkAgentPreview>.Failure(task.Error!);
+        }
+
+        var link = await db.TaskIssueLinks.AsNoTracking()
+            .FirstOrDefaultAsync(l => l.Id == linkId && l.TaskId == taskId && l.StatusFlag == PageIssueLinkStatus.Active, ct).ConfigureAwait(false);
+        if (link is null)
+        {
+            return Result<JiraTaskUnlinkAgentPreview>.Failure(NotFound);
+        }
+
+        var connector = await db.IssueConnectors.AsNoTracking().FirstOrDefaultAsync(c => c.Id == link.ConnectorId, ct).ConfigureAwait(false);
+        var connectorName = connector?.Name ?? string.Empty;
+        return Result<JiraTaskUnlinkAgentPreview>.Success(new JiraTaskUnlinkAgentPreview(
+            taskId, task.Value.Title, task.Value.SpaceKey, linkId, link.ConnectorId, connectorName,
+            link.IssueKey, link.Summary, link.Status));
+    }
+
+    /// <summary>Agent prepare: same validation as <see cref="CreateIssueAsync"/> without Jira create or Raavi persist.</summary>
+    public async Task<Result<JiraTaskCreateIssueAgentPreview>> ValidateCreateIssueForAgentAsync(Guid taskId, CreateJiraIssueRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var task = await RequireTaskAsync(taskId, requireEdit: true, ct).ConfigureAwait(false);
+        if (!task.IsSuccess)
+        {
+            return Result<JiraTaskCreateIssueAgentPreview>.Failure(task.Error!);
+        }
+
+        var connector = await LoadJiraAsync(request.ConnectorId, ct).ConfigureAwait(false);
+        if (!connector.IsSuccess)
+        {
+            return Result<JiraTaskCreateIssueAgentPreview>.Failure(connector.Error!);
+        }
+
+        var projectKey = (request.ProjectKey ?? string.Empty).Trim();
+        if (projectKey.Length is 0 or > 64)
+        {
+            return Result<JiraTaskCreateIssueAgentPreview>.Failure(new Error("jira.project_invalid", "Project key is required.", ErrorKind.Validation));
+        }
+
+        var issueTypeId = (request.IssueTypeId ?? string.Empty).Trim();
+        if (issueTypeId.Length is 0 or > 64)
+        {
+            return Result<JiraTaskCreateIssueAgentPreview>.Failure(new Error("jira.issuetype_invalid", "Issue type id is required.", ErrorKind.Validation));
+        }
+
+        var summary = string.IsNullOrWhiteSpace(request.Summary) ? request.Quote?.Exact : request.Summary;
+        if (string.IsNullOrWhiteSpace(summary))
+        {
+            summary = task.Value.Title;
+        }
+
+        if (string.IsNullOrWhiteSpace(summary))
+        {
+            return Result<JiraTaskCreateIssueAgentPreview>.Failure(new Error("jira.summary_required", "A summary is required.", ErrorKind.Validation));
+        }
+
+        var types = await jira.IssueTypesAsync(connector.Value, projectKey, ct).ConfigureAwait(false);
+        if (!types.IsSuccess)
+        {
+            return Result<JiraTaskCreateIssueAgentPreview>.Failure(types.Error!);
+        }
+
+        if (!types.Value.Any(t => string.Equals(t.Id, issueTypeId, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Result<JiraTaskCreateIssueAgentPreview>.Failure(new Error("jira.issuetype_invalid", "Issue type is not valid for this project.", ErrorKind.Validation));
+        }
+
+        var description = BuildDescription(request.Description, request.AppendSourceTemplate != false, task.Value);
+        return Result<JiraTaskCreateIssueAgentPreview>.Success(new JiraTaskCreateIssueAgentPreview(
+            taskId, task.Value.Title, task.Value.SpaceKey, connector.Value.Id, connector.Value.Name,
+            projectKey, issueTypeId, summary.Trim(), description, request.AppendSourceTemplate != false));
+    }
+
     public async Task<Result<IReadOnlyList<TaskIssueLinkDto>>> ListForTaskAsync(Guid taskId, CancellationToken ct)
     {
         var scope = await tasks.ResolveAsync(taskId, requireEdit: false, ct).ConfigureAwait(false);

@@ -11,11 +11,12 @@ public static class KnowledgeRelationshipTypes
     public const string Documents = "Documents";
     public const string Implements = "Implements";
     public const string Supersedes = "Supersedes";
+    public const string TaggedWith = "TaggedWith";
     public const int MaxLength = 32;
 
     public static readonly HashSet<string> BuiltIn = new(StringComparer.OrdinalIgnoreCase)
     {
-        RelatedTo, References, DependsOn, Documents, Implements, Supersedes,
+        RelatedTo, References, DependsOn, Documents, Implements, Supersedes, TaggedWith,
     };
 
     public static string Normalize(string? value)
@@ -48,6 +49,7 @@ public static class KnowledgeTargetKinds
 {
     public const string Content = "Content";
     public const string ExternalIssue = "ExternalIssue";
+    public const string Label = "Label";
     public const int MaxLength = 32;
 
     public static string Normalize(string? value)
@@ -66,6 +68,11 @@ public static class KnowledgeTargetKinds
         if (string.Equals(v, ExternalIssue, StringComparison.OrdinalIgnoreCase))
         {
             return ExternalIssue;
+        }
+
+        if (string.Equals(v, Label, StringComparison.OrdinalIgnoreCase))
+        {
+            return Label;
         }
 
         return v;

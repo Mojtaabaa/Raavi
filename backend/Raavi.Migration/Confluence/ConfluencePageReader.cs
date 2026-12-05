@@ -94,7 +94,7 @@ public sealed class ConfluencePageReader(
     public async Task<Result<ConfluenceConnectionAdmin>> GetConnectionAdminAsync(CancellationToken cancellationToken)
     {
         var row = await db.ConfluenceConnections.AsNoTracking().FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        return Result<ConfluenceConnectionAdmin>.Success(row is null ? new ConfluenceConnectionAdmin(string.Empty, false) : new ConfluenceConnectionAdmin(row.BaseUrl, row.ProtectedToken is not null));
+        return Result<ConfluenceConnectionAdmin>.Success(row is null ? new ConfluenceConnectionAdmin(string.Empty, false) : ToAdmin(row));
     }
 
     public async Task<Result<ConfluenceConnectionAdmin>> UpdateConnectionAdminAsync(string? url, string? token, CancellationToken cancellationToken)
@@ -152,8 +152,11 @@ public sealed class ConfluencePageReader(
         }
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return Result<ConfluenceConnectionAdmin>.Success(new ConfluenceConnectionAdmin(row.BaseUrl, row.ProtectedToken is not null));
+        return Result<ConfluenceConnectionAdmin>.Success(ToAdmin(row));
     }
+
+    private static ConfluenceConnectionAdmin ToAdmin(TenantConfluenceConnection row) =>
+        new(row.BaseUrl, row.ProtectedToken is not null, row.LastDeltaSyncAt, row.ReadSyncSpaces(), row.ReadSyncKeyMap());
 
     private string? ResolveToken(string? accessToken, TenantConfluenceConnection? connection)
     {

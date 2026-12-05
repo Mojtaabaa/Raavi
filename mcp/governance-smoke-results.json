@@ -1,0 +1,12 @@
+{
+  "runAt": "2026-11-29T13:57:18.197Z",
+  "profile": "GovernanceAgent",
+  "configured": false,
+  "sections": [
+    {
+      "name": "config",
+      "ok": true,
+      "detail": "Not Tested — set RAAVI_VERIFY_BASE_URL and RAAVI_VERIFY_PAT (or RAAVI_BASE_URL / RAAVI_PAT)"
+    }
+  ]
+}

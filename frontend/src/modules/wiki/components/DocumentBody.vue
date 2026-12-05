@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import type { RaaviDoc } from '@/core/api/wiki'
 import RaaviEditor from '@/modules/editor/components/RaaviEditor.vue'
 import type { AnchorHighlight, TextQuote } from '@/modules/editor/extensions/commentAnchors'
@@ -6,11 +7,18 @@ import type { AnchorHighlight, TextQuote } from '@/modules/editor/extensions/com
 /** Read view of a page body: the editor schema in read-only mode. showLineNumbers adds a CSS counter to each top-level block. */
 withDefaults(defineProps<{ doc: RaaviDoc | null; anchors?: AnchorHighlight[] | null; activeAnchor?: string | null; showLineNumbers?: boolean }>(), { anchors: null, activeAnchor: null, showLineNumbers: false })
 defineEmits<{ quote: [quote: TextQuote | null]; activate: [id: string]; located: [ids: string[]] }>()
+
+const editorRef = ref<InstanceType<typeof RaaviEditor> | null>(null)
+
+defineExpose({
+  getPlainText: () => editorRef.value?.getDocumentPlainText() ?? '',
+})
 </script>
 
 <template>
   <div :class="['doc-body-wrap', { 'show-line-numbers': showLineNumbers }]">
     <RaaviEditor
+      ref="editorRef"
       :model-value="doc"
       :editable="false"
       :anchors="anchors"

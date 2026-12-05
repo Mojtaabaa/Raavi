@@ -11,17 +11,17 @@ namespace Raavi.Wiki.Application;
 
 public sealed record WfConditionDto(string Field, string Operator, string Value);
 
-public sealed record WfActionDto(string Type, string? Label, string? Recipients, string? Message);
+public sealed record WfActionDto(string Type, string? Label, string? Recipients, string? Message, Guid? WebhookId, string? ApprovalNote, string? ApprovalMode, Guid[]? ApprovalUserIds, Guid[]? ApprovalGroupIds);
 
 public sealed record WorkflowDto(
-    Guid Id, string SpaceKey, string SpaceName, string Name, bool Enabled, string Trigger, int? StaleDays, WfConditionDto[] Conditions, WfActionDto[] Actions,
+    Guid Id, string SpaceKey, string SpaceName, string Name, bool Enabled, string Trigger, int? StaleDays, bool ConditionsMatchAll, WfConditionDto[] Conditions, WfActionDto[] Actions, WfActionDto[] ElseActions,
     string? CreatedByName, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, int Revision);
 
 public sealed record WfConditionRequest(string? Field, string? Operator, string? Value);
 
-public sealed record WfActionRequest(string? Type, string? Label, string? Recipients, string? Message);
+public sealed record WfActionRequest(string? Type, string? Label, string? Recipients, string? Message, Guid? WebhookId, string? ApprovalNote, string? ApprovalMode, Guid[]? ApprovalUserIds, Guid[]? ApprovalGroupIds);
 
-public sealed record WorkflowRequest(string? Name, bool? Enabled, string? Trigger, int? StaleDays, WfConditionRequest[]? Conditions, WfActionRequest[]? Actions);
+public sealed record WorkflowRequest(string? Name, bool? Enabled, string? Trigger, int? StaleDays, bool? ConditionsMatchAll, WfConditionRequest[]? Conditions, WfActionRequest[]? Actions, WfActionRequest[]? ElseActions);
 
 public sealed record WorkflowRunDto(Guid Id, Guid EventId, string EventType, Guid? ContentId, string? ContentTitle, string Status, string Message, int Attempts, DateTimeOffset StartedAt, DateTimeOffset FinishedAt);
 
@@ -90,7 +90,7 @@ public sealed class WorkflowService(WikiDbContext db, SpaceService spaces, WikiA
             return Result<WorkflowDto>.Failure(parsed.Error!);
         }
 
-        var w = Workflow.Create(space.Space.Id, request.Name, request.Enabled ?? true, request.Trigger, request.StaleDays, parsed.Value.Conditions, parsed.Value.Actions, current.UserId, clock.UtcNow);
+        var w = Workflow.Create(space.Space.Id, request.Name, request.Enabled ?? true, request.Trigger, request.StaleDays, request.ConditionsMatchAll ?? true, parsed.Value.Conditions, parsed.Value.Actions, parsed.Value.ElseActions, current.UserId, clock.UtcNow);
         db.Workflows.Add(w);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Result<WorkflowDto>.Success(ToDto(w, space.Space, null));
@@ -117,7 +117,7 @@ public sealed class WorkflowService(WikiDbContext db, SpaceService spaces, WikiA
             return Result<WorkflowDto>.Failure(parsed.Error!);
         }
 
-        w.Update(request.Name, request.Enabled ?? w.Enabled, request.Trigger, request.StaleDays, parsed.Value.Conditions, parsed.Value.Actions, clock.UtcNow);
+        w.Update(request.Name, request.Enabled ?? w.Enabled, request.Trigger, request.StaleDays, request.ConditionsMatchAll ?? w.ConditionsMatchAll, parsed.Value.Conditions, parsed.Value.Actions, parsed.Value.ElseActions, clock.UtcNow);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Result<WorkflowDto>.Success(ToDto(w, space.Space, null));
     }
@@ -160,42 +160,59 @@ public sealed class WorkflowService(WikiDbContext db, SpaceService spaces, WikiA
         }).ToList());
     }
 
-    private static Result<(List<WfConditionInput> Conditions, List<WfActionInput> Actions)> Parse(WorkflowRequest request)
+    private static Result<(List<WfConditionInput> Conditions, List<WfActionInput> Actions, List<WfActionInput> ElseActions)> Parse(WorkflowRequest request)
     {
         var conditions = new List<WfConditionInput>();
         foreach (var c in request.Conditions ?? [])
         {
             if (!Enum.TryParse<WfField>(c.Field, true, out var field) || !Enum.TryParse<WfOperator>(c.Operator, true, out var op))
             {
-                return Result<(List<WfConditionInput>, List<WfActionInput>)>.Failure(new Error("workflow.condition_invalid", "The condition is not supported.", ErrorKind.Validation));
+                return Result<(List<WfConditionInput>, List<WfActionInput>, List<WfActionInput>)>.Failure(new Error("workflow.condition_invalid", "The condition is not supported.", ErrorKind.Validation));
             }
 
             conditions.Add(new WfConditionInput(field, op, c.Value));
         }
 
-        var actions = new List<WfActionInput>();
-        foreach (var a in request.Actions ?? [])
+        static Result<List<WfActionInput>> ParseActions(WfActionRequest[]? items, string errorCode)
         {
-            if (!Enum.TryParse<WfActionType>(a.Type, true, out var type))
+            var actions = new List<WfActionInput>();
+            foreach (var a in items ?? [])
             {
-                return Result<(List<WfConditionInput>, List<WfActionInput>)>.Failure(new Error("workflow.action_invalid", "The action is not supported.", ErrorKind.Validation));
-            }
-
-            WfRecipients? recipients = null;
-            if (!string.IsNullOrWhiteSpace(a.Recipients))
-            {
-                if (!Enum.TryParse<WfRecipients>(a.Recipients, true, out var r))
+                if (!Enum.TryParse<WfActionType>(a.Type, true, out var type))
                 {
-                    return Result<(List<WfConditionInput>, List<WfActionInput>)>.Failure(new Error("workflow.action_invalid", "The recipients are not supported.", ErrorKind.Validation));
+                    return Result<List<WfActionInput>>.Failure(new Error(errorCode, "The action is not supported.", ErrorKind.Validation));
                 }
 
-                recipients = r;
+                WfRecipients? recipients = null;
+                if (!string.IsNullOrWhiteSpace(a.Recipients))
+                {
+                    if (!Enum.TryParse<WfRecipients>(a.Recipients, true, out var r))
+                    {
+                        return Result<List<WfActionInput>>.Failure(new Error(errorCode, "The recipients are not supported.", ErrorKind.Validation));
+                    }
+
+                    recipients = r;
+                }
+
+                actions.Add(new WfActionInput(type, a.Label, recipients, a.Message, a.WebhookId, a.ApprovalNote, a.ApprovalMode, a.ApprovalUserIds, a.ApprovalGroupIds));
             }
 
-            actions.Add(new WfActionInput(type, a.Label, recipients, a.Message));
+            return Result<List<WfActionInput>>.Success(actions);
         }
 
-        return Result<(List<WfConditionInput>, List<WfActionInput>)>.Success((conditions, actions));
+        var primary = ParseActions(request.Actions, "workflow.action_invalid");
+        if (!primary.IsSuccess)
+        {
+            return Result<(List<WfConditionInput>, List<WfActionInput>, List<WfActionInput>)>.Failure(primary.Error!);
+        }
+
+        var elseActs = ParseActions(request.ElseActions, "workflow.else_action_invalid");
+        if (!elseActs.IsSuccess)
+        {
+            return Result<(List<WfConditionInput>, List<WfActionInput>, List<WfActionInput>)>.Failure(elseActs.Error!);
+        }
+
+        return Result<(List<WfConditionInput>, List<WfActionInput>, List<WfActionInput>)>.Success((conditions, primary.Value, elseActs.Value));
     }
 
     private async Task<Result<(Workflow Workflow, SpaceRights Space)>> LoadAsync(Guid id, bool track, CancellationToken ct)
@@ -217,8 +234,9 @@ public sealed class WorkflowService(WikiDbContext db, SpaceService spaces, WikiA
     }
 
     private static WorkflowDto ToDto(Workflow w, Space space, string? createdBy) => new(
-        w.Id, space.Key, space.Name, w.Name, w.Enabled, w.Trigger, w.StaleDays,
+        w.Id, space.Key, space.Name, w.Name, w.Enabled, w.Trigger, w.StaleDays, w.ConditionsMatchAll,
         w.Conditions.Select(c => new WfConditionDto(c.Field.ToString(), c.Operator.ToString(), c.Value)).ToArray(),
-        w.Actions.Select(a => new WfActionDto(a.Type.ToString(), a.Label, a.Recipients?.ToString(), a.Message)).ToArray(),
+        w.Actions.Select(a => new WfActionDto(a.Type.ToString(), a.Label, a.Recipients?.ToString(), a.Message, a.WebhookId, a.ApprovalNote, a.ApprovalMode?.ToString(), a.ApprovalUserIds, a.ApprovalGroupIds)).ToArray(),
+        w.ElseActions.Select(a => new WfActionDto(a.Type.ToString(), a.Label, a.Recipients?.ToString(), a.Message, a.WebhookId, a.ApprovalNote, a.ApprovalMode?.ToString(), a.ApprovalUserIds, a.ApprovalGroupIds)).ToArray(),
         createdBy, w.CreatedAt, w.UpdatedAt, w.Revision);
 }

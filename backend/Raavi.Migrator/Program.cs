@@ -7,6 +7,7 @@ using Raavi.Infrastructure.Logging;
 using Raavi.Identity;
 using Raavi.Identity.Persistence;
 using Raavi.AI;
+using Raavi.Agents;
 using Raavi.Integrations;
 using Raavi.Migration;
 using Raavi.Tenancy;
@@ -39,6 +40,7 @@ builder.Services.AddWikiModule(builder.Configuration);
 builder.Services.AddMigrationModule(builder.Configuration);
 builder.Services.AddAiModule(builder.Configuration);
 builder.Services.AddIntegrationsModule(builder.Configuration);
+builder.Services.AddAgentsModule(builder.Configuration);
 
 using var host = builder.Build();
 
@@ -49,6 +51,7 @@ await WikiMigrations.ApplyAsync(host.Services).ConfigureAwait(false);
 await Raavi.Migration.Persistence.MigrationMigrations.ApplyAsync(host.Services).ConfigureAwait(false);
 await Raavi.AI.Persistence.AiMigrations.ApplyAsync(host.Services).ConfigureAwait(false);
 await Raavi.Integrations.Persistence.IntegrationsMigrations.ApplyAsync(host.Services).ConfigureAwait(false);
+await Raavi.Agents.Persistence.AgentsMigrations.ApplyAsync(host.Services).ConfigureAwait(false);
 HangfireExtensions.InstallSchema(builder.Configuration.GetConnectionString("System")!);
 Console.WriteLine("Raavi database is up to date.");
 return 0;

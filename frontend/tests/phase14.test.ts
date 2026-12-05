@@ -36,7 +36,13 @@ describe('colour themes', () => {
     expect(choc['--p-surface-900']).toMatch(/^#[0-9a-f]{6}$/)
     const contrast = themeVariables(THEMES.find((t) => t.id === 'contrast')!)
     expect([contrast['--raavi-bg'], contrast['--raavi-text']]).toEqual(['#ffffff', '#000000'])
-    for (const t of THEMES) for (const v of Object.values(themeVariables(t))) expect(v).toMatch(/^#[0-9a-f]{6}$/) // only colours ever reach the document
+    const colorOnly = (v: string) => /^#[0-9a-f]{6}$/i.test(v)
+    for (const t of THEMES) {
+      for (const [key, v] of Object.entries(themeVariables(t))) {
+        if (key.includes('radius') || key.includes('shadow')) continue
+        expect(v).toSatisfy(colorOnly)
+      }
+    }
   })
 
   it('applies and removes a theme on the document (dark class, data-theme, no leftovers)', () => {

@@ -16,6 +16,8 @@ namespace Raavi.Wiki.Application;
 public sealed class PublicDocumentationAdminService(
     WikiDbContext db,
     SpaceService spaces,
+    WikiAuthorizer authz,
+    ContentProviderRegistry providers,
     IPublicReadAuthorizer publicAuth,
     ICurrentUser current,
     IClock clock,
@@ -132,20 +134,41 @@ public sealed class PublicDocumentationAdminService(
         return Result<IReadOnlyList<PublicPageMatrixItemDto>>.Success(rows);
     }
 
+    public async Task<Result<PagePublicAccessDto>> GetPagePublicAccessAsync(Guid contentId, CancellationToken ct)
+    {
+        var loaded = await LoadPageForPublicSettingsAsync(contentId, requireManage: false, ct).ConfigureAwait(false);
+        if (!loaded.IsSuccess)
+        {
+            return Result<PagePublicAccessDto>.Failure(loaded.Error!);
+        }
+
+        var (node, space, canManage) = loaded.Value;
+        var row = await db.PagePublicSettings.AsNoTracking().FirstOrDefaultAsync(p => p.Id == contentId, ct).ConfigureAwait(false);
+        return Result<PagePublicAccessDto>.Success(new PagePublicAccessDto(
+            row?.IsPublic ?? false,
+            row?.AllowSearchIndexing ?? true,
+            row?.MetaDescription,
+            space.Space.Key,
+            node.Slug,
+            PublicPagePaths.ShortPath(space.Space.Key, node.Slug),
+            node.CurrentVersionId != null,
+            canManage));
+    }
+
     public async Task<Result<PublicPageMatrixItemDto>> UpdatePageSettingsAsync(Guid contentId, UpdatePagePublicSettingsRequest body, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var node = await db.Nodes.FirstOrDefaultAsync(n => n.Id == contentId && n.ContentType == PageContentProvider.Type, ct).ConfigureAwait(false);
-        if (node is null || node.Status != ContentStatus.Current)
+        var loaded = await LoadPageForPublicSettingsAsync(contentId, requireManage: true, ct).ConfigureAwait(false);
+        if (!loaded.IsSuccess)
         {
-            return Result<PublicPageMatrixItemDto>.Failure(WikiErrors.ContentNotFound);
+            return Result<PublicPageMatrixItemDto>.Failure(loaded.Error!);
         }
 
-        var spaceKey = await db.Spaces.AsNoTracking().Where(s => s.Id == node.SpaceId).Select(s => s.Key).FirstAsync(ct).ConfigureAwait(false);
-        var space = await LoadAdministeredAsync(spaceKey, ct).ConfigureAwait(false);
-        if (!space.IsSuccess)
+        var (node, spaceRights, _) = loaded.Value;
+        var nodeTracked = await db.Nodes.FirstOrDefaultAsync(n => n.Id == contentId, ct).ConfigureAwait(false);
+        if (nodeTracked is null || nodeTracked.Status != ContentStatus.Current)
         {
-            return Result<PublicPageMatrixItemDto>.Failure(space.Error!);
+            return Result<PublicPageMatrixItemDto>.Failure(WikiErrors.ContentNotFound);
         }
 
         var now = clock.UtcNow;
@@ -157,18 +180,21 @@ public sealed class PublicDocumentationAdminService(
                 return Result<PublicPageMatrixItemDto>.Failure(CannotPublishUnpublishedWiki);
             }
 
-            if (await publicAuth.ViewRestrictionsBlockPublicAsync(contentId, ct).ConfigureAwait(false))
+            if (!options.Value.SimplePublicPages)
             {
-                return Result<PublicPageMatrixItemDto>.Failure(RestrictionsBlock);
-            }
+                if (await publicAuth.ViewRestrictionsBlockPublicAsync(contentId, ct).ConfigureAwait(false))
+                {
+                    return Result<PublicPageMatrixItemDto>.Failure(RestrictionsBlock);
+                }
 
-            await EnsurePortalEnabledForPublicPageAsync(space.Value.Space, userId, now, ct).ConfigureAwait(false);
+                await EnsurePortalEnabledForPublicPageAsync(spaceRights.Space, userId, now, ct).ConfigureAwait(false);
+            }
         }
 
         var row = await db.PagePublicSettings.FirstOrDefaultAsync(p => p.Id == contentId, ct).ConfigureAwait(false);
         if (row is null)
         {
-            row = PagePublicSettings.Create(space.Value.Space.TenantId, contentId, node.SpaceId);
+            row = PagePublicSettings.Create(spaceRights.Space.TenantId, contentId, nodeTracked.SpaceId);
             db.PagePublicSettings.Add(row);
         }
 
@@ -184,10 +210,10 @@ public sealed class PublicDocumentationAdminService(
 
         db.Publish(
             body.IsPublic ? WikiEventTypes.PublicPagePublished : WikiEventTypes.PublicPageUnpublished,
-            new WikiEvent(node.SpaceId, contentId, userId, node.Title, node.CurrentVersionNumber),
+            new WikiEvent(nodeTracked.SpaceId, contentId, userId, nodeTracked.Title, nodeTracked.CurrentVersionNumber),
             now);
 
-        var portal = await db.SpacePublicPortals.FirstOrDefaultAsync(p => p.Id == node.SpaceId, ct).ConfigureAwait(false);
+        var portal = await db.SpacePublicPortals.FirstOrDefaultAsync(p => p.Id == nodeTracked.SpaceId, ct).ConfigureAwait(false);
         if (portal is not null && portal.HomePageContentId == contentId && !body.IsPublic && wasPublic)
         {
             portal.Apply(
@@ -210,9 +236,9 @@ public sealed class PublicDocumentationAdminService(
         var blocked = await publicAuth.ViewRestrictionsBlockPublicAsync(contentId, ct).ConfigureAwait(false);
         return Result<PublicPageMatrixItemDto>.Success(new PublicPageMatrixItemDto(
             contentId,
-            node.Title,
-            node.Slug,
-            node.CurrentVersionId != null,
+            nodeTracked.Title,
+            nodeTracked.Slug,
+            nodeTracked.CurrentVersionId != null,
             row.IsPublic,
             row.AllowSearchIndexing,
             blocked,
@@ -284,11 +310,14 @@ public sealed class PublicDocumentationAdminService(
         var published = 0;
         var skipped = 0;
 
-        await EnsurePortalEnabledForPublicPageAsync(space.Value.Space, userId, now, ct).ConfigureAwait(false);
+        if (!options.Value.SimplePublicPages)
+        {
+            await EnsurePortalEnabledForPublicPageAsync(space.Value.Space, userId, now, ct).ConfigureAwait(false);
+        }
 
         foreach (var node in nodes)
         {
-            if (await publicAuth.ViewRestrictionsBlockPublicAsync(node.Id, ct).ConfigureAwait(false))
+            if (!options.Value.SimplePublicPages && await publicAuth.ViewRestrictionsBlockPublicAsync(node.Id, ct).ConfigureAwait(false))
             {
                 skipped++;
                 continue;
@@ -347,6 +376,40 @@ public sealed class PublicDocumentationAdminService(
                 userId,
                 now);
         }
+    }
+
+    private async Task<Result<(ContentNode Node, SpaceRights Space, bool CanManage)>> LoadPageForPublicSettingsAsync(
+        Guid contentId,
+        bool requireManage,
+        CancellationToken ct)
+    {
+        var node = await db.Nodes.AsNoTracking().FirstOrDefaultAsync(n => n.Id == contentId && n.ContentType == PageContentProvider.Type, ct).ConfigureAwait(false);
+        if (node is null || node.Status == ContentStatus.Trashed)
+        {
+            return Result<(ContentNode, SpaceRights, bool)>.Failure(WikiErrors.ContentNotFound);
+        }
+
+        var spaceKey = await db.Spaces.AsNoTracking().Where(s => s.Id == node.SpaceId).Select(s => s.Key).FirstAsync(ct).ConfigureAwait(false);
+        var space = await spaces.LoadAsync(spaceKey, requireView: true, ct).ConfigureAwait(false);
+        if (space is null)
+        {
+            return Result<(ContentNode, SpaceRights, bool)>.Failure(WikiErrors.ContentNotFound);
+        }
+
+        var provider = providers.Get(node.ContentType);
+        var rights = await authz.GetContentRightsAsync(node, space, provider, ct).ConfigureAwait(false);
+        if (!rights.CanView)
+        {
+            return Result<(ContentNode, SpaceRights, bool)>.Failure(WikiErrors.ContentNotFound);
+        }
+
+        var canManage = rights.CanRestrict || space.CanAdminister;
+        if (requireManage && !canManage)
+        {
+            return Result<(ContentNode, SpaceRights, bool)>.Failure(WikiErrors.Forbidden);
+        }
+
+        return Result<(ContentNode, SpaceRights, bool)>.Success((node, space, canManage));
     }
 
     private async Task<Result<SpaceRights>> LoadAdministeredAsync(string spaceKey, CancellationToken ct, bool track = false)

@@ -47,7 +47,7 @@ public sealed class RaaviDocumentTests
     public void Registry_loads_every_manifest_and_every_manifest_has_a_fixture()
     {
         var schema = EditorSchema.Current;
-        Assert.Equal(7, schema.Info.SchemaVersion);
+        Assert.Equal(8, schema.Info.SchemaVersion);
         Assert.True(schema.Manifests.Count >= 41);
         var onDisk = Directory.GetFiles(Path.Combine(RepoRoot, "schema", "editor", "extensions"), "*.json").Select(f => Path.GetFileNameWithoutExtension(f)!).Order().ToList();
         Assert.Equal(onDisk, schema.Manifests.Select(m => m.Id).Order().ToList()); // embedded == repository
@@ -88,7 +88,6 @@ public sealed class RaaviDocumentTests
     [InlineData("""{"type":"doc","content":[{"type":"panel","attrs":{"type":"rainbow"},"content":[{"type":"paragraph"}]}]}""")]
     [InlineData("""{"type":"doc","content":[{"type":"image","attrs":{"attachmentId":"../../etc/passwd"}}]}""")]
     [InlineData("""{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"a","marks":[{"type":"textStyle","attrs":{"color":"red;background:url(x)"}}]}]}]}""")]
-    [InlineData("""{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":""}]}]}""")]
     [InlineData("""{"type":"doc","content":[{"type":"horizontalRule","content":[{"type":"paragraph"}]}]}""")]
     [InlineData("""{"type":"doc","content":[{"type":"paragraph","html":"<b>x</b>"}]}""")]
     public void Invalid_documents_are_rejected(string doc)
@@ -115,7 +114,7 @@ public sealed class RaaviDocumentTests
         var v1 = """{"schema":"raavi.doc","schemaVersion":1,"doc":{"type":"doc","content":[{"type":"paragraph","attrs":{"dir":"rtl"},"content":[{"type":"text","text":"سلام"}]}]}}""";
         var doc = RaaviDocument.Parse(v1);
         var root = JsonNode.Parse(doc.Json)!;
-        Assert.Equal(7, root["schemaVersion"]!.GetValue<int>());
+        Assert.Equal(8, root["schemaVersion"]!.GetValue<int>());
         var attrs = root["doc"]!["content"]![0]!["attrs"]!;
         Assert.Equal("rtl", attrs["dir"]!.GetValue<string>());
         Assert.Null(attrs["textAlign"]);
@@ -208,10 +207,19 @@ public sealed class RaaviDocumentTests
             }).Build());
         Assert.True(LinkPathRewrites.TryRewrite("vianna/UI/TMS/Personnel/Current-classes.html", out var url));
         Assert.Equal("https://svn.viannacloud.ir/UI/TMS/Personnel/Current-classes.html", url);
+        Assert.False(LinkPathRewrites.TryRewrite("vianna", out _));
         var doc = Doc(D(P("""{"type":"text","text":"file","marks":[{"type":"link","attrs":{"href":"vianna/UI/a.html"}}]}""")));
         var html = new DocumentHtmlRenderer().Render(doc.Doc, new Dictionary<Guid, string>());
         Assert.Contains("href=\"https://svn.viannacloud.ir/UI/a.html\"", html, StringComparison.Ordinal);
         Assert.DoesNotContain("href=\"vianna/", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Absolute_jira_browse_urls_rewrite_to_templar_base()
+    {
+        var rules = new[] { new LinkPathRewrites.Rule("jira.viannacloud.ir/browse", "https://templar.viannacloud.ir/browse") };
+        Assert.True(LinkPathRewrites.TryRewrite(rules, "http://jira.viannacloud.ir/browse/LMS-126", out var url));
+        Assert.Equal("https://templar.viannacloud.ir/browse/LMS-126", url);
     }
 
     [Theory]

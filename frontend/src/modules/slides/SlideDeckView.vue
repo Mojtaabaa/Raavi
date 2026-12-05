@@ -10,6 +10,8 @@ import InputText from 'primevue/inputtext'
 import { slidesApi, type SlideDeck, type SlideDirection, type SlideLayout } from '@/core/api/slides'
 import { errorMessage } from '@/core/api/errors'
 import SlideCanvas from './SlideCanvas.vue'
+import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
+import { slideToHandoffText, slidesDeckToHandoffText, type HandoffContentType } from '@/modules/handoff/services/contentPrep'
 
 /**
  * One slide deck (Phase 9d). The whole deck is edited locally and saved as one document (one ETag); slides can be added, reordered and
@@ -156,6 +158,22 @@ function onKey(event: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
+const handoffOpen = ref(false)
+const handoffModes = computed((): HandoffContentType[] => (slides.value.length ? ['slide', 'page', 'custom'] : ['custom']))
+
+function handoffContent(mode: HandoffContentType): string {
+  if (!deck.value) return ''
+  const deckTitle = title.value.trim() || deck.value.title
+  if (mode === 'slide') {
+    const s = current.value
+    return s ? slideToHandoffText(s) : ''
+  }
+  if (mode === 'page') {
+    return slidesDeckToHandoffText(deckTitle, slides.value)
+  }
+  return ''
+}
+
 onBeforeRouteLeave(() => !dirty.value || window.confirm(t('slides.unsaved')))
 </script>
 
@@ -176,6 +194,7 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm(t('slides.unsaved')))
         <Button icon="pi pi-play" severity="secondary" :label="t('slides.present')" :disabled="slides.length === 0" data-testid="present" @click="present" />
         <Button as="a" :href="slidesApi.exportUrl(deck.id)" icon="pi pi-download" text :label="t('slides.exportPptx')" :disabled="dirty" data-testid="export-pptx" />
         <Button as="a" :href="printHref" target="_blank" rel="noopener" icon="pi pi-file-pdf" text :label="t('slides.exportPdf')" :disabled="dirty" data-testid="export-pdf" />
+        <Button icon="pi pi-external-link" text :label="t('handoff.button')" :disabled="slides.length === 0" data-testid="slides-handoff" @click="handoffOpen = true" />
       </div>
     </header>
     <p v-if="dirty" class="muted" role="status" data-testid="unsaved">{{ t('slides.exportAfterSave') }}</p>
@@ -232,6 +251,14 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm(t('slides.unsaved')))
         <Button icon="pi pi-times" text rounded severity="contrast" :aria-label="t('slides.exitPresent')" data-testid="exit-present" @click="presenting = false" />
       </div>
     </div>
+
+    <AiHandoffDialog
+      v-model:visible="handoffOpen"
+      :modes="handoffModes"
+      :space-key="deck.spaceKey"
+      :content-title="t('handoff.slidesSource', { title: title.trim() || deck.title })"
+      :get-content="handoffContent"
+    />
   </section>
 </template>
 

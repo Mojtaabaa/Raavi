@@ -89,7 +89,15 @@ public sealed class ContentImporter(WikiDbContext db, IClock clock) : IContentIm
             }
 
             var first = parsed[0];
-            node = ContentNode.Create(request.SpaceId, parentId, PageContentProvider.Type, first.Title, request.Position, request.ActorId, first.Version.CreatedAt);
+            var contentType = string.Equals(request.ContentType, BlogPostContentProvider.Type, StringComparison.Ordinal)
+                ? BlogPostContentProvider.Type
+                : PageContentProvider.Type;
+            if (contentType == BlogPostContentProvider.Type)
+            {
+                parentId = null;
+            }
+
+            node = ContentNode.Create(request.SpaceId, parentId, contentType, first.Title, request.Position, request.ActorId, first.Version.CreatedAt);
             node.MarkImported(request.SourceSystem, request.SourceId, request.SourceUrl, first.Version.CreatedAt, parsed[^1].Version.CreatedAt);
             db.Nodes.Add(node);
             db.ContentGovernance.Add(ContentGovernance.CreateForNew(node.Id, request.ActorId, node.Status, clock.UtcNow));
@@ -373,7 +381,7 @@ public sealed class ContentImporter(WikiDbContext db, IClock clock) : IContentIm
 
             try
             {
-                var body = RaaviDocument.Parse($"{{\"schema\":\"raavi.doc\",\"schemaVersion\":{RaaviDocument.CurrentSchemaVersion},\"doc\":{c.DocJson}}}");
+                var body = ParseImportedDocJson(c.DocJson);
                 Comment? root = null;
                 if (c.ParentSourceId is not null)
                 {
@@ -440,6 +448,21 @@ public sealed class ContentImporter(WikiDbContext db, IClock clock) : IContentIm
         var pages = await db.Nodes.CountAsync(n => n.SourceSystem == sourceSystem && n.SpaceId == spaceId, cancellationToken).ConfigureAwait(false);
         var versions = await (from v in db.PageVersions join c in db.Nodes on v.ContentId equals c.Id where c.SourceSystem == sourceSystem && c.SpaceId == spaceId select v.Id).CountAsync(cancellationToken).ConfigureAwait(false);
         return new ImportedCounts(pages, versions);
+    }
+
+    public async Task<IReadOnlyDictionary<string, Guid>> ImportedPageIdsBySourceAsync(string sourceSystem, CancellationToken cancellationToken)
+    {
+        var rows = await db.Nodes.AsNoTracking()
+            .Where(n => n.SourceSystem == sourceSystem && n.ContentType == "page" && n.SourceId != null)
+            .Select(n => new { n.SourceId, n.Id })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var map = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            map.TryAdd(row.SourceId!, row.Id);
+        }
+
+        return map;
     }
 
     public async Task<LinkPassResult> ResolveLinksAsync(string sourceSystem, CancellationToken cancellationToken)
@@ -592,5 +615,17 @@ public sealed class ContentImporter(WikiDbContext db, IClock clock) : IContentIm
         }
 
         return (space, title);
+    }
+
+    private static RaaviDocument ParseImportedDocJson(string docJson)
+    {
+        var trimmed = docJson.AsSpan().TrimStart();
+        if (trimmed.StartsWith("{\"schema\"", StringComparison.Ordinal))
+        {
+            return RaaviDocument.Parse(docJson);
+        }
+
+        return RaaviDocument.Parse(
+            $"{{\"schema\":\"raavi.doc\",\"schemaVersion\":{RaaviDocument.CurrentSchemaVersion},\"doc\":{docJson}}}");
     }
 }

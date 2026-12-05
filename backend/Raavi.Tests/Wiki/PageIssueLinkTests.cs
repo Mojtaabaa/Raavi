@@ -1,5 +1,9 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Raavi.Application.Abstractions.Tenancy;
+using Raavi.Infrastructure.Tenancy;
+using Raavi.Integrations.Connectors;
 using Raavi.Tests.Infrastructure;
 using static Raavi.Tests.Wiki.WikiTestKit;
 
@@ -107,5 +111,56 @@ public sealed class PageIssueLinkTests(SqlServerFixture fx)
             (await admin.GetJsonAsync($"api/v1/content/{pageId}/relationships")).EnumerateArray(),
             r => r.GetProperty("origin").GetString() == "Integration" && r.GetProperty("sourceSystem").GetString() == "jira");
         Assert.Contains(fx.Tracker.Received, r => r.Method == "POST" && r.Url.AbsolutePath.EndsWith("/rest/api/2/issue", StringComparison.Ordinal));
+    }
+
+    /// <summary>Confluence migration runs in Hangfire with no <see cref="ICurrentUser"/>; Jira link import must not depend on <see cref="IPageTextReader"/>.</summary>
+    [Fact]
+    public async Task ImportFromMigration_creates_links_without_an_interactive_user_session()
+    {
+        fx.Tracker.Reset();
+        fx.Tracker.Respond = req =>
+        {
+            var path = req.Url.AbsolutePath;
+            if (path.Contains("/issue/WIKI-9", StringComparison.Ordinal) || path.Contains("/issue/10001", StringComparison.Ordinal))
+            {
+                return (HttpStatusCode.OK, """{"id":"10001","key":"WIKI-9","fields":{"summary":"Imported","status":{"name":"Open"},"issuetype":{"name":"Task"},"project":{"key":"WIKI"},"priority":{"name":"Medium"},"assignee":null,"created":"2026-11-01T00:00:00.000+0000","updated":"2026-11-01T00:00:00.000+0000"}}""");
+            }
+
+            if (path.Contains("/remotelink", StringComparison.Ordinal))
+            {
+                return req.Method == "GET" ? (HttpStatusCode.OK, "[]") : (HttpStatusCode.Created, """{"id":"9001"}""");
+            }
+
+            return (HttpStatusCode.NotFound, "{}");
+        };
+
+        var (tenant, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var adminId = (await admin.GetJsonAsync("api/v1/auth/me")).GetProperty("id").GetGuid();
+        using (var c = await admin.PostAsync("api/v1/integrations/connectors", new { name = "Jira DC", kind = "Jira", baseUrl = "https://jira.example.test", token = "jira-token" }))
+        {
+            await ReadAsync(c);
+        }
+
+        var connectorId = (await admin.GetJsonAsync("api/v1/integrations/jira/connectors")).EnumerateArray().First().GetProperty("id").GetGuid();
+        var space = await CreateSpaceAsync(admin);
+        var key = space.GetProperty("key").GetString()!;
+        var page = await CreatePageAsync(admin, key, "Migrated spec");
+        var pageId = Id(page);
+        using (var pub = await admin.PostAsync($"api/v1/content/{pageId}/publish", new { }))
+        {
+            _ = pub.StatusCode;
+        }
+
+        using var scope = fx.Api.Services.GetRequiredService<ITenantScopeFactory>().CreateScope(
+            new ResolvedTenant(tenant.Id, tenant.Code, tenant.Slug, TenantResolutionSource.BackgroundJob, null));
+        await using (scope.ConfigureAwait(false))
+        {
+            var links = scope.ServiceProvider.GetRequiredService<PageIssueLinkService>();
+            var result = await links.ImportFromMigrationAsync(adminId, pageId, connectorId, ["WIKI-9"], CancellationToken.None);
+            Assert.Equal(1, result.Linked);
+            Assert.Equal(0, result.Failed);
+        }
+
+        Assert.Single((await admin.GetJsonAsync($"api/v1/pages/{pageId}/jira-links")).EnumerateArray());
     }
 }

@@ -1,5 +1,7 @@
 # EKOS Roadmap
 
+> **Execution master (P0–P8, feature IDs):** [`docs/product/MASTER_ROADMAP_EKOS.md`](../product/MASTER_ROADMAP_EKOS.md) — updated 2026-11-30.
+
 Aligned with request Phases 0–5, remapped onto **what already exists**. Stage B starts only after PO approval of Stage A.
 
 ## Phase 0 — Foundation (this Stage A) ✅ docs

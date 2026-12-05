@@ -19,7 +19,7 @@ public sealed record PageExportResult(byte[] Data, string FileName, string Conte
 /// <c>@media print</c> styles; the caller downloads it and the browser/OS prints to PDF.
 /// Word export uses DocumentFormat.OpenXml.
 /// </summary>
-public sealed class PageExportService(WikiDbContext db, WikiAuthorizer authz, DocumentHtmlRenderer renderer)
+public sealed class PageExportService(WikiDbContext db, WikiAuthorizer authz, DocumentHtmlRenderer renderer, LinkPathRewriteCatalog pathRewrites)
 {
     public async Task<Result<PageExportResult>> ExportPageAsync(Guid contentId, string format, CancellationToken ct)
     {
@@ -55,7 +55,8 @@ public sealed class PageExportService(WikiDbContext db, WikiAuthorizer authz, Do
                 .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         }
 
-        var html = RenderPageHtml(page.Title, contentJson);
+        var rules = await pathRewrites.RulesAsync(ct).ConfigureAwait(false);
+        var html = RenderPageHtml(page.Title, contentJson, rules);
 
         return format.ToLowerInvariant() switch
         {
@@ -64,7 +65,7 @@ public sealed class PageExportService(WikiDbContext db, WikiAuthorizer authz, Do
         };
     }
 
-    private string RenderPageHtml(string title, string? contentJson)
+    private string RenderPageHtml(string title, string? contentJson, IReadOnlyList<LinkPathRewrites.Rule> rules)
     {
         try
         {
@@ -74,7 +75,7 @@ public sealed class PageExportService(WikiDbContext db, WikiAuthorizer authz, Do
             }
 
             var doc = System.Text.Json.JsonSerializer.Deserialize<JsonObject>(contentJson);
-            return doc is not null ? renderer.Render(doc) : string.Empty;
+            return doc is not null ? renderer.Render(doc, pathRewrites: rules) : string.Empty;
         }
         catch
         {

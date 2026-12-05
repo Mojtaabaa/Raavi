@@ -1,0 +1,4 @@
+Templar.Jira.Api
+Templar.Jira.Core
+Templar.Jira.Infrastructure
+Templar.Jira.Tests

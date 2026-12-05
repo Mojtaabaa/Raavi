@@ -1,15 +1,18 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Content;
 using Raavi.Application.Abstractions.Identity;
 using Raavi.Application.Abstractions.Search;
+using Raavi.Application.Abstractions.Tenancy;
 using Raavi.Application.Abstractions.Time;
 using Raavi.Application.Common;
 using Raavi.Domain.Common;
 using Raavi.Infrastructure.Http;
 using Raavi.Wiki.ContentTypes;
 using Raavi.Wiki.Domain;
+using Raavi.Wiki.Editor;
 using Raavi.Wiki.Persistence;
 using Raavi.Wiki.Security;
 
@@ -28,6 +31,10 @@ public sealed class PageService(
     IPrincipalDirectory directory,
     ICurrentUser current,
     IClock clock,
+    LinkPathRewriteCatalog pathRewrites,
+    IAclRevisionService aclRevision,
+    ShareLinkService shareLinks,
+    LabelKnowledgeRelationshipSync labelRelationships,
     IFullTextIndex? index = null)
 {
     public SpaceService Spaces => spaces;
@@ -53,17 +60,22 @@ public sealed class PageService(
         }
 
         var principal = await authz.PrincipalAsync(ct).ConfigureAwait(false);
+        var userId = current.UserId;
         var children = await db.Nodes.AsNoTracking()
-            .Where(n => n.SpaceId == space.Space.Id && n.ParentId == parentId && n.Status == ContentStatus.Current)
+            .Where(n => n.SpaceId == space.Space.Id && n.ParentId == parentId
+                && (n.ContentType == PageContentProvider.Type || n.ContentType == FolderContentProvider.Type)
+                && (n.Status == ContentStatus.Current || (n.Status == ContentStatus.Draft && n.CreatedBy == userId)))
             .OrderBy(n => n.Position).ThenBy(n => n.Title)
-            .Select(n => new { n.Id, n.ParentId, n.ContentType, n.Title, n.Slug, n.Position, n.Revision })
+            .Select(n => new { n.Id, n.ParentId, n.ContentType, n.Title, n.Slug, n.Position, n.Revision, n.Status })
             .ToListAsync(ct).ConfigureAwait(false);
 
         // The parent is visible, so a child is visible iff its own View restrictions admit the caller.
         var visible = await authz.FilterByViewRestrictionsAsync(principal, children.Select(c => c.Id).ToList(), ct).ConfigureAwait(false);
         var visibleIds = children.Where(c => visible.Contains(c.Id)).Select(c => c.Id).ToList();
         var grandChildren = await db.Nodes.AsNoTracking()
-            .Where(n => n.ParentId != null && visibleIds.Contains(n.ParentId.Value) && n.Status == ContentStatus.Current)
+            .Where(n => n.ParentId != null && visibleIds.Contains(n.ParentId.Value)
+                && (n.ContentType == PageContentProvider.Type || n.ContentType == FolderContentProvider.Type)
+                && (n.Status == ContentStatus.Current || (n.Status == ContentStatus.Draft && n.CreatedBy == userId)))
             .Select(n => new { n.Id, ParentId = n.ParentId!.Value })
             .ToListAsync(ct).ConfigureAwait(false);
         var visibleGrandChildren = await authz.FilterByViewRestrictionsAsync(principal, grandChildren.Select(g => g.Id).ToList(), ct).ConfigureAwait(false);
@@ -71,7 +83,7 @@ public sealed class PageService(
 
         return Result<IReadOnlyList<TreeNodeDto>>.Success(children
             .Where(c => visible.Contains(c.Id))
-            .Select(c => new TreeNodeDto(c.Id, c.ParentId, c.ContentType, c.Title, c.Slug, c.Position, parentsWithChildren.Contains(c.Id), c.Revision))
+            .Select(c => new TreeNodeDto(c.Id, c.ParentId, c.ContentType, c.Title, c.Slug, c.Position, parentsWithChildren.Contains(c.Id), c.Revision, c.Status == ContentStatus.Draft))
             .ToList());
     }
 
@@ -161,6 +173,7 @@ public sealed class PageService(
         }
 
         RaaviDocument? body = null;
+        string? recordKind = null;
         if (provider.Capabilities.HasFlag(ContentTypeCapabilities.Versioned))
         {
             if (request.TemplateId is { } templateId)
@@ -171,6 +184,7 @@ public sealed class PageService(
                     return Result<PageDto>.Failure(WikiErrors.TemplateNotFound);
                 }
 
+                recordKind = KnowledgeRecordKinds.FromSystemTemplateKey(KnowledgeSystemTemplates.TryParseKey(template.Description));
                 body = RaaviDocument.Parse(template.ContentJson);
             }
             else
@@ -201,7 +215,7 @@ public sealed class PageService(
             ? ContentNode.CreateDraft(space.Space.Id, request.ParentId, type, request.Title, position, userId, now)
             : ContentNode.Create(space.Space.Id, request.ParentId, type, request.Title, position, userId, now);
         db.Nodes.Add(node);
-        db.ContentGovernance.Add(ContentGovernance.CreateForNew(node.Id, userId, node.Status, now));
+        db.ContentGovernance.Add(ContentGovernance.CreateForNew(node.Id, userId, node.Status, now, recordKind));
         db.Closure.Add(ContentClosure.Link(node.Id, node.Id, 0));
         if (request.ParentId is { } p)
         {
@@ -582,7 +596,85 @@ public sealed class PageService(
 
         db.Publish(WikiEventTypes.ContentRestrictionsChanged, new WikiEvent(space.Space.Id, id, current.UserId, node.Title, null), clock.UtcNow);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await aclRevision.BumpAsync(ct).ConfigureAwait(false);
+        await shareLinks.RevokeForContentAsync(id, ct).ConfigureAwait(false);
         return await GetRestrictionsAsync(id, ct).ConfigureAwait(false);
+    }
+
+    // ── Content grants (Edit / Comment overrides) ────────────────────────────────────────────
+
+    private static readonly PermissionAction[] ContentGrantActions = [PermissionAction.Edit, PermissionAction.Comment];
+
+    public async Task<Result<ContentGrantsDto>> GetContentGrantsAsync(Guid id, CancellationToken ct)
+    {
+        var loaded = await LoadAsync(id, track: false, ct, allowAdministratorRecovery: true).ConfigureAwait(false);
+        if (!loaded.IsSuccess)
+        {
+            return Result<ContentGrantsDto>.Failure(loaded.Error!);
+        }
+
+        if (!loaded.Value.Rights.CanRestrict)
+        {
+            return Result<ContentGrantsDto>.Failure(WikiErrors.Forbidden);
+        }
+
+        var grants = await db.Grants.AsNoTracking()
+            .Where(g => g.Scope == PermissionScope.Content && g.ContentId == id)
+            .ToListAsync(ct).ConfigureAwait(false);
+        var described = await DescribeContentGrantsAsync(grants, ct).ConfigureAwait(false);
+        return Result<ContentGrantsDto>.Success(new ContentGrantsDto(described));
+    }
+
+    public async Task<Result<ContentGrantsDto>> ReplaceContentGrantsAsync(Guid id, ReplaceGrantsRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var loaded = await LoadAsync(id, track: false, ct, allowAdministratorRecovery: true).ConfigureAwait(false);
+        if (!loaded.IsSuccess)
+        {
+            return Result<ContentGrantsDto>.Failure(loaded.Error!);
+        }
+
+        if (!loaded.Value.Rights.CanRestrict)
+        {
+            return Result<ContentGrantsDto>.Failure(WikiErrors.Forbidden);
+        }
+
+        var wanted = (request.Grants ?? []).Distinct().ToList();
+        if (wanted.Any(g => !ContentGrantActions.Contains(g.Action)))
+        {
+            return Result<ContentGrantsDto>.Failure(WikiErrors.ActionNotAllowed);
+        }
+
+        var validation = await spaces.ValidateSubjectsAsync(wanted.Select(g => (g.SubjectType, g.SubjectId)), ct).ConfigureAwait(false);
+        if (!validation.IsSuccess)
+        {
+            return Result<ContentGrantsDto>.Failure(validation.Error!);
+        }
+
+        var existing = await db.Grants.Where(g => g.Scope == PermissionScope.Content && g.ContentId == id).ToListAsync(ct).ConfigureAwait(false);
+        db.Grants.RemoveRange(existing);
+        foreach (var g in wanted)
+        {
+            db.Grants.Add(PermissionGrant.ForContent(id, g.SubjectType, g.SubjectId, g.Action, g.Effect));
+        }
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await aclRevision.BumpAsync(ct).ConfigureAwait(false);
+        await shareLinks.RevokeForContentAsync(id, ct).ConfigureAwait(false);
+        return await GetContentGrantsAsync(id, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<GrantDto>> DescribeContentGrantsAsync(IReadOnlyCollection<PermissionGrant> grants, CancellationToken ct)
+    {
+        var users = await directory.GetUserNamesAsync(grants.Where(g => g.SubjectType == PermissionSubjectType.User).Select(g => g.SubjectId!.Value).ToList(), ct).ConfigureAwait(false);
+        var groups = await directory.GetGroupNamesAsync(grants.Where(g => g.SubjectType == PermissionSubjectType.Group).Select(g => g.SubjectId!.Value).ToList(), ct).ConfigureAwait(false);
+        return grants.Select(g => new GrantDto(
+            g.SubjectType, g.SubjectId, g.SubjectType switch
+            {
+                PermissionSubjectType.User => users.GetValueOrDefault(g.SubjectId!.Value),
+                PermissionSubjectType.Group => groups.GetValueOrDefault(g.SubjectId!.Value),
+                _ => null,
+            }, g.Action, g.Effect)).ToList();
     }
 
     // ── Labels ─────────────────────────────────────────────────────────────────────────────────
@@ -620,6 +712,7 @@ public sealed class PageService(
             }
 
             db.ContentLabels.Add(ContentLabel.Create(id, label.Id, current.UserId, clock.UtcNow));
+            await labelRelationships.UpsertAsync(id, label.Slug, label.DisplayName, current.UserId, ct).ConfigureAwait(false);
             db.Publish(WikiEventTypes.ContentLabelAdded, new WikiEvent(loaded.Value.Space.Space.Id, id, current.UserId, loaded.Value.Node.Title, null), clock.UtcNow);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
@@ -644,10 +737,11 @@ public sealed class PageService(
         var link = await (from cl in db.ContentLabels
                           join l in db.Labels on cl.LabelId equals l.Id
                           where cl.ContentId == id && l.Name == normalized
-                          select cl).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+                          select new { cl, Slug = l.Slug }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
         if (link is not null)
         {
-            db.ContentLabels.Remove(link);
+            db.ContentLabels.Remove(link.cl);
+            await labelRelationships.RemoveAsync(id, link.Slug, ct).ConfigureAwait(false);
             db.Publish(WikiEventTypes.ContentLabelRemoved, new WikiEvent(loaded.Value.Space.Space.Id, id, current.UserId, loaded.Value.Node.Title, null), clock.UtcNow);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
@@ -781,7 +875,18 @@ public sealed class PageService(
                 .FirstAsync(ct).ConfigureAwait(false);
             publishedChangeSummary = versionRow.ChangeSummary;
             // Lazy migration (EDITOR_ARCHITECTURE.md §4): older schema versions are upgraded in memory; versions stay immutable.
-            using var doc = JsonDocument.Parse(RaaviDocument.Parse(versionRow.ContentJson).Json);
+            var parsed = RaaviDocument.Parse(versionRow.ContentJson);
+            var rules = await pathRewrites.RulesAsync(ct).ConfigureAwait(false);
+            var displayDoc = rules.Count > 0
+                ? DocumentDisplayEnricher.Enrich(parsed.Doc.DeepClone().AsObject(), rules)
+                : parsed.Doc;
+            var envelope = new JsonObject
+            {
+                ["schema"] = RaaviDocument.SchemaName,
+                ["schemaVersion"] = RaaviDocument.CurrentSchemaVersion,
+                ["doc"] = displayDoc.DeepClone(),
+            };
+            using var doc = JsonDocument.Parse(envelope.ToJsonString());
             body = doc.RootElement.Clone();
         }
 
@@ -809,7 +914,7 @@ public sealed class PageService(
             gov.OwnerUserId, names.GetValueOrDefault(gov.OwnerUserId), gov.ReviewOwnerUserId,
             gov.ReviewOwnerUserId is { } roid ? names.GetValueOrDefault(roid) : null,
             gov.ReviewAt, gov.LastReviewedAt, gov.Classification, gov.LifecycleStatus,
-            gov.ReviewAt is { } due && due <= now);
+            gov.ReviewAt is { } due && due <= now, gov.RecordKind);
         return new PageDto(
             node.Id, space.Id, space.Key, space.Name, node.ParentId, node.ContentType, node.Title, node.Slug, node.Status, body,
             node.CurrentVersionNumber, publishedChangeSummary, await LabelsOfAsync(node.Id, ct).ConfigureAwait(false), crumbs, restricted,

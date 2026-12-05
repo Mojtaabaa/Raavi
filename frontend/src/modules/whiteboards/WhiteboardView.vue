@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
+import { whiteboardToHandoffText, type HandoffContentType } from '@/modules/handoff/services/contentPrep'
 import { useI18n } from 'vue-i18n'
 import { useEntityCrumbs } from '@/core/navigation/useEntityCrumbs'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
+import CollectionPickerDialog from '@/modules/wiki/components/CollectionPickerDialog.vue'
+import { useFeatureStore } from '@/stores/features'
 import InputText from 'primevue/inputtext'
 import { whiteboardsApi, type BoardElement, type BoardGridStyle, type Whiteboard } from '@/core/api/whiteboards'
 import { errorMessage } from '@/core/api/errors'
@@ -33,6 +37,8 @@ const router = useRouter()
 const toast = useToast()
 const confirm = useConfirm()
 const auth = useAuthStore()
+const features = useFeatureStore()
+const collectionPickerOpen = ref(false)
 
 const tools: { id: Tool; icon: string }[] = [
   { id: 'select', icon: 'pi pi-arrow-up-left' },
@@ -611,6 +617,22 @@ function onKey(event: KeyboardEvent) {
   event.preventDefault()
 }
 
+const handoffOpen = ref(false)
+
+const handoffModes = computed((): HandoffContentType[] =>
+  selectedIds.value.length ? ['selection', 'page', 'custom'] : ['page', 'custom'],
+)
+
+function handoffContent(mode: HandoffContentType): string {
+  if (!board.value) return ''
+  return whiteboardToHandoffText({
+    title: title.value.trim() || board.value.title,
+    description: description.value || board.value.description,
+    elements: elements.value,
+    selectedIds: mode === 'selection' ? selectedIds.value : null,
+  })
+}
+
 onBeforeUnmount(() => {
   autosave.cancel()
   leaveLive()
@@ -642,8 +664,20 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm(t('whiteboards.unsaved')
         <Button icon="pi pi-image" text :label="t('whiteboards.exportPng')" data-testid="export-png" @click="exportPng" />
         <Button as="a" :href="whiteboardsApi.exportUrl(board.id)" icon="pi pi-download" text :label="t('whiteboards.exportSvg')" :disabled="dirty" data-testid="export-svg" />
         <Button as="a" :href="whiteboardsApi.exportJsonUrl(board.id)" icon="pi pi-file" text :label="t('whiteboards.exportJson')" :disabled="dirty" data-testid="export-json" />
+        <Button
+          v-if="features.on('Wiki')"
+          icon="pi pi-folder-plus"
+          text
+          rounded
+          size="small"
+          :aria-label="t('collections.addToCollection')"
+          data-testid="whiteboard-add-collection"
+          @click="collectionPickerOpen = true"
+        />
+        <Button icon="pi pi-external-link" text :label="t('handoff.button')" data-testid="whiteboard-handoff" @click="handoffOpen = true" />
       </div>
     </header>
+    <CollectionPickerDialog v-if="board" v-model:visible="collectionPickerOpen" kind="whiteboard" :target-id="board.id" />
     <p v-if="dirty" class="muted" role="status" data-testid="unsaved">{{ t('whiteboards.exportAfterSave') }}</p>
 
     <div v-if="editable" class="toolbar" role="toolbar" :aria-label="t('whiteboards.tools')">
@@ -763,6 +797,14 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm(t('whiteboards.unsaved')
         <Button v-if="canEdit" type="button" severity="danger" text size="small" :label="t('whiteboards.deleteBoard')" data-testid="delete-board" @click="removeBoard" />
       </aside>
     </div>
+
+    <AiHandoffDialog
+      v-model:visible="handoffOpen"
+      :modes="handoffModes"
+      :space-key="board.spaceKey"
+      :content-title="t('handoff.whiteboardSource', { title: title.trim() || board.title })"
+      :get-content="handoffContent"
+    />
   </section>
 </template>
 
@@ -780,6 +822,12 @@ h2 { margin: 0; font-size: 1rem; }
 .geometry input { inline-size: 100%; }
 .tools, .toolbar { display: flex; gap: var(--raavi-space-1, 0.25rem); flex-wrap: wrap; align-items: center; }
 .toolbar { padding: var(--raavi-space-1, 0.25rem); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); }
+@media (max-width: 640px) {
+  .head { flex-direction: column; align-items: stretch; }
+  .tools { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-block-end: var(--raavi-space-1); }
+  .toolbar { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; max-inline-size: 100%; }
+  .surface { block-size: min(58vh, 28rem); min-block-size: 16rem; }
+}
 .sep { inline-size: 1px; block-size: 1.5rem; background: var(--raavi-border); margin-inline: 0.25rem; }
 .swatches { display: inline-flex; gap: 0.2rem; align-items: center; }
 .swatch { inline-size: 1.4rem; block-size: 1.4rem; border-radius: 50%; border: 2px solid var(--raavi-border); cursor: pointer; padding: 0; font-size: 0.8rem; line-height: 1; background: transparent; color: inherit; }

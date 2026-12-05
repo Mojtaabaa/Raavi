@@ -18,6 +18,18 @@ New-Item -ItemType Directory -Path (Join-Path $target 'web/help/fa') -Force | Ou
 Copy-Item -LiteralPath (Join-Path $repo 'docs/user-guide/fa/index.html') -Destination (Join-Path $target 'web/help/fa/index.html')
 Copy-Item -Recurse -LiteralPath (Join-Path $repo 'docs/user-guide/fa/assets') -Destination (Join-Path $target 'web/help/fa/assets')
 
+Write-Host '== copy MCP gateway (Node)'
+$mcpDst = Join-Path $target 'mcp'
+New-Item -ItemType Directory -Path $mcpDst -Force | Out-Null
+foreach ($f in @('package.json', 'package-lock.json', 'tsconfig.json', 'README.md')) {
+    Copy-Item -LiteralPath (Join-Path $repo "mcp/$f") -Destination $mcpDst -ErrorAction SilentlyContinue
+}
+if (Test-Path -LiteralPath (Join-Path $repo 'mcp/dist')) {
+    Copy-Item -Recurse -LiteralPath (Join-Path $repo 'mcp/dist') -Destination (Join-Path $mcpDst 'dist')
+}
+Copy-Item -Recurse -LiteralPath (Join-Path $repo 'mcp/src') -Destination (Join-Path $mcpDst 'src')
+Copy-Item -Recurse -LiteralPath (Join-Path $repo 'mcp/scripts') -Destination (Join-Path $mcpDst 'scripts')
+
 Write-Host '== copy collaboration, schema, defaults, docs, scripts'
 $collab = Join-Path $target 'collaboration'
 New-Item -ItemType Directory -Path $collab -Force | Out-Null
@@ -27,6 +39,7 @@ Copy-Item -Recurse -LiteralPath (Join-Path $repo 'schema') -Destination (Join-Pa
 Copy-Item -Recurse -LiteralPath (Join-Path $repo 'sandbox-defaults') -Destination (Join-Path $target 'sandbox-defaults')
 New-Item -ItemType Directory -Path (Join-Path $target 'docs') -Force | Out-Null
 Copy-Item -Recurse -LiteralPath (Join-Path $repo 'docs/deployment') -Destination (Join-Path $target 'docs/deployment')
+Copy-Item -Recurse -LiteralPath (Join-Path $repo 'docs/mcp') -Destination (Join-Path $target 'docs/mcp')
 Copy-Item -LiteralPath (Join-Path $repo 'sandbox/README.md') -Destination (Join-Path $target 'docs/SANDBOX.md')
 New-Item -ItemType Directory -Path (Join-Path $target 'scripts') -Force | Out-Null
 Copy-Item -Recurse -LiteralPath (Join-Path $repo 'deployment/scripts/release') -Destination (Join-Path $target 'scripts/release')
@@ -41,7 +54,7 @@ $files = Get-ChildItem -LiteralPath $target -Recurse -File | Sort-Object FullNam
 $manifest = [ordered]@{
     product = 'raavi'; version = $Version; commit = "$commit"; builtUtc = [DateTime]::UtcNow.ToString('o')
     frontendIncluded = $true
-    appFolders = @(@('api', 'workers', 'migrator', 'web', 'collaboration', 'schema', 'sandbox-defaults', 'docs', 'scripts') | Where-Object { Test-Path -LiteralPath (Join-Path $target $_) })
+    appFolders = @(@('api', 'workers', 'migrator', 'web', 'mcp', 'collaboration', 'schema', 'sandbox-defaults', 'docs', 'scripts') | Where-Object { Test-Path -LiteralPath (Join-Path $target $_) })
     files = @($files)
 }
 $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $target 'release.json') -Encoding UTF8

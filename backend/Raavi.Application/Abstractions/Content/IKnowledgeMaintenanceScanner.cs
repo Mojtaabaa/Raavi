@@ -20,4 +20,7 @@ public sealed record KnowledgeMaintenanceSuggestion(
 public interface IKnowledgeMaintenanceScanner
 {
     Task<IReadOnlyList<KnowledgeMaintenanceSuggestion>> ScanAsync(int take, CancellationToken cancellationToken);
+
+    /// <summary>Maintenance suggestions for one space (caller must have view access).</summary>
+    Task<IReadOnlyList<KnowledgeMaintenanceSuggestion>> ScanForSpaceAsync(string spaceKey, int take, CancellationToken cancellationToken);
 }

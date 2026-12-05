@@ -38,7 +38,7 @@ async function ask() {
 }
 
 function openSource(src: { contentId: string; spaceKey: string }) {
-  router.push({ name: 'page', params: { spaceKey: src.spaceKey, pageId: src.contentId } })
+  void router.push({ name: 'page', params: { key: src.spaceKey, id: src.contentId } })
 }
 </script>
 

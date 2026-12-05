@@ -253,6 +253,33 @@ export const taskJiraLinksApi = {
   unlink: (taskId: string, linkId: string) => api<void>('DELETE', `/tasks/${enc(taskId)}/jira-links/${enc(linkId)}`),
 }
 
+export type MessagingKind = 'Teams' | 'GoogleChat'
+
+export interface MessagingConnector {
+  id: string
+  name: string
+  kind: MessagingKind
+  enabled: boolean
+  createdAt: string
+  revision: number
+}
+
+export interface MessagingConnectorInput {
+  name: string
+  kind: MessagingKind
+  webhookUrl: string
+  enabled?: boolean
+}
+
+export const messagingApi = {
+  catalog: () => api<{ kinds: string[] }>('GET', '/integrations/messaging/catalog'),
+  list: () => api<MessagingConnector[]>('GET', '/integrations/messaging'),
+  create: (body: MessagingConnectorInput) => api<MessagingConnector>('POST', '/integrations/messaging', body),
+  update: (c: MessagingConnector, body: Partial<MessagingConnectorInput>) =>
+    apiRequest<MessagingConnector>('PUT', `/integrations/messaging/${enc(c.id)}`, body, { ifMatch: `"r${c.revision}"` }).then((r) => r.data),
+  remove: (id: string) => api<void>('DELETE', `/integrations/messaging/${enc(id)}`),
+}
+
 export const webhooksApi = {
   catalog: () => api<{ events: string[]; hostPolicyConfigured: boolean }>('GET', `${base}/catalog`),
   list: () => api<Webhook[]>('GET', base),

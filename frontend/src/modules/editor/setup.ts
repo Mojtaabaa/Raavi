@@ -99,20 +99,38 @@ export interface EditorEnvironment {
   placeholder?: string
   /** Real-time mode: Yjs owns history, so the local undo/redo extension is disabled (Collaboration provides it). */
   collaborative?: boolean
+  /** Open the link dialog (Ctrl/⌘+K). Return true when handled. */
+  onLink?: () => boolean
 }
 
 /** Zero-width non-joiner (نیم‌فاصله) for Persian composition. */
 export const ZWNJ = '\u200C'
 
-/** Keyboard shortcut + slash insert for ZWNJ; no document schema change. */
-const PersianAuthoring = Extension.create({
-  name: 'raaviPersianAuthoring',
+/** Editor shortcuts (toolbar actions also available from the keyboard). */
+function editorKeyboardShortcuts(env?: EditorEnvironment) {
+  return Extension.create({
+  name: 'raaviKeyboardShortcuts',
   addKeyboardShortcuts() {
     return {
       'Mod-Shift-Space': () => this.editor.commands.insertContent(ZWNJ),
+      'Mod-k': () => env?.onLink?.() ?? false,
+      'Mod-/': () => {
+        window.dispatchEvent(new CustomEvent('raavi:shortcuts'))
+        return true
+      },
+      'Mod-Shift-x': () => this.editor.commands.toggleStrike(),
+      'Mod-e': () => this.editor.commands.toggleCode(),
+      'Mod-Alt-0': () => this.editor.commands.setParagraph(),
+      'Mod-Alt-1': () => this.editor.commands.setHeading({ level: 1 }),
+      'Mod-Alt-2': () => this.editor.commands.setHeading({ level: 2 }),
+      'Mod-Alt-3': () => this.editor.commands.setHeading({ level: 3 }),
+      'Mod-Shift-7': () => this.editor.commands.toggleOrderedList(),
+      'Mod-Shift-8': () => this.editor.commands.toggleBulletList(),
+      'Mod-Shift-9': () => this.editor.commands.toggleBlockquote(),
     }
   },
 })
+}
 
 const del = (editor: Editor, range: Range) => editor.chain().focus().deleteRange(range)
 
@@ -145,7 +163,7 @@ export function createEditorRegistry(env?: EditorEnvironment): EditorRegistry {
     Superscript,
     // Smart quotes/dashes are English-centric; skip them in the Persian UI.
     ...(faUi ? [] : [Typography]),
-    PersianAuthoring,
+    editorKeyboardShortcuts(env),
     Focus.configure({ className: 'has-focus', mode: 'all' }),
     Selection,
     TrailingNode,

@@ -37,7 +37,8 @@ public sealed class PrincipalDirectory(IdentityDbContext db, MembershipService m
         {
             // Not cached across requests: group changes must take effect on the next request (ADR-012 revocation).
             var groups = await db.GroupMembers.AsNoTracking().Where(g => g.UserId == userId).Select(g => g.GroupId).ToListAsync(cancellationToken).ConfigureAwait(false);
-            snapshot = new PrincipalSnapshot(userId, true, member.IsTenantAdministrator, groups.ToHashSet());
+            var expanded = await ExpandGroupAncestorsAsync(groups, cancellationToken).ConfigureAwait(false);
+            snapshot = new PrincipalSnapshot(userId, true, member.IsTenantAdministrator, expanded);
         }
 
         _memo[userId] = snapshot;
@@ -143,6 +144,21 @@ public sealed class PrincipalDirectory(IdentityDbContext db, MembershipService m
         return await db.Groups.AsNoTracking().Where(g => ids.Contains(g.Id)).ToDictionaryAsync(g => g.Id, g => g.Name, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<Guid>> GetActiveGroupMemberUserIdsAsync(IReadOnlyCollection<Guid> groupIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(groupIds);
+        if (groupIds.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = groupIds.Distinct().ToList();
+        return await (from g in db.GroupMembers.AsNoTracking()
+                      join m in db.Members.AsNoTracking() on g.UserId equals m.UserId
+                      where ids.Contains(g.GroupId) && m.Status == MembershipStatus.Active
+                      select g.UserId).Distinct().ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<DirectoryEntry>> SearchAsync(string query, int take, CancellationToken cancellationToken = default)
     {
         var q = (query ?? string.Empty).Trim();
@@ -162,5 +178,24 @@ public sealed class PrincipalDirectory(IdentityDbContext db, MembershipService m
             .Select(g => new DirectoryEntry(DirectoryEntryKind.Group, g.Id, g.Name, g.Description))
             .Take(take).ToListAsync(cancellationToken).ConfigureAwait(false);
         return [.. groups, .. users];
+    }
+
+    private async Task<HashSet<Guid>> ExpandGroupAncestorsAsync(IReadOnlyCollection<Guid> directGroupIds, CancellationToken ct)
+    {
+        var result = directGroupIds.ToHashSet();
+        if (result.Count == 0)
+        {
+            return result;
+        }
+
+        var parents = await db.Groups.AsNoTracking().Where(g => result.Contains(g.Id)).Select(g => new { g.Id, g.ParentGroupId }).ToListAsync(ct).ConfigureAwait(false);
+        var frontier = parents.Where(g => g.ParentGroupId is not null).Select(g => g.ParentGroupId!.Value).Where(id => result.Add(id)).ToList();
+        while (frontier.Count > 0)
+        {
+            var rows = await db.Groups.AsNoTracking().Where(g => frontier.Contains(g.Id)).Select(g => new { g.Id, g.ParentGroupId }).ToListAsync(ct).ConfigureAwait(false);
+            frontier = rows.Where(g => g.ParentGroupId is not null).Select(g => g.ParentGroupId!.Value).Where(id => result.Add(id)).ToList();
+        }
+
+        return result;
     }
 }

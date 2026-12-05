@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Editor, getSchema } from '@tiptap/core'
 import { EditorRegistry, manifest, manifests, SCHEMA_VERSION } from '@/modules/editor/registry'
+import { setPathRewritesForTests, invalidatePathRewrites } from '@/modules/editor/pathRewrites'
 import { createEditorRegistry, headlessExtensions, isSafeHref, ZWNJ } from '@/modules/editor/setup'
 
 const fixtures = import.meta.glob<{ schema: string; schemaVersion: number; doc: Record<string, unknown> }>('@schema/editor/fixtures/*.json', { eager: true, import: 'default' })
@@ -44,9 +45,14 @@ describe('editor registry', () => {
   })
 
   it('uses the same link allow-list as the server', () => {
-    for (const ok of ['https://example.com', 'mailto:a@b.c', '/spaces/ENG', '#section', 'raavi:content/1']) expect(isSafeHref(ok), ok).toBe(true)
-    for (const bad of ['javascript:alert(1)', 'JAVASCRIPT:alert(1)', 'vbscript:x', 'data:image/png;base64,AA', '//evil.example', '/\\evil.example', 'ftp://x', ' javascript:x'])
-      expect(isSafeHref(bad), bad).toBe(false)
+    setPathRewritesForTests([{ prefix: 'vianna', baseUrl: 'https://svn.example' }])
+    try {
+      for (const ok of ['https://example.com', 'mailto:a@b.c', '/spaces/ENG', '#section', 'raavi:content/1', 'vianna/UI/foo.html']) expect(isSafeHref(ok), ok).toBe(true)
+      for (const bad of ['javascript:alert(1)', 'JAVASCRIPT:alert(1)', 'vbscript:x', 'data:image/png;base64,AA', '//evil.example', '/\\evil.example', 'ftp://x', ' javascript:x', 'evil/UI/foo.html'])
+        expect(isSafeHref(bad), bad).toBe(false)
+    } finally {
+      invalidatePathRewrites()
+    }
   })
 
   it('reports version differences against the server schema', () => {
@@ -75,7 +81,7 @@ describe('editor registry', () => {
     expect(en.missing()).toEqual([])
     const faNames = fa.extensions({ views: false }).map((x) => x.name)
     const enNames = en.extensions({ views: false }).map((x) => x.name)
-    expect(faNames).toContain('raaviPersianAuthoring')
+    expect(faNames).toContain('raaviKeyboardShortcuts')
     expect(faNames).not.toContain('typography')
     expect(enNames).toContain('typography')
     const editor = new Editor({ extensions: fa.extensions({ views: false }), content: { type: 'doc', content: [{ type: 'paragraph' }] } })

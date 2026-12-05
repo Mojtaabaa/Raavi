@@ -146,6 +146,7 @@ const enc = encodeURIComponent
 
 export const aiApi = {
   status: () => api<{ available: boolean }>('GET', '/ai/status'),
+  dailyBriefing: (locale: string) => api<AiAnswer>('POST', '/ai/daily-briefing', { locale }),
   settings: () => api<AiSettings>('GET', '/ai/settings'),
   saveSettings: (current: AiSettings, body: AiSettingsInput) =>
     apiRequest<AiSettings>('PUT', '/ai/settings', body, current.revision > 0 ? { ifMatch: `"r${current.revision}"` } : {}).then((r) => r.data),

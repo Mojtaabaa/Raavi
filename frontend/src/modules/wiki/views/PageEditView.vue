@@ -7,6 +7,8 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
 import Button from 'primevue/button'
+import Menu from 'primevue/menu'
+import type { MenuItem } from 'primevue/menuitem'
 import InputText from 'primevue/inputtext'
 import Password from 'primevue/password'
 import Select from 'primevue/select'
@@ -25,12 +27,15 @@ import type { EditorTextSelection } from '@/modules/editor/components/RaaviEdito
 import type { CollaborationTarget } from '@/modules/editor/collaboration'
 import EditorAiDialog, { type EditorAiAction } from '@/modules/ai/EditorAiDialog.vue'
 import { aiApi } from '@/core/api/ai'
-import { marked } from 'marked'
-import { aiPromptApi, type AiPrompt } from '@/core/api/ai-prompts'
 import { useAuthStore } from '@/stores/auth'
 import { useSpaceContext } from '../spaceContext'
 import PageQuickTaskDialog from '../components/PageQuickTaskDialog.vue'
-import PromptRunPanel from '../components/PromptRunPanel.vue'
+import WebImportDialog from '../components/WebImportDialog.vue'
+import { markdownToRaaviDoc } from '@/modules/editor/markdownToDoc'
+import PagePromptsDialog from '@/modules/prompts/PagePromptsDialog.vue'
+import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
+import { docToPlainText } from '@/modules/handoff/services/contentPrep'
+import type { HandoffContentType } from '@/modules/handoff/services/contentPrep'
 
 /**
  * Create (title, type, template → private draft page) or edit the shared draft of a page (ADR-019). Every change is
@@ -50,22 +55,72 @@ const auth = useAuthStore()
 const live = ref<CollaborationTarget | null>(null)
 const liveRevoked = ref(false)
 const editorKey = ref(0)
-const editorRef = ref<{ replaceRange: (from: number, to: number, text: string) => void } | null>(null)
+const editorRef = ref<{
+  replaceRange: (from: number, to: number, text: string) => void
+  replaceMarkdown: (from: number, to: number, text: string) => void
+  appendMarkdown: (text: string) => void
+  getActiveBlockPlainText: () => string
+} | null>(null)
 const textSel = ref<EditorTextSelection | null>(null)
 const aiAvailable = ref(false)
 const aiAction = ref<EditorAiAction | null>(null)
+const aiMenuRef = ref<InstanceType<typeof Menu> | null>(null)
+
+const aiMenuItems = computed<MenuItem[]>(() => {
+  if (!aiAvailable.value) return []
+  return [
+    { label: t('editor.ai.summarize'), icon: 'pi pi-align-left', command: () => { aiAction.value = 'summarize' } },
+    { label: t('editor.ai.rewrite'), icon: 'pi pi-pencil', command: () => { aiAction.value = 'rewrite' } },
+    { label: t('editor.ai.expand'), icon: 'pi pi-expand', command: () => { aiAction.value = 'expand' } },
+    { label: t('editor.ai.simplify'), icon: 'pi pi-minus-circle', command: () => { aiAction.value = 'simplify' } },
+    { label: t('editor.ai.fixGrammar'), icon: 'pi pi-check', command: () => { aiAction.value = 'fix_grammar' } },
+    { label: t('editor.ai.continue'), icon: 'pi pi-forward', command: () => { aiAction.value = 'continue' } },
+  ]
+})
 const canCreateTask = ref(false)
 const taskCreateOpen = ref(false)
-const selectionPrompts = ref<AiPrompt[]>([])
-const pagePrompts = ref<AiPrompt[]>([])
-const activePrompt = ref<AiPrompt | null>(null)
+const promptsOpen = ref(false)
+const handoffOpen = ref(false)
+const webImportOpen = ref(false)
+const webImportUrl = ref<string | null>(null)
+
+function handoffContent(mode: HandoffContentType): string {
+  if (mode === 'selection') return textSel.value?.text ?? ''
+  if (mode === 'block') return editorRef.value?.getActiveBlockPlainText() ?? ''
+  if (mode === 'page') return docToPlainText(body.value)
+  return ''
+}
+
+const handoffModes = computed((): HandoffContentType[] =>
+  textSel.value?.text?.trim() ? ['selection', 'block', 'page', 'custom'] : ['block', 'page', 'custom'],
+)
+
+function applyCapturePrefillFromRoute() {
+  const ct = route.query.captureTitle
+  const cb = route.query.captureBody
+  if (typeof ct === 'string' && ct.trim()) title.value = ct.trim().slice(0, 500)
+  if (typeof cb === 'string' && cb.trim()) {
+    body.value = markdownToRaaviDoc(cb.trim())
+    importedBody.value = body.value
+  }
+  if (typeof ct === 'string' || typeof cb === 'string') {
+    const q = { ...route.query }
+    delete q.captureTitle
+    delete q.captureBody
+    void router.replace({ query: q })
+  }
+}
 
 onMounted(() => {
   void aiApi.status().then((s) => (aiAvailable.value = s.available)).catch(() => (aiAvailable.value = false))
-  void aiPromptApi.list().then((prompts) => {
-    selectionPrompts.value = prompts.filter((p) => p.isEnabled && p.allowOnSelection)
-    pagePrompts.value = prompts.filter((p) => p.isEnabled && p.allowOnPage)
-  }).catch(() => {})
+  const wi = route.query.webImport
+  if (typeof wi === 'string' && wi.trim()) {
+    webImportUrl.value = wi.trim()
+    webImportOpen.value = true
+    const q = { ...route.query }
+    delete q.webImport
+    void router.replace({ query: q })
+  }
 })
 
 function onSelectionText(sel: EditorTextSelection | null) {
@@ -83,17 +138,16 @@ function applyAi(text: string, from: number, to: number, replace = true) {
   toast.add({ severity: 'success', summary: t('editor.ai.applied'), life: 2500 })
 }
 
-function applyPromptResult(text: string) {
-  const isRich = activePrompt.value?.outputType === 'ContentGeneration'
-  const content = isRich ? (marked.parse(text, { async: false }) as string) : text
+function insertFromPromptHub(text: string) {
+  if (!text.trim()) return
   if (textSel.value) {
-    editorRef.value?.replaceRange(textSel.value.from, textSel.value.to, content)
+    editorRef.value?.replaceMarkdown(textSel.value.from, textSel.value.to, text)
   } else {
-    const len = editorRef.value as unknown as { getCharacterCount?: () => number }
-    const pos = len?.getCharacterCount?.() ?? 0
-    editorRef.value?.replaceRange(pos, pos, (isRich ? '' : '\n') + content)
+    editorRef.value?.appendMarkdown(text)
   }
-  activePrompt.value = null
+  textSel.value = null
+  promptsOpen.value = false
+  void saveDraft()
   toast.add({ severity: 'success', summary: t('editor.ai.applied'), life: 2500 })
 }
 
@@ -131,6 +185,7 @@ function onLiveReset() {
 
 const isCreate = computed(() => route.name === 'page-create')
 const key = computed(() => String(route.params.key))
+const parentId = computed(() => (typeof route.query.parentId === 'string' ? route.query.parentId : null))
 const id = computed(() => String(route.params.id ?? ''))
 
 const loaded = ref(false)
@@ -165,6 +220,9 @@ const confluenceConfigured = ref(false)
 const confluenceBase = ref('')
 const confluenceImporting = ref(false)
 const confluenceImported = ref(false)
+const fileImporting = ref(false)
+const fileImported = ref(false)
+const fileInput = ref<HTMLInputElement | null>(null)
 const importedBody = ref<RaaviDoc | null>(null)
 
 type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'conflict' | 'error'
@@ -173,6 +231,28 @@ const busy = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
 let suppress = true // ignore the editor's initial normalisation
 let leaving = false
+let lastSavedKey = ''
+let lastKeystrokeAt = 0
+let lastSaveFinishedAt = 0
+
+const AUTOSAVE_MIN_MS = 900
+const AUTOSAVE_MAX_MS = 3200
+
+function draftSnapshotKey(): string {
+  try {
+    return `${title.value}\0${JSON.stringify(body.value)}`
+  } catch {
+    return `${title.value}\0`
+  }
+}
+
+function autosaveDelayMs(): number {
+  const sinceType = Date.now() - lastKeystrokeAt
+  const sinceSave = Date.now() - lastSaveFinishedAt
+  const idle = sinceType > 2500
+  const base = idle ? AUTOSAVE_MIN_MS : Math.min(AUTOSAVE_MAX_MS, AUTOSAVE_MIN_MS + Math.min(sinceType, 1800))
+  return Math.min(AUTOSAVE_MAX_MS, base + (sinceSave < 1500 ? 600 : 0))
+}
 
 const publishOpen = ref(false)
 const changeSummary = ref('')
@@ -216,13 +296,50 @@ const fail = (e: unknown) => {
   toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 6000 })
 }
 
-onMounted(async () => {
+/**
+ * page-create and page-edit share this component. Vue reuses the instance on
+ * router.replace after "create draft", so we must reload when the route changes
+ * (otherwise draft stays null and the editor never mounts).
+ */
+async function load() {
+  clearTimeout(timer)
+  suppress = true
+  loaded.value = false
+  live.value = null
+  liveRevoked.value = false
+  page.value = null
+  pageEtag.value = null
+  draft.value = null
+  draftEtag.value = null
+  body.value = null
+  saveState.value = 'idle'
+  lastSavedKey = ''
+  lastSaveFinishedAt = 0
+  guidedError.value = null
+  textSel.value = null
+  aiAction.value = null
+  editorKey.value++
+
   try {
     if (isCreate.value) {
+      contentType.value = 'page'
+      title.value = ''
+      templateId.value = null
+      importedBody.value = null
+      confluenceImported.value = false
+      fileImported.value = false
+      confluenceUrl.value = ''
+      confluenceToken.value = ''
       templates.value = await wikiApi.spaceTemplates(key.value).catch(() => [])
+      const sysTpl = route.query.systemTemplate
+      if (typeof sysTpl === 'string') {
+        const match = templates.value.find((tpl) => tpl.systemKey === sysTpl)
+        if (match) templateId.value = match.id
+      }
       const confluence = await wikiApi.confluenceImportOptions(key.value).catch(() => null)
       confluenceConfigured.value = !!confluence?.baseUrl && !!confluence?.hasToken
       confluenceBase.value = confluence?.baseUrl ?? ''
+      applyCapturePrefillFromRoute()
     } else {
       const p = await wikiApi.content(id.value)
       page.value = p.value
@@ -249,15 +366,30 @@ onMounted(async () => {
     loaded.value = true
     setTimeout(() => (suppress = false), 300)
   }
+}
+
+onMounted(() => {
+  void load()
 })
+watch(
+  () => [String(route.name ?? ''), String(route.params.id ?? ''), String(route.params.key ?? '')] as const,
+  (next, prev) => {
+    if (!prev) return
+    if (next[0] === prev[0] && next[1] === prev[1] && next[2] === prev[2]) return
+    void load()
+  },
+)
 
 // ── Autosave ────────────────────────────────────────────────────────────────────────────────
 watch([title, body], ([newTitle], [oldTitle]) => {
   if (isCreate.value || contentType.value !== 'page' || suppress || saveState.value === 'conflict') return
   if (live.value && newTitle === oldTitle) return // live mode: the body is persisted by the collaboration server
+  const key = draftSnapshotKey()
+  if (key === lastSavedKey) return
+  lastKeystrokeAt = Date.now()
   saveState.value = 'pending'
   clearTimeout(timer)
-  timer = setTimeout(() => void saveDraft(), 1200)
+  timer = setTimeout(() => void saveDraft(), autosaveDelayMs())
 })
 
 async function saveDraft(): Promise<boolean> {
@@ -269,6 +401,8 @@ async function saveDraft(): Promise<boolean> {
     if (live.value) {
       draft.value = await wikiApi.saveDraftTitle(id.value, title.value)
       saveState.value = 'saved'
+      lastSavedKey = draftSnapshotKey()
+      lastSaveFinishedAt = Date.now()
       guidedError.value = null
       return true
     }
@@ -276,6 +410,8 @@ async function saveDraft(): Promise<boolean> {
     draft.value = r.value
     draftEtag.value = r.etag
     saveState.value = 'saved'
+    lastSavedKey = draftSnapshotKey()
+    lastSaveFinishedAt = Date.now()
     guidedError.value = null
     return true
   } catch (e) {
@@ -288,7 +424,26 @@ async function saveDraft(): Promise<boolean> {
   }
 }
 
-onBeforeUnmount(() => clearTimeout(timer))
+function flushPendingDraft() {
+  if (isCreate.value || contentType.value !== 'page' || suppress || saveState.value !== 'pending') return
+  void saveDraft()
+}
+
+function onPageHidden() {
+  if (document.visibilityState === 'hidden') flushPendingDraft()
+}
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', onPageHidden)
+  window.addEventListener('pagehide', flushPendingDraft)
+})
+
+onBeforeUnmount(() => {
+  clearTimeout(timer)
+  flushPendingDraft()
+  document.removeEventListener('visibilitychange', onPageHidden)
+  window.removeEventListener('pagehide', flushPendingDraft)
+})
 onBeforeRouteLeave(async () => {
   if (leaving || isCreate.value || contentType.value !== 'page') return true
   if (saveState.value === 'pending') await saveDraft()
@@ -323,6 +478,53 @@ async function reloadDraft() {
 }
 
 // ── Create ──────────────────────────────────────────────────────────────────────────────────
+function pickFileImport() {
+  fileInput.value?.click()
+}
+
+async function onFilePicked(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  const parentId = typeof route.query.parentId === 'string' ? route.query.parentId : null
+  const isMarkdown = /\.md$/i.test(file.name) || file.type === 'text/markdown' || file.type === 'text/x-markdown'
+  fileImporting.value = true
+  fileImported.value = false
+  try {
+    if (isMarkdown) {
+      const text = await file.text()
+      const doc = markdownToRaaviDoc(text)
+      importedBody.value = doc
+      templateId.value = null
+      confluenceImported.value = false
+      if (!title.value.trim()) title.value = file.name.replace(/\.md$/i, '')
+      fileImported.value = true
+      toast.add({ severity: 'success', summary: t('wiki.draft.fileImport.done'), detail: t('wiki.draft.fileImport.mdNote'), life: 6000 })
+      return
+    }
+    const r = await wikiApi.importFilePage(key.value, file, parentId)
+    importedBody.value = r.body
+    templateId.value = null
+    confluenceImported.value = false
+    if (!title.value.trim()) title.value = r.title
+    fileImported.value = true
+    const warnDetail = r.warnings
+      .map((w) => (te(`wiki.draft.fileImport.warn.${w}`) ? t(`wiki.draft.fileImport.warn.${w}`) : w))
+      .join(' ')
+    toast.add({
+      severity: 'success',
+      summary: t('wiki.draft.fileImport.done'),
+      detail: warnDetail || (r.warnings.length ? t('wiki.draft.fileImport.warnings', { n: r.warnings.length }) : undefined),
+      life: 7000,
+    })
+  } catch (err) {
+    fail(err)
+  } finally {
+    fileImporting.value = false
+  }
+}
+
 async function importConfluence() {
   const url = confluenceUrl.value.trim()
   if (!url) return
@@ -334,6 +536,7 @@ async function importConfluence() {
     if (!title.value.trim()) title.value = r.title
     importedBody.value = r.body
     templateId.value = null
+    fileImported.value = false
     confluenceImported.value = true
     toast.add({
       severity: r.warnings.length ? 'warn' : 'success',
@@ -488,6 +691,40 @@ function close() {
       <label for="tpl">{{ t('wiki.templates.use') }}</label>
       <Select v-model="templateId" input-id="tpl" :options="templateOptions" option-label="name" option-value="id" :disabled="!!importedBody" />
     </template>
+    <section v-if="contentType === 'page'" class="web-import" data-testid="web-import-entry">
+      <h2 class="section-title">{{ t('wiki.draft.webImport.title') }}</h2>
+      <p class="muted">{{ t('wiki.draft.webImport.intro') }}</p>
+      <Button type="button" icon="pi pi-globe" :label="t('wiki.draft.webImport.open')" data-testid="web-import-open" @click="webImportOpen = true" />
+    </section>
+    <WebImportDialog
+      v-if="contentType === 'page'"
+      v-model:visible="webImportOpen"
+      :space-key="key"
+      :parent-id="parentId"
+      :initial-url="webImportUrl"
+      @created="(id) => router.push({ name: 'page-edit', params: { pageId: id } })"
+    />
+    <section v-if="contentType === 'page'" class="file-import" data-testid="file-import">
+      <h2 class="section-title">{{ t('wiki.draft.fileImport.title') }}</h2>
+      <p class="muted">{{ t('wiki.draft.fileImport.intro') }}</p>
+      <input
+        ref="fileInput"
+        type="file"
+        class="visually-hidden"
+        accept=".pdf,.docx,.md,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        data-testid="file-import-input"
+        @change="onFilePicked"
+      />
+      <Button
+        type="button"
+        :label="t('wiki.draft.fileImport.choose')"
+        icon="pi pi-upload"
+        :loading="fileImporting"
+        data-testid="file-import-button"
+        @click="pickFileImport"
+      />
+      <p v-if="fileImported" class="ok">{{ t('wiki.draft.fileImport.ready') }}</p>
+    </section>
     <details v-if="contentType === 'page'" class="confluence" data-testid="confluence-import">
       <summary>{{ t('wiki.draft.confluenceImport.title') }}</summary>
       <p class="muted">{{ t('wiki.draft.confluenceImport.intro') }}</p>
@@ -537,6 +774,8 @@ function close() {
       </div>
       <span class="save-state" :class="saveState" role="status" data-testid="save-state">{{ saveLabel }}</span>
       <Button text :label="t('wiki.draft.preview')" icon="pi pi-eye" @click="previewOpen = true" />
+      <Button v-if="page?.rights.canEdit" text icon="pi pi-bookmark" :label="t('prompts.page.button')" data-testid="edit-page-prompts" @click="promptsOpen = true" />
+      <Button v-if="page?.rights.canEdit" text icon="pi pi-external-link" :label="t('handoff.button')" data-testid="edit-page-handoff" @click="handoffOpen = true" />
       <Button text severity="danger" :label="t('wiki.draft.discard')" icon="pi pi-trash" :disabled="!draft.exists && page?.status !== 'Draft'" @click="discard" />
       <Button text :label="t('wiki.draft.close')" @click="close" />
       <Button
@@ -564,40 +803,25 @@ function close() {
     </Message>
     <p v-if="draft.contributors.length" class="muted small">{{ t('wiki.draft.contributors', { names: draft.contributors.join('، ') }) }}</p>
 
-    <div v-if="textSel && page?.rights.canEdit && (aiAvailable || canCreateTask || selectionPrompts.length)" class="ai-bar" data-testid="editor-ai-bar">
+    <div v-if="textSel && page?.rights.canEdit" class="ai-bar" data-testid="editor-ai-bar">
       <span class="muted">{{ t('editor.ai.selected', { n: textSel.text.length }) }}</span>
+      <Button size="small" text icon="pi pi-bookmark" :label="t('prompts.page.button')" data-testid="edit-selection-prompts" @click="promptsOpen = true" />
+      <Button size="small" text icon="pi pi-external-link" :label="t('handoff.button')" data-testid="edit-handoff" @click="handoffOpen = true" />
       <Button v-if="canCreateTask" size="small" text icon="pi pi-check-square" :label="t('tasks.pagePanel.createFromSelection')" data-testid="editor-task-create" @click="taskCreateOpen = true" />
-      <Button v-if="aiAvailable" size="small" text icon="pi pi-align-left" :label="t('editor.ai.summarize')" data-testid="editor-ai-summarize" @click="aiAction = 'summarize'" />
-      <Button v-if="aiAvailable" size="small" text icon="pi pi-pencil" :label="t('editor.ai.rewrite')" data-testid="editor-ai-rewrite" @click="aiAction = 'rewrite'" />
-      <Button v-if="aiAvailable" size="small" text icon="pi pi-expand" :label="t('editor.ai.expand')" data-testid="editor-ai-expand" @click="aiAction = 'expand'" />
-      <Button v-if="aiAvailable" size="small" text icon="pi pi-minus-circle" :label="t('editor.ai.simplify')" data-testid="editor-ai-simplify" @click="aiAction = 'simplify'" />
-      <Button v-if="aiAvailable" size="small" text icon="pi pi-check" :label="t('editor.ai.fixGrammar')" data-testid="editor-ai-fix-grammar" @click="aiAction = 'fix_grammar'" />
-      <Button v-if="aiAvailable" size="small" text icon="pi pi-forward" :label="t('editor.ai.continue')" data-testid="editor-ai-continue" @click="aiAction = 'continue'" />
-      <template v-if="selectionPrompts.length">
-        <span class="ai-bar-sep" />
-        <Button
-          v-for="p in selectionPrompts"
-          :key="p.id"
-          size="small"
-          text
-          :icon="p.icon ? `pi ${p.icon}` : 'pi pi-bolt'"
-          :label="p.name"
-          @click="activePrompt = p"
-        />
+      <template v-if="aiAvailable">
+        <div class="ai-bar__ai-menu">
+          <Button size="small" text icon="pi pi-sparkles" :label="t('editor.ai.menu')" data-testid="editor-ai-menu" @click="(e) => aiMenuRef?.toggle(e)" />
+          <Menu ref="aiMenuRef" :model="aiMenuItems" popup />
+        </div>
+        <div class="ai-bar__ai-inline">
+          <Button size="small" text icon="pi pi-align-left" :label="t('editor.ai.summarize')" data-testid="editor-ai-summarize" @click="aiAction = 'summarize'" />
+          <Button size="small" text icon="pi pi-pencil" :label="t('editor.ai.rewrite')" data-testid="editor-ai-rewrite" @click="aiAction = 'rewrite'" />
+          <Button size="small" text icon="pi pi-expand" :label="t('editor.ai.expand')" data-testid="editor-ai-expand" @click="aiAction = 'expand'" />
+          <Button size="small" text icon="pi pi-minus-circle" :label="t('editor.ai.simplify')" data-testid="editor-ai-simplify" @click="aiAction = 'simplify'" />
+          <Button size="small" text icon="pi pi-check" :label="t('editor.ai.fixGrammar')" data-testid="editor-ai-fix-grammar" @click="aiAction = 'fix_grammar'" />
+          <Button size="small" text icon="pi pi-forward" :label="t('editor.ai.continue')" data-testid="editor-ai-continue" @click="aiAction = 'continue'" />
+        </div>
       </template>
-    </div>
-
-    <div v-if="page && pagePrompts.length && page.rights.canEdit" class="page-prompt-bar">
-      <span class="muted">{{ t('aiPrompts.run.pagePrompts') }}</span>
-      <Button
-        v-for="p in pagePrompts"
-        :key="p.id"
-        size="small"
-        text
-        :icon="p.icon ? `pi ${p.icon}` : 'pi pi-bolt'"
-        :label="p.name"
-        @click="activePrompt = p; textSel = null"
-      />
     </div>
 
     <RaaviEditor
@@ -634,12 +858,24 @@ function close() {
       :preset-title="textSel?.text.slice(0, 500) ?? null"
     />
 
-    <PromptRunPanel
-      :prompt="activePrompt"
-      :selection="textSel?.text ?? null"
-      :page-id="activePrompt?.allowOnPage && !textSel ? (page?.id ?? null) : null"
-      @close="activePrompt = null"
-      @apply="applyPromptResult"
+    <PagePromptsDialog
+      v-if="page"
+      v-model:visible="promptsOpen"
+      :page-id="page.id"
+      :space-key="page.spaceKey"
+      :selected-text="textSel?.text ?? null"
+      @insert="insertFromPromptHub"
+    />
+
+    <AiHandoffDialog
+      v-if="page"
+      v-model:visible="handoffOpen"
+      :modes="handoffModes"
+      :page-id="page.id"
+      :space-key="page.spaceKey"
+      :selected-text="textSel?.text ?? null"
+      :content-title="title"
+      :get-content="handoffContent"
     />
 
     <Dialog v-model:visible="publishOpen" modal :header="t('wiki.publish.title')" :style="{ inlineSize: 'min(30rem, 95vw)' }">
@@ -699,6 +935,18 @@ h1 { margin: 0 0 var(--raavi-space-2); font-size: 1.4rem; }
 .small { font-size: 0.85rem; margin: 0; }
 .preview-title { font-size: 1.8rem; }
 .ai-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--raavi-space-2); padding: var(--raavi-space-2); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); background: var(--raavi-surface); }
+.ai-bar__ai-inline { display: none; flex-wrap: wrap; align-items: center; gap: var(--raavi-space-2); }
+.ai-bar__ai-menu { display: flex; align-items: center; }
+@media (min-width: 48rem) {
+  .ai-bar__ai-inline { display: flex; }
+  .ai-bar__ai-menu { display: none; }
+}
 .tpl-vars-form { display: grid; gap: var(--raavi-space-2); }
 .req { color: var(--raavi-danger); }
+.section-title { font-size: 1rem; margin: 0; font-weight: 600; }
+.file-import { display: grid; gap: var(--raavi-space-2); padding-block: var(--raavi-space-2); border-block-end: 1px solid var(--raavi-border); }
+.confluence { margin-block: var(--raavi-space-2); }
+.confluence .wide { inline-size: 100%; }
+.ok { color: var(--p-green-600); margin: 0; font-size: 0.9rem; }
+.visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 </style>

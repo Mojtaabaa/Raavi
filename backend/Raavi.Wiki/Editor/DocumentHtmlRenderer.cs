@@ -41,16 +41,18 @@ public sealed class DocumentHtmlRenderer
 
     /// <param name="userNames">Display names of mentioned users the viewer may see (others fall back to the stored label).</param>
     // Public context wrapper; callers (ExcerptRender) pass names and we build the internal Context.
-    public sealed record RenderContext(IReadOnlyDictionary<Guid, string> Names);
+    public sealed record RenderContext(IReadOnlyDictionary<Guid, string> Names, IReadOnlyList<LinkPathRewrites.Rule> PathRewrites);
 
-    public string Render(JsonObject doc, IReadOnlyDictionary<Guid, string>? userNames = null)
+    public string Render(JsonObject doc, IReadOnlyDictionary<Guid, string>? userNames = null, IReadOnlyList<LinkPathRewrites.Rule>? pathRewrites = null)
     {
+        var rules = pathRewrites ?? LinkPathRewrites.InstallationRules();
         ArgumentNullException.ThrowIfNull(doc);
+        var displayDoc = rules.Count > 0 ? PathPrefixPlainTextLinkify.Apply(doc, rules) : doc;
         var sb = new StringBuilder();
         var headings = new List<(int Level, string Id, string Text)>();
-        CollectHeadings(doc, headings);
-        var ctx = new Context(userNames ?? new Dictionary<Guid, string>(), headings);
-        Children(doc, sb, ctx);
+        CollectHeadings(displayDoc, headings);
+        var ctx = new Context(userNames ?? new Dictionary<Guid, string>(), headings, rules);
+        Children(displayDoc, sb, ctx);
         return _sanitizer.Sanitize(sb.ToString());
     }
 
@@ -58,12 +60,12 @@ public sealed class DocumentHtmlRenderer
     public string RenderChildren(JsonObject node, StringBuilder sb, RenderContext ctx)
     {
         sb.Clear();
-        var inner = new Context(ctx.Names, []);
+        var inner = new Context(ctx.Names, [], ctx.PathRewrites);
         Children(node, sb, inner);
         return _sanitizer.Sanitize(sb.ToString());
     }
 
-    private sealed record Context(IReadOnlyDictionary<Guid, string> Names, List<(int Level, string Id, string Text)> Headings)
+    private sealed record Context(IReadOnlyDictionary<Guid, string> Names, List<(int Level, string Id, string Text)> Headings, IReadOnlyList<LinkPathRewrites.Rule> PathRewrites)
     {
         public int HeadingIndex { get; set; }
     }
@@ -112,7 +114,7 @@ public sealed class DocumentHtmlRenderer
         switch (n["type"]!.GetValue<string>())
         {
             case "text":
-                Text(n, sb);
+                Text(n, sb, ctx);
                 break;
             case "paragraph":
                 sb.Append("<p").Append(BlockAttrs(n)).Append('>');
@@ -370,6 +372,23 @@ public sealed class DocumentHtmlRenderer
             case "unsupported":
                 sb.Append("<div class=\"raavi-unsupported\"><pre dir=\"ltr\">").Append(E(Attr(n, "source"))).Append("</pre></div>");
                 break;
+            case "tabs":
+                sb.Append("<div class=\"raavi-tabs\" data-active-tab=\"").Append(E(Attr(n, "activeTab") ?? "0")).Append("\">");
+                Children(n, sb, ctx);
+                sb.Append("</div>");
+                break;
+            case "tab":
+                sb.Append("<section class=\"raavi-tab\" data-label=\"").Append(E(Attr(n, "label"))).Append("\">");
+                Children(n, sb, ctx);
+                sb.Append("</section>");
+                break;
+            case "pageProps":
+                sb.Append("<div class=\"raavi-page-props\" style=\"text-align:end\" data-props=\"").Append(E(Attr(n, "props"))).Append("\"></div>");
+                break;
+            case "countdown":
+                sb.Append("<div class=\"raavi-countdown\" data-target=\"").Append(E(Attr(n, "targetDate"))).Append("\">")
+                    .Append(E(Attr(n, "label"))).Append("</div>");
+                break;
             default:
                 // Unknown node types never reach the renderer (validated on save); render nothing rather than guess.
                 break;
@@ -383,7 +402,7 @@ public sealed class DocumentHtmlRenderer
         sb.Append(close);
     }
 
-    private static void Text(JsonObject n, StringBuilder sb)
+    private static void Text(JsonObject n, StringBuilder sb, Context ctx)
     {
         var text = E(n["text"]!.GetValue<string>());
         if (n["marks"] is not JsonArray marks || marks.Count == 0)
@@ -406,7 +425,7 @@ public sealed class DocumentHtmlRenderer
                 "superscript" => ("<sup>", "</sup>"),
                 "code" => ("<code>", "</code>"),
                 "link" when Attr(m, "href") is { } href && EditorSchema.IsSafeHref(href) =>
-                    LinkOpen(href),
+                    LinkOpen(href, ctx.PathRewrites),
                 "textStyle" => TextStyleOpen(m),
                 "highlight" => Attr(m, "color") is { } bg ? ($"<mark style=\"background-color:{E(bg)}\">", "</mark>") : ("<mark>", "</mark>"),
                 _ => (string.Empty, string.Empty),
@@ -418,9 +437,9 @@ public sealed class DocumentHtmlRenderer
         sb.Append(open).Append(text).Append(string.Concat(close));
     }
 
-    private static (string Open, string Close) LinkOpen(string href)
+    private static (string Open, string Close) LinkOpen(string href, IReadOnlyList<LinkPathRewrites.Rule> rules)
     {
-        var target = LinkPathRewrites.TryRewrite(href, out var absolute) ? absolute : href;
+        var target = LinkPathRewrites.TryRewrite(rules, href, out var absolute) ? absolute : href;
         var blank = target.StartsWith('/') || target.StartsWith('#') ? string.Empty : " target=\"_blank\"";
         return ($"<a href=\"{E(target)}\" rel=\"noopener noreferrer nofollow\"{blank}>", "</a>");
     }

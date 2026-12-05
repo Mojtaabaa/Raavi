@@ -1,0 +1,15 @@
+{
+  "schema": "raavi.doc",
+  "schemaVersion": 8,
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "pageProps",
+        "attrs": {
+          "props": "[{\"key\":\"Owner\",\"value\":\"Team A\"},{\"key\":\"Status\",\"value\":\"Draft\"}]"
+        }
+      }
+    ]
+  }
+}

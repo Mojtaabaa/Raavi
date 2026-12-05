@@ -25,7 +25,7 @@ watch(() => props.pageId, async (id) => {
 }, { immediate: true })
 
 function open(hit: SearchHit) {
-  router.push({ name: 'page', params: { spaceKey: hit.spaceKey, pageId: hit.contentId } })
+  void router.push({ name: 'page', params: { key: hit.spaceKey, id: hit.contentId } })
 }
 </script>
 

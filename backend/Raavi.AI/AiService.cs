@@ -58,7 +58,7 @@ public sealed class AiService(
     IClock clock,
     AiHostPolicy hosts,
     IPrincipalDirectory directory,
-    IOptions<AiOptions> options)
+    IOptions<AiOptions> options) : IAiTextCompletionService
 {
     public const int MaxQuestionLength = 1000;
 
@@ -389,6 +389,19 @@ public sealed class AiService(
             await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
             return Result<AiCompletion>.Failure(new Error(ex.Code, ex.Message, ErrorKind.Unavailable));
         }
+    }
+
+    async Task<Result<AiTextCompletion>> IAiTextCompletionService.CompleteAsync(string feature, IReadOnlyList<AiChatMessage> messages, CancellationToken ct)
+    {
+        var mapped = messages.Select(m => new AiMessage(m.Role, m.Content)).ToList();
+        var done = await CompleteAsync(feature, mapped, ct).ConfigureAwait(false);
+        if (!done.IsSuccess)
+        {
+            return Result<AiTextCompletion>.Failure(done.Error!);
+        }
+
+        var c = done.Value!;
+        return Result<AiTextCompletion>.Success(new AiTextCompletion(c.Text, c.Model, c.PromptTokens, c.CompletionTokens));
     }
 
     /// <summary>Minimal connectivity test (admin only): one-token ping to the configured provider. Never stored in usage.</summary>

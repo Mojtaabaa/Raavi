@@ -20,6 +20,43 @@ import { CommentAnchors, commentAnchorsKey, flatten, quoteRange, type AnchorHigh
 import { PromptVariables, refreshVariableMarks } from '../extensions/promptVariables'
 import '../content.css'
 import { tenantDocChromeKey } from '@/core/runtime/tenantPresentation'
+import { markdownToDocBlocks } from '../markdownToDoc'
+import { docFragmentToPlainText } from '@/modules/handoff/services/contentPrep'
+import { pruneListGhosts } from '../listGhostPrune'
+import { linkifyPlainTextPaths } from '../pathPrefixPlainTextLinkify'
+
+function safeDocForEditor(doc: Record<string, unknown>) {
+  try {
+    return pruneListGhosts(doc)
+  } catch {
+    return doc
+  }
+}
+
+function docForDisplay(doc: Record<string, unknown>) {
+  // Published bodies are already canonicalized (incl. list prune) on the API; avoid double-prune on read.
+  const base = props.editable ? safeDocForEditor(doc) : doc
+  if (props.editable) return base
+  try {
+    return linkifyPlainTextPaths(base)
+  } catch {
+    return base
+  }
+}
+
+function trySetEditorDoc(e: Editor, doc: Record<string, unknown>) {
+  const candidates = props.editable
+    ? [docForDisplay(doc), safeDocForEditor(doc), doc]
+    : [docForDisplay(doc), doc, safeDocForEditor(doc)]
+  for (const candidate of candidates) {
+    try {
+      if (JSON.stringify(e.getJSON()) !== JSON.stringify(candidate)) e.commands.setContent(candidate, { emitUpdate: false })
+      return
+    } catch {
+      /* try next */
+    }
+  }
+}
 
 /**
  * Raavi rich-text editor (Tiptap 3, open-source extensions only) and read view. The document is the canonical
@@ -114,18 +151,33 @@ watch(
   },
 )
 
+const envelope = (json: Record<string, unknown>): RaaviDoc => ({ schema: 'raavi.doc', schemaVersion: SCHEMA_VERSION, doc: json as RaaviDoc['doc'] })
+
+async function openLink() {
+  linkHref.value = (editor.value?.getAttributes('link').href as string | undefined) ?? ''
+  linkPage.value = null
+  linkOpen.value = true
+  void ensurePathRewrites()
+  if (!linkSpaces.value.length) {
+    linkSpaces.value = await wikiApi.spaces().catch(() => [])
+  }
+  if (!linkSpaceKey.value && linkSpaces.value[0]) linkSpaceKey.value = linkSpaces.value[0].key
+}
+
 const registry = createEditorRegistry({
   t: (k) => t(k),
   locale: String(locale.value),
   collaborative: !!live,
   placeholder: props.placeholder,
   searchUsers: async (q) => (await wikiApi.directory(q).catch(() => [])).filter((d) => d.kind === 'User').map((d) => ({ id: d.id, label: d.displayName, detail: d.detail })),
+  onLink: () => {
+    void openLink()
+    return true
+  },
 })
 
-const envelope = (json: Record<string, unknown>): RaaviDoc => ({ schema: 'raavi.doc', schemaVersion: SCHEMA_VERSION, doc: json as RaaviDoc['doc'] })
-
 onMounted(async () => {
-  void ensurePathRewrites()
+  await ensurePathRewrites()
   editor.value = new Editor({
     // Live mode: content comes from the shared Yjs document (never from props), history from Yjs.
     extensions: [
@@ -134,7 +186,7 @@ onMounted(async () => {
       ...(props.anchors ? [CommentAnchors.configure({ onLocated: (ids) => emit('located', ids) })] : []),
       ...(props.variableNames ? [PromptVariables.configure({ known: props.variableNames })] : []),
     ],
-    ...(live ? {} : { content: props.modelValue?.doc ?? null }),
+    ...(live ? {} : {}),
     editable: props.editable,
     editorProps: {
       attributes: {
@@ -160,6 +212,7 @@ onMounted(async () => {
     }
     if (incompatible.value.length) editor.value?.setEditable(false)
   }
+  if (!live && props.modelValue?.doc) trySetEditorDoc(editor.value, props.modelValue.doc as Record<string, unknown>)
   pushAnchors()
 })
 
@@ -179,14 +232,17 @@ function onContentClick(e: MouseEvent) {
   const anchor = el?.closest?.('a[href]') as HTMLAnchorElement | null
   if (!anchor || !editor.value?.view.dom.contains(anchor)) return
   const href = anchor.getAttribute('href')
-  if (!href || !isSafeHref(href)) return
-  e.preventDefault()
-  e.stopPropagation()
+  if (!href) return
   const rewritten = rewritePathHref(href)
   if (rewritten) {
+    e.preventDefault()
+    e.stopPropagation()
     window.open(rewritten, '_blank', 'noopener,noreferrer')
     return
   }
+  if (!isSafeHref(href)) return
+  e.preventDefault()
+  e.stopPropagation()
   if (href.startsWith('/') && !href.startsWith('//')) {
     void router.push(href)
     return
@@ -201,19 +257,34 @@ function onContentClick(e: MouseEvent) {
 /** A read-only view never receives ProseMirror selection updates, so the DOM selection is mapped by hand. */
 function emitQuote() {
   const e = editor.value
-  if (!e || props.editable || !props.anchors) return
+  if (!e || props.editable || props.anchors == null) return
   const sel = window.getSelection()
   if (!sel || sel.isCollapsed || !sel.anchorNode || !sel.focusNode || !e.view.dom.contains(sel.anchorNode) || !e.view.dom.contains(sel.focusNode)) {
     emit('quote', null)
     return
   }
+  const flat = flatten(e.state.doc)
   try {
     const a = e.view.posAtDOM(sel.anchorNode, sel.anchorOffset)
     const b = e.view.posAtDOM(sel.focusNode, sel.focusOffset)
-    emit('quote', quoteRange(flatten(e.state.doc), Math.min(a, b), Math.max(a, b)))
+    emit('quote', quoteRange(flat, Math.min(a, b), Math.max(a, b)))
+    return
   } catch {
-    emit('quote', null)
+    /* jsdom and some browsers fail posAtDOM on read-only views; fall back to the selected string. */
   }
+  const exact = sel.toString()
+  if (!exact) {
+    emit('quote', null)
+    return
+  }
+  const idx = flat.text.indexOf(exact)
+  if (idx < 0) {
+    emit('quote', null)
+    return
+  }
+  const from = flat.positions[idx]!
+  const to = flat.positions[idx + exact.length - 1]! + 1
+  emit('quote', quoteRange(flat, from, to))
 }
 
 function emitEditableSelection() {
@@ -235,6 +306,21 @@ function replaceRange(from: number, to: number, text: string) {
   e.chain().focus().insertContentAt({ from, to }, text).run()
 }
 
+/** Replace a range with Markdown-rendered blocks (Prompt Hub insert). */
+function replaceMarkdown(from: number, to: number, markdown: string) {
+  const e = editor.value
+  if (!e || !props.editable) return
+  const blocks = markdownToDocBlocks(markdown)
+  e.chain().focus().insertContentAt({ from, to }, blocks).run()
+}
+
+function appendMarkdown(markdown: string) {
+  const e = editor.value
+  if (!e || !props.editable) return
+  const blocks = markdownToDocBlocks(markdown)
+  e.chain().focus().insertContent(blocks).run()
+}
+
 onBeforeUnmount(() => {
   if (props.editable) setUploadHook(undefined)
   editor.value?.destroy()
@@ -244,10 +330,11 @@ onBeforeUnmount(() => {
 // External replacement (e.g. template chosen) — never echo our own updates back into the editor.
 watch(
   () => props.modelValue,
-  (doc) => {
+  async (doc) => {
     const e = editor.value
     if (!e || !doc || live) return
-    if (JSON.stringify(e.getJSON()) !== JSON.stringify(doc.doc)) e.commands.setContent(doc.doc, { emitUpdate: false })
+    await ensurePathRewrites()
+    trySetEditorDoc(e, doc.doc as Record<string, unknown>)
   },
 )
 
@@ -347,6 +434,10 @@ function insertZwnj() {
   run((e) => e.chain().focus().insertContent('\u200C').run())
 }
 
+function insertChart() {
+  run((e) => e.chain().focus().insertContent({ type: 'chart', attrs: { chartType: 'bar', title: '', labels: '', values: '' } }).run())
+}
+
 const currentColor = computed(() => {
   void tick.value
   return (editor.value?.getAttributes('textStyle').color as string | undefined) ?? null
@@ -410,17 +501,6 @@ const charCount = computed(() => {
   return editor.value?.storage.characterCount?.characters?.() ?? 0
 })
 
-async function openLink() {
-  linkHref.value = (editor.value?.getAttributes('link').href as string | undefined) ?? ''
-  linkPage.value = null
-  linkOpen.value = true
-  void ensurePathRewrites()
-  if (!linkSpaces.value.length) {
-    linkSpaces.value = await wikiApi.spaces().catch(() => [])
-  }
-  if (!linkSpaceKey.value && linkSpaces.value[0]) linkSpaceKey.value = linkSpaces.value[0].key
-}
-
 watch(linkSpaceKey, () => (linkPage.value = null))
 
 function pickLinkPage(node: TreeNode) {
@@ -469,10 +549,35 @@ async function onFile(e: Event) {
 function insertText(text: string) {
   editor.value?.chain().focus().insertContent(text).run()
 }
+
+/** Full document plain text (read view / page handoff fallback). */
+function getDocumentPlainText(): string {
+  const ed = editor.value
+  if (!ed) return ''
+  return ed.state.doc.textBetween(0, ed.state.doc.content.size, '\n\n', '\n').trimEnd()
+}
+
+/** Top-level block under the cursor for AI Handoff. */
+function getActiveBlockPlainText(): string {
+  const ed = editor.value
+  if (!ed) return ''
+  const { $from } = ed.state.selection
+  for (let d = $from.depth; d > 0; d--) {
+    if ($from.node(d - 1).type.name === 'doc') {
+      return docFragmentToPlainText($from.node(d).toJSON() as Record<string, unknown>)
+    }
+  }
+  return ''
+}
+
 defineExpose({
   editor,
   insertText,
   replaceRange,
+  replaceMarkdown,
+  appendMarkdown,
+  getActiveBlockPlainText,
+  getDocumentPlainText,
   refreshVariables: () => editor.value && refreshVariableMarks(editor.value as never),
 })
 </script>
@@ -534,6 +639,7 @@ defineExpose({
         <Button text size="small" icon="pi pi-comment" :class="{ on: active('blockquote') }" :aria-label="t('editor.slash.quote')" @click="run((e) => e.chain().focus().toggleBlockquote().run())" />
         <Button text size="small" icon="pi pi-desktop" :class="{ on: active('codeBlock') }" :aria-label="t('editor.slash.codeBlock')" @click="run((e) => e.chain().focus().toggleCodeBlock().run())" />
         <Button text size="small" icon="pi pi-table" :aria-label="t('editor.slash.table')" @click="run((e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run())" />
+        <Button text size="small" icon="pi pi-chart-bar" :aria-label="t('editor.slash.chart')" data-testid="insert-chart" @click="insertChart" />
         <template v-if="contentId">
           <Button text size="small" icon="pi pi-image" :loading="uploading && pendingKind === 'image'" :aria-label="t('editor.slash.image')" @click="pickFile('image')" />
           <Button text size="small" icon="pi pi-paperclip" :loading="uploading && pendingKind === 'file'" :aria-label="t('editor.slash.file')" @click="pickFile('file')" />

@@ -23,6 +23,7 @@ const loading = ref(true)
 const createOpen = ref(false)
 const name = ref('')
 const description = ref('')
+const parentGroupId = ref<string | null>(null)
 const selected = ref<Group | null>(null)
 const selectedMemberIds = ref<string[]>([])
 const toAdd = ref<string | null>(null)
@@ -42,10 +43,11 @@ async function load() {
 
 async function create() {
   try {
-    await identityApi.createGroup(name.value, description.value || null)
+    await identityApi.createGroup(name.value, description.value || null, parentGroupId.value)
     createOpen.value = false
     name.value = ''
     description.value = ''
+    parentGroupId.value = null
     await load()
   } catch (e) {
     fail(e)
@@ -93,6 +95,7 @@ async function changeMembership(userId: string, add: boolean) {
 
 const inGroup = computed(() => members.value.filter((m) => selectedMemberIds.value.includes(m.userId)))
 const candidates = computed(() => members.value.filter((m) => !selectedMemberIds.value.includes(m.userId)))
+const parentOptions = computed(() => [{ id: null as string | null, name: t('groups.noParent') }, ...groups.value.map((g) => ({ id: g.id, name: g.name }))])
 
 onMounted(load)
 </script>
@@ -108,6 +111,7 @@ onMounted(load)
       <template #empty>{{ t('common.empty') }}</template>
       <Column field="name" :header="t('groups.name')" />
       <Column field="description" :header="t('groups.description')" />
+      <Column field="parentName" :header="t('groups.parent')" />
       <Column field="memberCount" :header="t('groups.members')" />
       <Column :header="t('common.actions')">
         <template #body="{ data }">
@@ -123,6 +127,8 @@ onMounted(load)
         <InputText id="g-name" v-model="name" required />
         <label for="g-desc">{{ t('groups.description') }}</label>
         <InputText id="g-desc" v-model="description" />
+        <label for="g-parent">{{ t('groups.parent') }}</label>
+        <Select id="g-parent" v-model="parentGroupId" :options="parentOptions" option-label="name" option-value="id" />
         <Button type="submit" :label="t('common.create')" />
       </form>
     </Dialog>

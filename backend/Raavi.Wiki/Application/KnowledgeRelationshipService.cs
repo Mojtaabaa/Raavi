@@ -17,6 +17,150 @@ public sealed class KnowledgeRelationshipService(
     ICurrentUser current,
     IClock clock)
 {
+    private const int GraphMaxDepth = 3;
+    private const int GraphDefaultDepth = 2;
+    private const int GraphMaxNodes = 60;
+
+    public async Task<Result<KnowledgeGraphDto>> GetGraphAsync(Guid rootContentId, int? depth, CancellationToken ct)
+    {
+        var loaded = await pages.LoadAsync(rootContentId, track: false, ct).ConfigureAwait(false);
+        if (!loaded.IsSuccess)
+        {
+            return Result<KnowledgeGraphDto>.Failure(loaded.Error!);
+        }
+
+        var d = Math.Clamp(depth ?? GraphDefaultDepth, 1, GraphMaxDepth);
+        var nodeByKey = new Dictionary<string, KnowledgeGraphNodeDto>(StringComparer.Ordinal);
+        var edgeById = new Dictionary<Guid, KnowledgeGraphEdgeDto>();
+        var truncated = false;
+
+        void AddContentNode(ContentNode n, Space? space, bool isRoot)
+        {
+            var key = ContentNodeKey(n.Id);
+            if (nodeByKey.ContainsKey(key))
+            {
+                return;
+            }
+
+            if (nodeByKey.Count >= GraphMaxNodes && !isRoot)
+            {
+                truncated = true;
+                return;
+            }
+
+            space ??= null;
+            nodeByKey[key] = new KnowledgeGraphNodeDto(key, KnowledgeTargetKinds.Content, n.Id, n.Title, space?.Key, n.Slug, isRoot);
+        }
+
+        AddContentNode(loaded.Value.Node, loaded.Value.Space.Space, isRoot: true);
+
+        var frontier = new HashSet<Guid> { rootContentId };
+        var visitedContent = new HashSet<Guid> { rootContentId };
+
+        for (var level = 0; level < d && frontier.Count > 0; level++)
+        {
+            var batch = frontier.Take(40).ToList();
+            frontier.Clear();
+
+            var raw = await db.KnowledgeRelationships.AsNoTracking()
+                .Where(r => batch.Contains(r.SourceContentId)
+                            || (r.TargetContentId != null && batch.Contains(r.TargetContentId.Value)))
+                .OrderByDescending(r => r.CreatedAt)
+                .Take(400)
+                .ToListAsync(ct).ConfigureAwait(false);
+
+            var contentIds = new HashSet<Guid>();
+            foreach (var r in raw)
+            {
+                contentIds.Add(r.SourceContentId);
+                if (r.TargetContentId is { } tid)
+                {
+                    contentIds.Add(tid);
+                }
+            }
+
+            contentIds.ExceptWith(visitedContent);
+            var lookupIds = contentIds.Concat(visitedContent).Distinct().ToList();
+            var nodes = lookupIds.Count == 0
+                ? new Dictionary<Guid, ContentNode>()
+                : await db.Nodes.AsNoTracking().Where(n => lookupIds.Contains(n.Id)).ToDictionaryAsync(n => n.Id, ct).ConfigureAwait(false);
+            var spaceIds = nodes.Values.Select(n => n.SpaceId).Distinct().ToList();
+            var spaces = spaceIds.Count == 0
+                ? new Dictionary<Guid, Space>()
+                : await db.Spaces.AsNoTracking().Where(s => spaceIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct).ConfigureAwait(false);
+
+            var viewable = (await authz.FilterViewableAsync(nodes.Values.Select(n => (n.Id, n.SpaceId)).ToList(), ct).ConfigureAwait(false)).ToHashSet();
+
+            foreach (var r in raw)
+            {
+                if (!viewable.Contains(r.SourceContentId))
+                {
+                    continue;
+                }
+
+                var sourceKey = ContentNodeKey(r.SourceContentId);
+
+                if (r.TargetKind == KnowledgeTargetKinds.Content)
+                {
+                    if (r.TargetContentId is not { } tid || !viewable.Contains(tid) || !nodes.TryGetValue(tid, out var targetNode))
+                    {
+                        continue;
+                    }
+
+                    spaces.TryGetValue(targetNode.SpaceId, out var targetSpace);
+                    var isNewTarget = !visitedContent.Contains(tid);
+                    if (isNewTarget && nodeByKey.Count >= GraphMaxNodes)
+                    {
+                        truncated = true;
+                        continue;
+                    }
+
+                    AddContentNode(targetNode, targetSpace, isRoot: tid == rootContentId);
+                    nodes.TryGetValue(r.SourceContentId, out var srcNode);
+                    if (srcNode is not null)
+                    {
+                        spaces.TryGetValue(srcNode.SpaceId, out var srcSpace);
+                        AddContentNode(srcNode, srcSpace, isRoot: r.SourceContentId == rootContentId);
+                    }
+
+                    edgeById[r.Id] = new KnowledgeGraphEdgeDto(r.Id, sourceKey, ContentNodeKey(tid), r.RelationshipType, r.Origin);
+
+                    if (isNewTarget && visitedContent.Add(tid))
+                    {
+                        frontier.Add(tid);
+                    }
+                }
+                else
+                {
+                    var externalKey = ExternalNodeKey(r.Id);
+                    if (!nodeByKey.ContainsKey(externalKey) && nodeByKey.Count >= GraphMaxNodes)
+                    {
+                        truncated = true;
+                        continue;
+                    }
+
+                    var title = string.IsNullOrWhiteSpace(r.TargetTitle) ? r.TargetExternalKey ?? r.TargetKind : r.TargetTitle;
+                    nodeByKey.TryAdd(externalKey, new KnowledgeGraphNodeDto(
+                        externalKey, r.TargetKind, null, title ?? r.TargetKind, null, null, false));
+                    edgeById[r.Id] = new KnowledgeGraphEdgeDto(r.Id, sourceKey, externalKey, r.RelationshipType, r.Origin);
+                }
+            }
+
+            if (frontier.Count + nodeByKey.Count > GraphMaxNodes)
+            {
+                truncated = true;
+                frontier.RemoveWhere(id => !visitedContent.Contains(id) && nodeByKey.Count >= GraphMaxNodes);
+            }
+        }
+
+        return Result<KnowledgeGraphDto>.Success(new KnowledgeGraphDto(
+            rootContentId, d, truncated, nodeByKey.Values.ToList(), edgeById.Values.ToList()));
+    }
+
+    private static string ContentNodeKey(Guid id) => id.ToString("D");
+
+    private static string ExternalNodeKey(Guid relationshipId) => "ext:" + relationshipId.ToString("D");
+
     public async Task<Result<IReadOnlyList<KnowledgeRelationshipDto>>> ListAsync(Guid contentId, CancellationToken ct)
     {
         var loaded = await pages.LoadAsync(contentId, track: false, ct).ConfigureAwait(false);

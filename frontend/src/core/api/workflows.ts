@@ -2,7 +2,7 @@ import { api, apiRequest } from './http'
 
 export type WfField = 'Title' | 'ContentType' | 'Label' | 'TaskTitle' | 'TaskPriority' | 'TaskLifecycle'
 export type WfOperator = 'Contains' | 'Equals' | 'StartsWith' | 'Has'
-export type WfActionType = 'AddLabel' | 'Notify'
+export type WfActionType = 'AddLabel' | 'Notify' | 'CallWebhook' | 'RequestApproval'
 export type WfRecipients = 'Watchers' | 'Actor' | 'TaskWatchers' | 'TaskAssignees'
 
 export interface WfCondition {
@@ -16,6 +16,11 @@ export interface WfAction {
   label: string | null
   recipients: WfRecipients | null
   message: string | null
+  webhookId: string | null
+  approvalNote: string | null
+  approvalMode: 'All' | 'Any' | null
+  approvalUserIds: string[] | null
+  approvalGroupIds: string[] | null
 }
 
 export interface Workflow {
@@ -27,8 +32,10 @@ export interface Workflow {
   trigger: string
   /** Only for the `content.stale` trigger. */
   staleDays: number | null
+  conditionsMatchAll: boolean
   conditions: WfCondition[]
   actions: WfAction[]
+  elseActions: WfAction[]
   createdByName: string | null
   createdAt: string
   updatedAt: string
@@ -40,8 +47,10 @@ export interface WorkflowInput {
   enabled: boolean
   trigger: string
   staleDays: number | null
+  conditionsMatchAll: boolean
   conditions: WfCondition[]
   actions: WfAction[]
+  elseActions: WfAction[]
 }
 
 export interface WorkflowRun {

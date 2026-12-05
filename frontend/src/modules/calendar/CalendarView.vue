@@ -34,6 +34,8 @@ import { connection } from '@/core/api/connection'
 import { wikiApi, type Space } from '@/core/api/wiki'
 import { tasksApi } from '@/core/api/tasks'
 import MeetingActionsPanel from '@/modules/calendar/MeetingActionsPanel.vue'
+import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
+import { calendarEventToHandoffText, calendarOccurrencesToHandoffText } from '@/modules/handoff/services/contentPrep'
 import { errorMessage } from '@/core/api/errors'
 import { LOCALES } from '@/core/i18n/locales'
 import { useAuthStore } from '@/stores/auth'
@@ -377,6 +379,49 @@ const readOnly = ref(false)
 const occurrenceDate = ref<string | null>(null)
 const saving = ref(false)
 const form = ref<Form>(blank(toIso(new Date())))
+const handoffOpen = ref(false)
+const handoffBody = ref('')
+const rangeHandoffOpen = ref(false)
+const rangeHandoffBody = ref('')
+
+function openRangeHandoff() {
+  rangeHandoffBody.value = calendarOccurrencesToHandoffText(
+    title.value,
+    agendaList.value.map((o) => ({
+      startDate: o.startDate,
+      startTime: o.startTime,
+      endDate: o.endDate,
+      endTime: o.endTime,
+      allDay: o.allDay,
+      freeBusyOnly: o.freeBusyOnly,
+      title: calendarEventLabel(o.title),
+      calendarName: o.spaceName,
+      location: o.location,
+    })),
+  )
+  rangeHandoffOpen.value = true
+}
+
+function openCalendarHandoff() {
+  const f = form.value
+  handoffBody.value = calendarEventToHandoffText({
+    title: f.title,
+    description: f.description,
+    location: f.location,
+    allDay: f.allDay,
+    startDate: f.startDate,
+    startTime: f.startTime,
+    endDate: f.endDate,
+    endTime: f.endTime,
+    timeZone: f.timeZone,
+    type: f.type,
+    status: f.status,
+    priority: f.priority,
+    onlineUrl: f.onlineUrl,
+    attendees: f.attendees.map((a) => ({ name: a.name, optional: a.optional })),
+  })
+  handoffOpen.value = true
+}
 
 function blank(date: string): Form {
   return {
@@ -1067,6 +1112,15 @@ function timelineHeight(o: Occurrence): string {
         <Select v-model="filterSource" :options="sourceFilterChoices" option-label="label" option-value="value" data-testid="filter-source" class="filter" />
         <Button icon="pi pi-bell" text :label="t('calendar.prefs')" data-testid="calendar-prefs" @click="prefsOpen = true" />
         <Button v-if="canCreate" icon="pi pi-plus" :label="t('calendar.new')" data-testid="new-event" @click="newEvent()" />
+        <Button
+          v-if="visibleOccurrences.length"
+          icon="pi pi-external-link"
+          text
+          :label="t('handoff.button')"
+          :aria-label="t('handoff.calendarRangeAria')"
+          data-testid="calendar-range-handoff"
+          @click="openRangeHandoff"
+        />
         <Button v-if="spaceKey && !offline" as="a" :href="calendarApi.exportUrl(spaceKey)" icon="pi pi-download" text :label="t('calendar.export')" data-testid="export-calendar" />
       </div>
     </header>
@@ -1518,12 +1572,36 @@ function timelineHeight(o: Occurrence): string {
         </template>
 
         <div class="buttons">
+          <Button
+            v-if="editing && editing !== 'new' && form.title.trim()"
+            type="button"
+            icon="pi pi-external-link"
+            text
+            :label="t('handoff.button')"
+            :aria-label="t('handoff.calendarEventAria')"
+            data-testid="calendar-event-handoff"
+            @click="openCalendarHandoff"
+          />
           <Button v-if="!readOnly && !offline" type="submit" :label="t('common.save')" :loading="saving" :disabled="!form.title.trim() || !form.startDate" data-testid="save-event" />
           <Button v-if="!readOnly && !offline && occurrenceDate" type="button" severity="secondary" outlined :label="t('calendar.cancelOccurrence')" data-testid="cancel-occurrence" @click="cancelThis" />
           <Button v-if="!readOnly && !offline && editing !== 'new'" type="button" severity="danger" text :label="t('common.delete')" data-testid="delete-event" @click="askRemove" />
         </div>
       </form>
     </Dialog>
+
+    <AiHandoffDialog
+      v-model:visible="handoffOpen"
+      :modes="['custom']"
+      :content-title="t('handoff.calendarEventSource', { title: form.title.trim() || t('calendar.freeBusy') })"
+      :get-content="() => handoffBody"
+    />
+    <AiHandoffDialog
+      v-model:visible="rangeHandoffOpen"
+      :modes="['custom']"
+      :space-key="spaceKey ?? undefined"
+      :content-title="t('handoff.calendarRangeSource', { range: title })"
+      :get-content="() => rangeHandoffBody"
+    />
 
     <Dialog v-model:visible="scopePrompt" modal :header="t('calendar.editScope')" :style="{ inlineSize: 'min(28rem, 95vw)' }">
       <SelectButton v-model="editScope" :options="scopeChoices" option-label="label" option-value="value" :allow-empty="false" data-testid="edit-scope" />

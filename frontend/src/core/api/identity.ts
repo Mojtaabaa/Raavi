@@ -52,6 +52,8 @@ export interface Group {
   description: string | null
   source: string
   memberCount: number
+  parentGroupId?: string | null
+  parentName?: string | null
 }
 
 export interface LinkedIdentity {
@@ -158,7 +160,8 @@ export const identityApi = {
   invite: (email: string, tenantAdministrator: boolean) => api<InvitationCreated>('POST', '/tenant/invitations', { email, tenantAdministrator }),
   revokeInvitation: (id: string) => api<void>('DELETE', `/tenant/invitations/${id}`),
   groups: () => api<Group[]>('GET', '/tenant/groups'),
-  createGroup: (name: string, description: string | null) => api<Group>('POST', '/tenant/groups', { name, description }),
+  createGroup: (name: string, description: string | null, parentGroupId?: string | null) =>
+    api<Group>('POST', '/tenant/groups', { name, description, parentGroupId: parentGroupId || null }),
   deleteGroup: (id: string) => api<void>('DELETE', `/tenant/groups/${id}`),
   groupMembers: (id: string) => api<string[]>('GET', `/tenant/groups/${id}/members`),
   addGroupMember: (id: string, userId: string) => api<void>('POST', `/tenant/groups/${id}/members/${userId}`),

@@ -53,6 +53,7 @@ describe('tasks', () => {
     'GET /api/v1/auth/antiforgery': () => json({ token: 'xsrf' }),
     'GET /api/v1/notifications/unread-count': () => json({ count: 0 }),
     'GET /api/v1/spaces/ENG/tree': () => json([]),
+    'GET /api/v1/spaces/ENG/shortcuts': () => json([]),
   }
 
   async function open(path: string, f: ReturnType<typeof fakeFetch>) {
@@ -247,7 +248,9 @@ describe('tasks', () => {
     expect(w.find('[data-testid="new-task"]').exists()).toBe(false)
     const row = w.get('[data-testid="task"]')
     expect(row.get('input[type="checkbox"]').attributes('disabled')).toBeDefined()
-    expect(row.findAll('button').length).toBe(0) // no edit/delete
+    expect(row.find('[data-testid="add-child"]').exists()).toBe(false)
+    expect(row.find('[data-testid="archive-task"]').exists()).toBe(false)
+    expect(row.findAll('button').find((b) => b.html().includes('pi-pencil'))).toBeUndefined()
 
     const f2 = fakeFetch({ ...base, 'GET /api/v1/tasks/mine/inbox': () => problem(500, 'internal') })
     wrapper?.unmount()

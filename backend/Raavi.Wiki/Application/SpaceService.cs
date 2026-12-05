@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Identity;
+using Raavi.Application.Abstractions.Tenancy;
 using Raavi.Application.Abstractions.Time;
 using Raavi.Application.Common;
 using Raavi.Infrastructure.Http;
@@ -12,7 +13,7 @@ using Raavi.Wiki.Security;
 namespace Raavi.Wiki.Application;
 
 /// <summary>Spaces: listing, creation (with default grants and a home page), settings, archive, space permissions.</summary>
-public sealed class SpaceService(WikiDbContext db, WikiAuthorizer authz, IPrincipalDirectory directory, ICurrentUser current, IClock clock)
+public sealed class SpaceService(WikiDbContext db, WikiAuthorizer authz, IPrincipalDirectory directory, ICurrentUser current, IClock clock, IAclRevisionService aclRevision)
 {
     private static readonly PermissionAction[] CreatorActions = WikiAuthorizer.SpaceActions;
 
@@ -281,6 +282,7 @@ public sealed class SpaceService(WikiDbContext db, WikiAuthorizer authz, IPrinci
 
         db.Publish(WikiEventTypes.SpacePermissionsChanged, new WikiEvent(space.Id, null, current.UserId, space.Name, null), clock.UtcNow);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await aclRevision.BumpAsync(ct).ConfigureAwait(false);
         return await GetPermissionsAsync(key, ct).ConfigureAwait(false);
     }
 
@@ -314,6 +316,7 @@ public sealed class SpaceService(WikiDbContext db, WikiAuthorizer authz, IPrinci
         }
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await aclRevision.BumpAsync(ct).ConfigureAwait(false);
         return Result<TenantPermissionsDto>.Success(await GetTenantPermissionsAsync(ct).ConfigureAwait(false));
     }
 

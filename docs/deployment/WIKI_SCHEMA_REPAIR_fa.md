@@ -99,6 +99,6 @@ SELECT TOP 20 MigrationId FROM content.__EFMigrationsHistory ORDER BY MigrationI
 | فهرست پرامپت‌های من | نوار بالا → **پرامپت‌ها** → «مربوط به من»، یا `/prompts?scope=mine` |
 | ساخت / ویرایش | `/prompts/new` یا کلیک روی عنوان در همان فهرست → `/prompts/{id}` |
 | اجرا از صفحه | دکمهٔ پرامپت روی صفحه (نسخهٔ منتشرشده؛ صفحه باید **منتشر** باشد تا `page.content` پر شود) |
-| پرامپت‌های AI ویکی (ادمین) | `/admin/ai-prompts` — متفاوت از Prompt Hub |
+| پرامپت‌های AI ویکی (قدیمی) | جدول `content.AiPrompts` — انتقال از **مرکز پرامپت** (پنل مدیر، `POST /admin/legacy-wiki-ai-prompts/migrate`) |
 
 خطای «مقدارهای الزامی خالی‌اند: page.title, page.content» یعنی context صفحه به سرور نرسیده (مثلاً اجرا از هاب بدون باز کردن صفحه) یا صفحه **پیش‌نویس/غیرمنتشر** است. از دکمهٔ پرامپت روی خود صفحه استفاده کنید.

@@ -47,7 +47,7 @@ public sealed class PublicSearchService(
             return Result<PublicSearchResultDto>.Success(new PublicSearchResultDto([]));
         }
 
-        var variants = SearchText.Variants(q);
+        var variants = SearchText.TitleQueryVariants(q);
         var tokens = SearchText.Normalize(q).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
         var titleRows = await db.Nodes.AsNoTracking()

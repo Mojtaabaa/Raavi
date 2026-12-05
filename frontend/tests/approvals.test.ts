@@ -15,9 +15,9 @@ const tenantCtx = { kind: 'tenant', tenant: { slug: 'acme', displayName: { fa: '
 const me = { id: 'u1', displayName: 'Sara', email: 's@x.io', preferredLocale: 'en', hostKind: 'tenant', isTenantAdministrator: false, isSystemAdministrator: false, provider: 'local' }
 
 const approval = (over: Record<string, unknown> = {}) => ({
-  id: 'a1', contentId: 'c1', contentTitle: 'Security policy', spaceKey: 'ENG', note: 'Ready for sign-off', mode: 'All', status: 'Pending', versionNumber: 2, currentVersionNumber: 2, pageChanged: false,
+  id: 'a1', contentId: 'c1', contentTitle: 'Security policy', spaceKey: 'ENG', note: 'Ready for sign-off', mode: 'All', flowKind: 'Parallel', currentStepIndex: 0, status: 'Pending', versionNumber: 2, currentVersionNumber: 2, pageChanged: false,
   requestedBy: 'u9', requestedByName: 'Omid', requestedAt: '2026-11-08T08:00:00Z', dueAt: null, overdue: false, decidedAt: null,
-  approvers: [{ userId: 'u1', name: 'Sara', decision: 'Pending', comment: null, decidedAt: null }, { userId: 'u2', name: 'Reza', decision: 'Approved', comment: 'fine', decidedAt: '2026-11-08T09:00:00Z' }],
+  approvers: [{ userId: 'u1', name: 'Sara', decision: 'Pending', comment: null, decidedAt: null, stepIndex: 0, activeStep: true }, { userId: 'u2', name: 'Reza', decision: 'Approved', comment: 'fine', decidedAt: '2026-11-08T09:00:00Z', stepIndex: 0, activeStep: true }],
   canDecide: true, canCancel: false, ...over,
 })
 

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -6,6 +8,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Raavi.Application.Abstractions.Authorization;
+using Raavi.Application.Abstractions.Agents;
+using Raavi.Application.Abstractions.Integrations;
 using Raavi.Infrastructure.Http;
 using Raavi.Infrastructure.Messaging;
 using Raavi.Infrastructure.Persistence;
@@ -44,6 +48,14 @@ public static class IntegrationsModule
         services.AddScoped<MessagingConnectorService>();
         services.AddScoped<Raavi.Application.Abstractions.Calendar.ICalendarOverlaySource, JiraCalendarOverlay>();
         services.AddScoped<PageIssueLinkService>();
+        services.AddScoped<IAgentOperationHandler, JiraPageLinkAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, JiraPageUnlinkAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, JiraPageIssueCreateAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, JiraTaskLinkAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, JiraTaskUnlinkAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, JiraTaskIssueCreateAgentOperationHandler>();
+        services.AddScoped<IConfluenceJiraLinkImporter, ConfluenceJiraLinkImporter>();
+        services.AddScoped<IConfluenceJiraRemoteLinkScanner, ConfluenceJiraRemoteLinkScanner>();
         services.AddScoped<PageIssueRemoteLinkJob>();
         services.AddScoped<TaskIssueLinkService>();
         services.AddScoped<Raavi.Application.Abstractions.Integrations.ITaskExternalListReader, TaskExternalListReader>();
@@ -51,6 +63,7 @@ public static class IntegrationsModule
         services.AddScoped<Raavi.Application.Abstractions.Ai.IIssueContextReader, IssueContextReader>();
         services.AddScoped<WebhookSender>();
         services.AddScoped<WebhookService>();
+        services.AddScoped<Raavi.Application.Abstractions.Integrations.IWorkflowWebhookInvoker, WorkflowWebhookInvoker>();
         services.AddScoped<IOutboxHandler, WebhookDispatcher>();
         services.AddScoped<IOutboxHandler, PageIssueLinkOutboxHandler>();
         return services;
@@ -140,6 +153,8 @@ public static class IntegrationsModule
         });
         jira.MapGet("/issues/{connectorId:guid}/{issueId}/pages", async (Guid connectorId, string issueId, PageIssueLinkService svc, CancellationToken ct) =>
             (await svc.PagesForIssueAsync(connectorId, issueId, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        jira.MapGet("/migrated-pages/resolve", async (string sourceSystem, string sourceContentId, IMigratedPageResolver resolver, CancellationToken ct) =>
+            (await resolver.ResolveBySourceAsync(sourceSystem, sourceContentId, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
         var pageLinks = api.MapGroup("/pages/{contentId:guid}/jira-links").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser);
         pageLinks.MapGet(string.Empty, async (Guid contentId, PageIssueLinkService svc, CancellationToken ct) =>
@@ -221,5 +236,34 @@ public static class IntegrationsModule
             (await svc.RefreshAsync(taskId, linkId, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
         taskLinks.MapDelete("/{linkId:guid}", async (Guid taskId, Guid linkId, TaskIssueLinkService svc, CancellationToken ct) =>
             (await svc.UnlinkAsync(taskId, linkId, ct).ConfigureAwait(false)).ToHttp());
+
+        // Templar server-to-server (Confluence pageId → Raavi page, link issue after create in Jira).
+        var templar = api.MapGroup("/integrations/templar").RequireHostKind(RaaviHostKind.Tenant);
+        templar.MapGet("/migrated-pages/resolve", async (string sourceSystem, string sourceContentId, HttpContext http, IOptions<IntegrationsOptions> options, IMigratedPageResolver resolver, CancellationToken ct) =>
+            TemplarInboundAuthorized(http, options.Value)
+                ? (await resolver.ResolveBySourceForIntegrationAsync(sourceSystem, sourceContentId, ct).ConfigureAwait(false)).ToHttp(Results.Ok)
+                : Results.Unauthorized());
+        templar.MapPost("/page-issue-links", async (TemplarPageIssueLinkRequest body, HttpContext http, IOptions<IntegrationsOptions> options, PageIssueLinkService svc, CancellationToken ct) =>
+            !TemplarInboundAuthorized(http, options.Value)
+                ? Results.Unauthorized()
+                : body.ActorUserId == Guid.Empty || body.ContentId == Guid.Empty || body.ConnectorId == Guid.Empty || string.IsNullOrWhiteSpace(body.IssueKey)
+                    ? Results.BadRequest()
+                    : Results.Ok(await svc.ImportFromMigrationAsync(body.ActorUserId, body.ContentId, body.ConnectorId, [body.IssueKey.Trim()], ct).ConfigureAwait(false)));
+    }
+
+    private const string TemplarInboundHeader = "X-Templar-Api-Key";
+
+    private static bool TemplarInboundAuthorized(HttpContext http, IntegrationsOptions options)
+    {
+        var expected = options.TemplarInboundApiKey;
+        if (string.IsNullOrEmpty(expected))
+        {
+            return false;
+        }
+
+        var provided = http.Request.Headers[TemplarInboundHeader].ToString();
+        return provided.Length > 0
+            && provided.Length == expected.Length
+            && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(provided), Encoding.UTF8.GetBytes(expected));
     }
 }

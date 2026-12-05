@@ -3,6 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
+import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
+import { useToast } from 'primevue/usetoast'
 import ErrorHelp from '@/app/ErrorHelp.vue'
 import { aiApi, type AskAnswer, type SearchHit } from '@/core/api/ai'
 import { ApiError } from '@/core/api/http'
@@ -11,6 +14,9 @@ import { wikiApi, type SpaceSummary } from '@/core/api/wiki'
 import { normalizeSearchText } from '@/core/runtime/textNormalize'
 import { useAuthStore } from '@/stores/auth'
 import { storeToRefs } from 'pinia'
+import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
+import { askAnswerToHandoffText, searchHitsToHandoffText } from '@/modules/handoff/services/contentPrep'
+import { savedSearchesApi, type SavedSearchDto, type SavedSearchQuery } from '@/core/api/savedSearches'
 
 /**
  * Smart search: finds passages by words (and by meaning when the workspace has an embedding model) among the pages the person may read,
@@ -19,6 +25,7 @@ import { storeToRefs } from 'pinia'
 const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
+const toast = useToast()
 const { me } = storeToRefs(useAuthStore())
 
 const mode = ref<'search' | 'ask'>(route.query.mode === 'ask' ? 'ask' : 'search')
@@ -43,6 +50,181 @@ const busy = ref(false)
 const searched = ref(false)
 const error = ref<unknown>(null)
 const input = ref<HTMLInputElement | null>(null)
+const handoffOpen = ref(false)
+const handoffBody = ref('')
+const filtersOpen = ref(false)
+const savedList = ref<SavedSearchDto[]>([])
+const selectedSavedId = ref('')
+const saveOpen = ref(false)
+const saveName = ref('')
+const saveBusy = ref(false)
+
+const activeFilterChips = computed(() => {
+  const chips: { key: string; label: string }[] = []
+  if (space.value) {
+    const name = spaces.value.find((s) => s.key === space.value)?.name ?? space.value
+    chips.push({ key: 'space', label: `${t('smartSearch.inSpace')}: ${name}` })
+  }
+  if (labelFilter.value.trim()) chips.push({ key: 'tags', label: `${t('smartSearch.tags')}: ${labelFilter.value.trim()}` })
+  if (classification.value) chips.push({ key: 'classification', label: classification.value })
+  if (lifecycleStatus.value) chips.push({ key: 'lifecycle', label: lifecycleStatus.value })
+  if (relationshipType.value) chips.push({ key: 'relationshipType', label: relationshipType.value })
+  if (reviewDue.value) chips.push({ key: 'reviewDue', label: t('smartSearch.reviewDueOnly') })
+  if (ownedByMe.value) chips.push({ key: 'ownedByMe', label: t('smartSearch.ownedByMe') })
+  if (reviewOwnerMe.value) chips.push({ key: 'reviewOwnerMe', label: t('smartSearch.reviewOwnerMe') })
+  return chips
+})
+
+function clearFilterChip(key: string) {
+  switch (key) {
+    case 'space': space.value = ''; break
+    case 'tags': labelFilter.value = ''; break
+    case 'classification': classification.value = ''; break
+    case 'lifecycle': lifecycleStatus.value = ''; break
+    case 'relationshipType': relationshipType.value = ''; break
+    case 'reviewDue': reviewDue.value = false; break
+    case 'ownedByMe': ownedByMe.value = false; break
+    case 'reviewOwnerMe': reviewOwnerMe.value = false; break
+  }
+  if (mode.value === 'search' && (q.value.trim().length >= 2 || labelFilter.value.trim())) void run()
+}
+
+const spaceFacets = computed(() => {
+  const map = new Map<string, { key: string; name: string; count: number }>()
+  for (const h of hits.value) {
+    const name = spaces.value.find((s) => s.key === h.spaceKey)?.name ?? h.spaceKey
+    const row = map.get(h.spaceKey) ?? { key: h.spaceKey, name, count: 0 }
+    row.count += 1
+    map.set(h.spaceKey, row)
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count)
+})
+
+function toggleSpaceFacet(key: string) {
+  space.value = space.value === key ? '' : key
+}
+
+function snapshotQuery(): SavedSearchQuery {
+  return {
+    mode: mode.value,
+    q: q.value.trim(),
+    space: space.value || null,
+    tags: labelFilter.value.trim() || null,
+    tagMode: tagMode.value,
+    includeDescendants: includeDescendants.value,
+    classification: classification.value || null,
+    lifecycle: lifecycleStatus.value || null,
+    reviewDue: reviewDue.value,
+    relationshipType: relationshipType.value || null,
+    ownedByMe: ownedByMe.value,
+    reviewOwnerMe: reviewOwnerMe.value,
+  }
+}
+
+const canSaveQuery = computed(() => {
+  const s = snapshotQuery()
+  const has =
+    (s.q?.length ?? 0) >= 2
+    || !!s.space
+    || !!s.tags
+    || !!s.classification
+    || !!s.lifecycle
+    || !!s.relationshipType
+    || s.reviewDue
+    || s.ownedByMe
+    || s.reviewOwnerMe
+  if (!has) return false
+  if (s.mode === 'ask') return (s.q?.length ?? 0) >= 2
+  return true
+})
+
+function applyQuery(query: SavedSearchQuery) {
+  mode.value = query.mode === 'ask' && aiAvailable.value ? 'ask' : 'search'
+  q.value = query.q ?? ''
+  space.value = query.space ?? ''
+  labelFilter.value = query.tags ?? ''
+  tagMode.value = query.tagMode === 'all' ? 'all' : 'any'
+  includeDescendants.value = !!query.includeDescendants
+  classification.value = query.classification ?? ''
+  lifecycleStatus.value = query.lifecycle ?? ''
+  reviewDue.value = !!query.reviewDue
+  relationshipType.value = query.relationshipType ?? ''
+  ownedByMe.value = !!query.ownedByMe
+  reviewOwnerMe.value = !!query.reviewOwnerMe
+  filtersOpen.value = !!(query.space || query.tags || query.classification || query.lifecycle || query.relationshipType || query.reviewDue || query.ownedByMe || query.reviewOwnerMe)
+  if (canSaveQuery.value) void run()
+}
+
+function openSaveSearch() {
+  if (!canSaveQuery.value) return
+  const existing = savedList.value.find((s) => s.id === selectedSavedId.value)
+  saveName.value = existing?.name ?? ''
+  saveOpen.value = true
+}
+
+async function confirmSaveSearch() {
+  const name = saveName.value.trim()
+  if (!name || !canSaveQuery.value) return
+  saveBusy.value = true
+  try {
+    const row = await savedSearchesApi.put({
+      id: selectedSavedId.value || null,
+      name,
+      query: snapshotQuery(),
+    })
+    const ix = savedList.value.findIndex((s) => s.id === row.id)
+    if (ix >= 0) savedList.value[ix] = row
+    else savedList.value = [...savedList.value, row].sort((a, b) => a.name.localeCompare(b.name))
+    selectedSavedId.value = row.id
+    saveOpen.value = false
+    toast.add({ severity: 'success', summary: t('smartSearch.savedOk'), life: 3000 })
+  } catch (e) {
+    toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 6000 })
+  } finally {
+    saveBusy.value = false
+  }
+}
+
+function onPickSaved() {
+  const row = savedList.value.find((s) => s.id === selectedSavedId.value)
+  if (!row) return
+  applyQuery(row.query)
+}
+
+async function deleteSavedSearch() {
+  const id = selectedSavedId.value
+  if (!id) return
+  try {
+    await savedSearchesApi.remove(id)
+    savedList.value = savedList.value.filter((s) => s.id !== id)
+    selectedSavedId.value = ''
+    toast.add({ severity: 'success', summary: t('smartSearch.deletedOk'), life: 3000 })
+  } catch (e) {
+    toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 6000 })
+  }
+}
+
+function openSearchHandoff() {
+  const query = q.value.trim()
+  if (!query) return
+  if (mode.value === 'ask' && answer.value) {
+    handoffBody.value = askAnswerToHandoffText(
+      query,
+      answer.value.text,
+      answer.value.sources.map((s) => ({ number: s.number, title: s.title, spaceKey: s.spaceKey, snippet: s.snippet })),
+    )
+  } else if (hits.value.length) {
+    handoffBody.value = searchHitsToHandoffText(
+      query,
+      hits.value.map((h) => ({ title: h.title, spaceKey: h.spaceKey, snippet: h.snippet })),
+    )
+  } else return
+  handoffOpen.value = true
+}
+
+const canHandoffSearch = computed(
+  () => searched.value && !busy.value && (hits.value.length > 0 || (mode.value === 'ask' && !!answer.value?.text.trim())),
+)
 
 const tokens = computed(() => [...normalizeSearchText(q.value).matchAll(/[\p{L}\p{N}]{2,}/gu)].map((m) => m[0]).slice(0, 8))
 
@@ -70,13 +252,14 @@ function parts(text: string): { text: string; hit: boolean }[] {
 let seq = 0
 async function run() {
   const text = q.value.trim()
+  const tags = labelFilter.value.trim()
   error.value = null
-  if (text.length < 2) return
+  if (text.length < 2 && !(mode.value === 'search' && tags)) return
   const mine = ++seq
   busy.value = true
   void router.replace({
     query: {
-      q: text,
+      ...(text ? { q: text } : {}),
       mode: mode.value,
       ...(space.value ? { space: space.value } : {}),
       ...(labelFilter.value.trim() ? { tags: labelFilter.value.trim(), tagMode: tagMode.value, ...(includeDescendants.value ? { includeDescendants: 'true' } : {}) } : {}),
@@ -89,6 +272,29 @@ async function run() {
     },
   })
   try {
+    if (mode.value === 'search' && text.length < 2 && tags) {
+      const labeled = await wikiApi.labelSearch({
+        tags,
+        tagMode: tagMode.value,
+        includeDescendants: includeDescendants.value,
+        spaceKey: space.value || undefined,
+        take: 100,
+      })
+      if (mine !== seq) return
+      hits.value = labeled.items.map((i) => ({
+        contentId: i.id,
+        title: i.title,
+        spaceKey: i.spaceKey,
+        snippet: '',
+        score: 0,
+        semantic: false,
+      }))
+      searchMode.value = 'keyword'
+      answer.value = null
+      searched.value = true
+      return
+    }
+
     if (mode.value === 'search') {
       const r = await aiApi.search(text, {
         space: space.value || undefined,
@@ -101,7 +307,6 @@ async function run() {
       })
       if (mine !== seq) return
       let next = r.hits
-      const tags = labelFilter.value.trim()
       if (tags) {
         const labeled = await wikiApi.labelSearch({
           tags,
@@ -159,7 +364,8 @@ onMounted(async () => {
   aiAvailable.value = (await aiApi.status().catch(() => ({ available: false }))).available
   if (!aiAvailable.value && mode.value === 'ask') mode.value = 'search'
   spaces.value = await wikiApi.spaces().catch(() => [])
-  if (q.value.trim().length >= 2) void run()
+  savedList.value = await savedSearchesApi.list().catch(() => [])
+  if (canSaveQuery.value) void run()
 })
 
 const known = computed(() => (error.value instanceof ApiError ? errorMessage(error.value, t, te) : error.value ? t('errors.generic') : ''))
@@ -196,7 +402,58 @@ function focusSource(n: number, ev?: Event) {
     <header class="head">
       <h1>{{ t('smartSearch.title') }}</h1>
       <p class="muted">{{ t('smartSearch.intro') }}</p>
+      <p class="cross muted small">
+        <RouterLink :to="{ name: 'wiki-search', query: q.trim() ? { q: q.trim() } : {} }" data-testid="smart-to-classic">
+          {{ t('smartSearch.classicSearch') }}
+        </RouterLink>
+        · {{ t('smartSearch.classicHint') }}
+      </p>
     </header>
+
+    <div class="saved-row">
+      <label class="saved-pick">
+        <span class="sr-only">{{ t('smartSearch.savedPick') }}</span>
+        <select v-model="selectedSavedId" data-testid="smart-saved-pick" @change="onPickSaved">
+          <option value="">{{ t('smartSearch.savedNone') }}</option>
+          <option v-for="s in savedList" :key="s.id" :value="s.id">{{ s.name }}</option>
+        </select>
+      </label>
+      <Button
+        type="button"
+        text
+        size="small"
+        icon="pi pi-save"
+        :label="t('smartSearch.saveSearch')"
+        :disabled="!canSaveQuery"
+        data-testid="smart-save-search"
+        @click="openSaveSearch"
+      />
+      <Button
+        v-if="selectedSavedId"
+        type="button"
+        text
+        size="small"
+        severity="danger"
+        icon="pi pi-trash"
+        :aria-label="t('smartSearch.deleteSaved')"
+        data-testid="smart-delete-saved"
+        @click="deleteSavedSearch"
+      />
+    </div>
+
+    <div v-if="mode === 'search' && activeFilterChips.length" class="filter-chips" data-testid="smart-active-filters">
+      <span class="muted small">{{ t('smartSearch.activeFilters') }}</span>
+      <button
+        v-for="c in activeFilterChips"
+        :key="c.key"
+        type="button"
+        class="filter-chip"
+        :data-testid="`smart-filter-chip-${c.key}`"
+        @click="clearFilterChip(c.key)"
+      >
+        {{ c.label }} <span aria-hidden="true">×</span>
+      </button>
+    </div>
 
     <form class="bar" role="search" @submit.prevent="run">
       <div class="seg" role="group" :aria-label="t('smartSearch.mode')">
@@ -204,45 +461,73 @@ function focusSource(n: number, ev?: Event) {
         <button type="button" :class="{ on: mode === 'ask' }" :aria-pressed="mode === 'ask'" :disabled="!aiAvailable" :title="aiAvailable ? undefined : t('smartSearch.askOff')" data-testid="mode-ask" @click="mode = 'ask'"><i class="pi pi-sparkles" aria-hidden="true" /> {{ t('smartSearch.ask') }}</button>
       </div>
       <input ref="input" v-model="q" type="search" class="q" maxlength="200" :placeholder="mode === 'ask' ? t('smartSearch.askPlaceholder') : t('smartSearch.placeholder')" :aria-label="t('smartSearch.title')" dir="auto" data-testid="smart-q" />
-      <select v-model="space" :aria-label="t('smartSearch.inSpace')" data-testid="smart-space">
-        <option value="">{{ t('smartSearch.allSpaces') }}</option>
-        <option v-for="s in spaces" :key="s.key" :value="s.key">{{ s.name }}</option>
-      </select>
-      <input v-if="mode === 'search'" v-model="labelFilter" type="text" class="tags" maxlength="200" :placeholder="t('smartSearch.tagsPlaceholder')" :aria-label="t('smartSearch.tags')" dir="ltr" data-testid="smart-tags" />
-      <select v-if="mode === 'search' && labelFilter.trim()" v-model="tagMode" :aria-label="t('wiki.labels.matchAny')" data-testid="smart-tag-mode">
-        <option value="any">{{ t('wiki.labels.matchAny') }}</option>
-        <option value="all">{{ t('wiki.labels.matchAll') }}</option>
-      </select>
-      <label v-if="mode === 'search' && labelFilter.trim()" class="desc">
-        <input v-model="includeDescendants" type="checkbox" data-testid="smart-descendants" />
-        {{ t('wiki.labels.includeDescendants') }}
-      </label>
-      <select v-if="mode === 'search'" v-model="classification" :aria-label="t('wiki.governance.classification')" data-testid="smart-class">
-        <option value="">{{ t('smartSearch.anyClassification') }}</option>
-        <option v-for="c in ['Public', 'Internal', 'Confidential', 'Restricted']" :key="c" :value="c">{{ t(`wiki.governance.class.${c}`) }}</option>
-      </select>
-      <select v-if="mode === 'search'" v-model="lifecycleStatus" :aria-label="t('wiki.governance.lifecycle')" data-testid="smart-life">
-        <option value="">{{ t('smartSearch.anyLifecycle') }}</option>
-        <option v-for="c in ['Draft', 'Current', 'InReview', 'Approved', 'Archived', 'Expired']" :key="c" :value="c">{{ t(`wiki.governance.life.${c}`) }}</option>
-      </select>
-      <select v-if="mode === 'search'" v-model="relationshipType" :aria-label="t('wiki.relationships.type')" data-testid="smart-rel">
-        <option value="">{{ t('smartSearch.anyRelationship') }}</option>
-        <option v-for="c in ['RelatedTo', 'References', 'DependsOn', 'Documents', 'Implements', 'Supersedes']" :key="c" :value="c">{{ t(`wiki.relationships.types.${c}`) }}</option>
-      </select>
-      <label v-if="mode === 'search'" class="desc">
-        <input v-model="reviewDue" type="checkbox" data-testid="smart-review-due" />
-        {{ t('smartSearch.reviewDueOnly') }}
-      </label>
-      <label v-if="mode === 'search'" class="desc">
-        <input v-model="ownedByMe" type="checkbox" data-testid="smart-owned-by-me" />
-        {{ t('smartSearch.ownedByMe') }}
-      </label>
-      <label v-if="mode === 'search'" class="desc">
-        <input v-model="reviewOwnerMe" type="checkbox" data-testid="smart-review-owner-me" />
-        {{ t('smartSearch.reviewOwnerMe') }}
-      </label>
+      <Button
+        v-if="mode === 'search'"
+        type="button"
+        icon="pi pi-filter"
+        text
+        :class="{ on: filtersOpen }"
+        :aria-label="t('smartSearch.toggleFilters')"
+        :title="t('smartSearch.advancedFilters')"
+        data-testid="smart-filters-toggle"
+        @click="filtersOpen = !filtersOpen"
+      />
+      <template v-if="mode !== 'search' || filtersOpen">
+        <select v-model="space" :aria-label="t('smartSearch.inSpace')" data-testid="smart-space">
+          <option value="">{{ t('smartSearch.allSpaces') }}</option>
+          <option v-for="s in spaces" :key="s.key" :value="s.key">{{ s.name }}</option>
+        </select>
+        <input v-if="mode === 'search'" v-model="labelFilter" type="text" class="tags" maxlength="200" :placeholder="t('smartSearch.tagsPlaceholder')" :aria-label="t('smartSearch.tags')" dir="ltr" data-testid="smart-tags" />
+        <select v-if="mode === 'search' && labelFilter.trim()" v-model="tagMode" :aria-label="t('wiki.labels.matchAny')" data-testid="smart-tag-mode">
+          <option value="any">{{ t('wiki.labels.matchAny') }}</option>
+          <option value="all">{{ t('wiki.labels.matchAll') }}</option>
+        </select>
+        <label v-if="mode === 'search' && labelFilter.trim()" class="desc">
+          <input v-model="includeDescendants" type="checkbox" data-testid="smart-descendants" />
+          {{ t('wiki.labels.includeDescendants') }}
+        </label>
+        <select v-if="mode === 'search'" v-model="classification" :aria-label="t('wiki.governance.classification')" data-testid="smart-class">
+          <option value="">{{ t('smartSearch.anyClassification') }}</option>
+          <option v-for="c in ['Public', 'Internal', 'Confidential', 'Restricted']" :key="c" :value="c">{{ t(`wiki.governance.class.${c}`) }}</option>
+        </select>
+        <select v-if="mode === 'search'" v-model="lifecycleStatus" :aria-label="t('wiki.governance.lifecycle')" data-testid="smart-life">
+          <option value="">{{ t('smartSearch.anyLifecycle') }}</option>
+          <option v-for="c in ['Draft', 'Current', 'InReview', 'Approved', 'Archived', 'Expired']" :key="c" :value="c">{{ t(`wiki.governance.life.${c}`) }}</option>
+        </select>
+        <select v-if="mode === 'search'" v-model="relationshipType" :aria-label="t('wiki.relationships.type')" data-testid="smart-rel">
+          <option value="">{{ t('smartSearch.anyRelationship') }}</option>
+          <option v-for="c in ['RelatedTo', 'References', 'DependsOn', 'Documents', 'Implements', 'Supersedes']" :key="c" :value="c">{{ t(`wiki.relationships.types.${c}`) }}</option>
+        </select>
+        <label v-if="mode === 'search'" class="desc">
+          <input v-model="reviewDue" type="checkbox" data-testid="smart-review-due" />
+          {{ t('smartSearch.reviewDueOnly') }}
+        </label>
+        <label v-if="mode === 'search'" class="desc">
+          <input v-model="ownedByMe" type="checkbox" data-testid="smart-owned-by-me" />
+          {{ t('smartSearch.ownedByMe') }}
+        </label>
+        <label v-if="mode === 'search'" class="desc">
+          <input v-model="reviewOwnerMe" type="checkbox" data-testid="smart-review-owner-me" />
+          {{ t('smartSearch.reviewOwnerMe') }}
+        </label>
+      </template>
       <Button v-if="mode === 'ask'" type="submit" icon="pi pi-send" :label="t('smartSearch.send')" :loading="busy" :disabled="q.trim().length < 2" data-testid="smart-send" />
     </form>
+
+    <div v-if="mode === 'search' && spaceFacets.length > 1 && hits.length" class="facet-row">
+      <span class="muted small">{{ t('smartSearch.facetSpaces') }}:</span>
+      <button
+        v-for="f in spaceFacets"
+        :key="f.key"
+        type="button"
+        class="facet-chip"
+        :class="{ on: space === f.key }"
+        data-testid="smart-space-facet"
+        @click="toggleSpaceFacet(f.key)"
+      >
+        <code dir="ltr">{{ f.key }}</code> ({{ f.count }})
+      </button>
+    </div>
 
     <p v-if="mode === 'search' && searchMode" class="mode muted small" data-testid="search-mode">
       <i :class="['pi', searchMode === 'hybrid' ? 'pi-sparkles' : 'pi-align-left']" aria-hidden="true" />
@@ -251,6 +536,20 @@ function focusSource(n: number, ev?: Event) {
 
     <ErrorHelp v-if="error && !known" :error="error" />
     <p v-if="error" class="error" role="alert" data-testid="smart-error">{{ known }}</p>
+
+    <div v-if="canHandoffSearch" class="handoff-row">
+      <Button
+        type="button"
+        icon="pi pi-external-link"
+        :label="t('handoff.button')"
+        severity="secondary"
+        outlined
+        size="small"
+        data-testid="search-handoff"
+        @click="openSearchHandoff"
+      />
+      <p class="muted small">{{ t('handoff.searchHint') }}</p>
+    </div>
 
     <!-- Answer -->
     <article v-if="answer" class="answer" aria-live="polite" data-testid="answer">
@@ -299,6 +598,26 @@ function focusSource(n: number, ev?: Event) {
     </ul>
     <p v-else-if="searched && !busy && !error && mode === 'search'" class="empty muted" data-testid="no-hits">{{ t('smartSearch.none') }}</p>
     <p v-else-if="!searched && !busy" class="tip muted">{{ t('smartSearch.tip') }}</p>
+
+    <Dialog v-model:visible="saveOpen" modal :header="t('smartSearch.saveSearch')" :style="{ inlineSize: 'min(22rem, 95vw)' }">
+      <form class="save-form" @submit.prevent="confirmSaveSearch">
+        <label>
+          <span>{{ t('smartSearch.savedName') }}</span>
+          <InputText v-model="saveName" maxlength="80" class="w-full" data-testid="smart-saved-name" :aria-label="t('smartSearch.savedName')" />
+        </label>
+        <div class="save-actions">
+          <Button type="button" text :label="t('common.cancel')" @click="saveOpen = false" />
+          <Button type="submit" icon="pi pi-save" :label="t('common.save')" :loading="saveBusy" :disabled="!saveName.trim()" />
+        </div>
+      </form>
+    </Dialog>
+
+    <AiHandoffDialog
+      v-model:visible="handoffOpen"
+      :modes="['custom']"
+      :content-title="t('handoff.searchSource', { query: q.trim() })"
+      :get-content="() => handoffBody"
+    />
   </section>
 </template>
 
@@ -341,4 +660,20 @@ mark { background: color-mix(in srgb, #f5c400 40%, transparent); color: inherit;
 .small { font-size: 0.82rem; }
 .error { color: var(--raavi-danger); margin: 0; }
 .empty, .tip { text-align: center; margin: var(--raavi-space-4) 0; }
+.handoff-row { display: flex; flex-wrap: wrap; gap: var(--raavi-space-2); align-items: center; }
+.cross { margin: 0.35rem 0 0; }
+.bar .on { color: var(--p-primary-color); }
+.facet-row { display: flex; flex-wrap: wrap; gap: 0.35rem 0.5rem; align-items: center; }
+.facet-chip { font: inherit; font-size: 0.82rem; border: 1px solid var(--raavi-border); border-radius: 999px; padding: 0.2rem 0.6rem; background: var(--raavi-surface); cursor: pointer; }
+.facet-chip.on { border-color: var(--p-primary-color); background: color-mix(in srgb, var(--p-primary-color) 12%, transparent); }
+.filter-chips { display: flex; flex-wrap: wrap; gap: 0.35rem 0.5rem; align-items: center; }
+.filter-chip { font: inherit; font-size: 0.82rem; border: 1px solid var(--raavi-border); border-radius: 999px; padding: 0.2rem 0.55rem; background: var(--raavi-surface); cursor: pointer; }
+.filter-chip:hover { border-color: var(--p-primary-color); }
+.saved-row { display: flex; flex-wrap: wrap; gap: var(--raavi-space-2); align-items: center; }
+.saved-pick select { font: inherit; padding: 0.45rem 0.5rem; border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); background: var(--raavi-surface); color: inherit; max-inline-size: 16rem; }
+.save-form { display: grid; gap: var(--raavi-space-3); }
+.save-form label { display: grid; gap: 0.35rem; }
+.save-form .w-full { inline-size: 100%; }
+.save-actions { display: flex; justify-content: flex-end; gap: var(--raavi-space-2); flex-wrap: wrap; }
+.sr-only { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 </style>

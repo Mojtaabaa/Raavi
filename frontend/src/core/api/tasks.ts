@@ -1,4 +1,4 @@
-import { api, apiRequest, apiUpload } from './http'
+import { ApiError, api, apiRequest, apiUpload } from './http'
 import { prefixed } from '@/core/runtime/base'
 import type { RaaviDoc } from './wiki'
 
@@ -592,7 +592,9 @@ export const tasksApi = {
     prefixed(`/api/v1/spaces/${enc(spaceKey)}/tasks/analytics/export${archived ? '?archived=true' : ''}`),
   spaceWorkflow: async (spaceKey: string) => {
     const rows = await api<TaskWorkflowDefinition[]>('GET', `/spaces/${enc(spaceKey)}/task-workflows`)
-    if (!rows[0]) throw new Error('task.workflow.not_found')
+    if (!rows[0]) {
+      throw new ApiError(404, 'task.workflow.not_found', 'Task workflow was not found.')
+    }
     return rows[0]
   },
   saveWorkflowDraft: (def: TaskWorkflowDefinition, draft: TaskWorkflowDraftDocument) =>

@@ -63,6 +63,7 @@ async function mountAt(path: string, routes: Record<string, Handler>) {
     'GET /api/v1/auth/antiforgery': () => json({ token: 'xsrf' }),
     'GET /api/v1/spaces/ENG': () => withETag(space, '"r1"'),
     'GET /api/v1/spaces/ENG/tree': () => json([]),
+    'GET /api/v1/spaces/ENG/shortcuts': () => json([]),
     ...routes,
   })
   vi.stubGlobal('fetch', f.fn)
@@ -138,6 +139,51 @@ describe('wiki views', () => {
     const { wrapper } = await mountAt('/spaces/ENG/pages/zzz', { 'GET /api/v1/content/zzz': () => problem(404, 'content.not_found') })
     expect(wrapper.text()).toContain('Page not found')
     vi.unstubAllGlobals()
+  })
+
+  it('loads the draft editor after create when reusing PageEditView on the same component instance', async () => {
+    const created = {
+      ...page,
+      id: 'p-new',
+      title: 'New page',
+      status: 'Draft',
+      rights: { ...rights, canEdit: true, canPublish: true, canCreateChild: true },
+    }
+    const draft = {
+      contentId: 'p-new',
+      exists: false,
+      title: 'New page',
+      body: { schema: 'raavi.doc', schemaVersion: SCHEMA_VERSION, doc: { type: 'doc', content: [{ type: 'paragraph' }] } },
+      baseVersion: 0,
+      publishedVersion: 0,
+      isStale: false,
+      revision: 0,
+      updatedByName: null,
+      updatedAt: null,
+      contributors: [],
+      scheduledPublishAt: null,
+      scheduledByName: null,
+      pendingRequest: null,
+    }
+    const { wrapper, router } = await mountAt('/spaces/ENG/create', {
+      'GET /api/v1/spaces/ENG/templates': () => json([]),
+      'GET /api/v1/spaces/ENG/confluence-import': () => json(null),
+      'GET /api/v1/spaces/ENG/shortcuts': () => json([]),
+      'GET /api/v1/notifications/unread-count': () => json({ count: 0 }),
+      'GET /api/v1/collaboration/config': () => json({ enabled: false }),
+      'GET /api/v1/content/p-new': () => withETag(created, '"r1"'),
+      'GET /api/v1/content/p-new/draft': () => withETag(draft, '"r0"'),
+      'GET /api/v1/editor/schema': () => json({ schema: 'raavi.doc', schemaVersion: SCHEMA_VERSION, maxBytes: 5242880, extensions: manifests.map((m) => ({ id: m.id, name: m.name, version: m.version, kind: m.kind, insertable: true })) }),
+      'GET /api/v1/editor/link-rewrites': () => json([]),
+    })
+    expect(wrapper.find('form.editor-page').exists()).toBe(true)
+    expect(wrapper.findComponent(RaaviEditor).exists()).toBe(false)
+    // Same component instance as after "create draft" → page-edit (Vue reuses the view).
+    await router.replace({ name: 'page-edit', params: { key: 'ENG', id: 'p-new' } })
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.findComponent(RaaviEditor).exists()).toBe(true)
+    expect(wrapper.find('[data-testid="document-body"]').exists()).toBe(true)
   })
 
   it('autosaves the shared draft with If-Match and reports a concurrent change instead of overwriting it', async () => {

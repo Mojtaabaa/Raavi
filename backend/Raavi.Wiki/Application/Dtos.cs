@@ -41,7 +41,7 @@ public sealed record GrantRequest(PermissionSubjectType SubjectType, Guid? Subje
 
 public sealed record ReplaceGrantsRequest(IReadOnlyList<GrantRequest> Grants);
 
-public sealed record TreeNodeDto(Guid Id, Guid? ParentId, string ContentType, string Title, string Slug, int Position, bool HasChildren, int Revision);
+public sealed record TreeNodeDto(Guid Id, Guid? ParentId, string ContentType, string Title, string Slug, int Position, bool HasChildren, int Revision, bool IsUnpublished = false);
 
 public sealed record BreadcrumbDto(Guid Id, string Title, string ContentType);
 
@@ -50,7 +50,7 @@ public sealed record ContentRightsDto(bool CanEdit, bool CanCreateChild, bool Ca
 public sealed record ContentGovernanceDto(
     Guid OwnerUserId, string? OwnerName, Guid? ReviewOwnerUserId, string? ReviewOwnerName,
     DateTimeOffset? ReviewAt, DateTimeOffset? LastReviewedAt, string Classification, string LifecycleStatus,
-    bool ReviewDue);
+    bool ReviewDue, string? RecordKind = null);
 
 public sealed record UpdateGovernanceRequest(
     Guid? OwnerUserId, Guid? ReviewOwnerUserId, bool? ClearReviewOwner, DateTimeOffset? ReviewAt, bool? ClearReviewAt,
@@ -88,6 +88,8 @@ public sealed record RestrictionSubjectRequest(PermissionSubjectType SubjectType
 
 public sealed record ReplaceRestrictionsRequest(IReadOnlyList<RestrictionSubjectRequest> View, IReadOnlyList<RestrictionSubjectRequest> Edit);
 
+public sealed record ContentGrantsDto(IReadOnlyList<GrantDto> Grants);
+
 public sealed record LabelRequest(string Name);
 
 public sealed record KnowledgeRelationshipDto(
@@ -96,6 +98,32 @@ public sealed record KnowledgeRelationshipDto(
     bool CanRemove, DateTimeOffset CreatedAt);
 
 public sealed record CreateKnowledgeRelationshipRequest(string RelationshipType, Guid TargetContentId);
+
+/// <summary>Authorized neighborhood for graph visualization (EKOS-14).</summary>
+public sealed record KnowledgeGraphDto(
+    Guid RootContentId,
+    int Depth,
+    bool Truncated,
+    IReadOnlyList<KnowledgeGraphNodeDto> Nodes,
+    IReadOnlyList<KnowledgeGraphEdgeDto> Edges);
+
+public sealed record KnowledgeGraphNodeDto(
+    string NodeKey,
+    string Kind,
+    Guid? ContentId,
+    string Title,
+    string? SpaceKey,
+    string? Slug,
+    bool IsRoot);
+
+public sealed record KnowledgeGraphEdgeDto(
+    Guid Id,
+    string SourceNodeKey,
+    string TargetNodeKey,
+    string RelationshipType,
+    string Origin);
+
+public sealed record KnowledgeRecordBackfillResult(int DecisionTagged, int IncidentTagged, int Scanned, int Skipped);
 
 public sealed record ContentListItemDto(
     Guid Id, string ContentType, string Title, string Slug, Guid SpaceId, string SpaceKey, string SpaceName, DateTimeOffset UpdatedAt,

@@ -58,6 +58,11 @@ public sealed class EndpointAuthorizationTests(SqlServerFixture fx, ITestOutputH
         "GET /api/v1/public/docs/spaces/{spaceKey}/search",
         "GET /api/v1/public/docs/robots.txt",
         "GET /api/v1/public/docs/spaces/{spaceKey}/sitemap.xml",
+        // Shared page links (ADR-012): anonymous view of one published page, rate-limited
+        "GET /api/v1/share/{token}",
+        // Templar → Raavi server-to-server (tenant host); authorized by X-Templar-Api-Key in handler
+        "GET /api/v1/integrations/templar/migrated-pages/resolve",
+        "POST /api/v1/integrations/templar/page-issue-links",
     ];
 
     private static bool IsAllowed(string verb, string pattern) =>

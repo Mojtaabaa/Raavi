@@ -1,0 +1,18 @@
+{
+  "schema": "raavi.doc",
+  "schemaVersion": 8,
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "countdown",
+        "attrs": { "label": "Launch", "targetDate": "2030-12-31" }
+      },
+      {
+        "type": "paragraph",
+        "attrs": { "textAlign": null, "dir": null },
+        "content": [{ "type": "text", "text": "end" }]
+      }
+    ]
+  }
+}

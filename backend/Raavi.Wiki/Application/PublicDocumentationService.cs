@@ -293,7 +293,12 @@ public sealed class PublicDocumentationService(
         var portal = await db.SpacePublicPortals.AsNoTracking().FirstOrDefaultAsync(p => p.Id == space.Id, ct).ConfigureAwait(false);
         if (portal is null || !portal.Enabled)
         {
-            return null;
+            if (!options.Value.SimplePublicPages)
+            {
+                return null;
+            }
+
+            portal ??= SpacePublicPortal.Create(space.TenantId, space.Id, Guid.Empty, clock.UtcNow);
         }
 
         return (space, portal);

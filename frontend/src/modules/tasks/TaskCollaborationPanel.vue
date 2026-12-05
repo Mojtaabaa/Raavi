@@ -14,8 +14,10 @@ import type { RaaviDoc } from '@/core/api/wiki'
 import { errorMessage } from '@/core/api/errors'
 import CommentComposer from '@/modules/wiki/comments/CommentComposer.vue'
 import PrincipalPicker from '@/modules/wiki/components/PrincipalPicker.vue'
+import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
+import { docToPlainText } from '@/modules/handoff/services/contentPrep'
 
-const props = defineProps<{ taskId: string }>()
+const props = defineProps<{ taskId: string; taskTitle?: string | null; spaceKey?: string | null }>()
 const { t, te, d } = useI18n()
 const toast = useToast()
 
@@ -28,6 +30,15 @@ const watchers = ref<TaskWatcher[]>([])
 const canManageWatchers = ref(false)
 const activity = ref<TaskActivity[]>([])
 const loading = ref(true)
+const handoffOpen = ref(false)
+const handoffBody = ref('')
+const handoffCommentTitle = ref('')
+
+function openCommentHandoff(c: TaskComment) {
+  handoffBody.value = docToPlainText(c.body)
+  handoffCommentTitle.value = props.taskTitle ?? props.taskId
+  handoffOpen.value = true
+}
 const busy = ref(false)
 const sortAsc = ref(false)
 const composer = ref<InstanceType<typeof CommentComposer> | null>(null)
@@ -177,7 +188,19 @@ function plain(c: TaskComment): string {
             <span v-if="c.editedAt" class="muted">{{ t('tasks.edited') }}</span>
           </div>
           <p class="body" dir="auto">{{ plain(c) }}</p>
-          <Button v-if="c.canDelete" type="button" size="small" text severity="danger" :label="t('common.delete')" @click="removeComment(c.id)" />
+          <div class="comment-actions">
+            <Button
+              v-if="!c.isDeleted"
+              type="button"
+              size="small"
+              text
+              icon="pi pi-external-link"
+              :label="t('handoff.button')"
+              data-testid="task-comment-handoff"
+              @click="openCommentHandoff(c)"
+            />
+            <Button v-if="c.canDelete" type="button" size="small" text severity="danger" :label="t('common.delete')" @click="removeComment(c.id)" />
+          </div>
         </li>
       </ul>
       <CommentComposer v-if="canComment" ref="composer" :busy="busy" @submit="postComment" />
@@ -211,6 +234,14 @@ function plain(c: TaskComment): string {
         </li>
       </ul>
     </template>
+
+    <AiHandoffDialog
+      v-model:visible="handoffOpen"
+      :modes="['custom']"
+      :space-key="props.spaceKey ?? undefined"
+      :content-title="t('handoff.taskCommentSource', { task: handoffCommentTitle })"
+      :get-content="() => handoffBody"
+    />
   </section>
 </template>
 

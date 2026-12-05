@@ -410,12 +410,13 @@ public static class PromptContextInference
     public static string ResolveKindForPage(string kind, PromptContextRequest ctx, PromptTemplate.Parsed parsed)
     {
         var k = (kind ?? "generic").Trim().ToLowerInvariant();
-        if (ctx.PageId is null || !TemplateUsesPageVariables(parsed))
+        if (string.Equals(k, "selection", StringComparison.Ordinal))
         {
+            // Explicit selection context: never fall back to page (empty selection must fail validation).
             return k;
         }
 
-        if (string.Equals(k, "selection", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(ctx.SelectedText))
+        if (ctx.PageId is null || !TemplateUsesPageVariables(parsed))
         {
             return k;
         }

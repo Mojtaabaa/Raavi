@@ -4,7 +4,7 @@ namespace Raavi.Application.Abstractions.Ai;
 public sealed record IndexablePageVersion(Guid ContentId, Guid SpaceId, Guid VersionId);
 
 /// <summary>A current page as plain text for the search index (read without a user: only the index job uses it).</summary>
-public sealed record IndexablePage(Guid ContentId, Guid SpaceId, Guid VersionId, string Title, string SpaceKey, string Text);
+public sealed record IndexablePage(Guid ContentId, Guid SpaceId, Guid VersionId, string Title, string SpaceKey, string Text, DateTimeOffset CommentActivity);
 
 /// <summary>
 /// What the smart-search index may read (implemented by the Wiki module, called only by the index job inside a tenant scope): the current
@@ -15,6 +15,9 @@ public interface IContentIndexSource
     Task<IReadOnlyList<IndexablePageVersion>> ListCurrentAsync(int skip, int take, CancellationToken cancellationToken);
 
     Task<IndexablePage?> ReadAsync(Guid contentId, CancellationToken cancellationToken);
+
+    /// <summary>Latest comment activity per page (non-deleted comments); used to detect stale smart-search rows.</summary>
+    Task<IReadOnlyDictionary<Guid, DateTimeOffset>> CommentActivityAsync(IReadOnlyCollection<Guid> contentIds, CancellationToken cancellationToken);
 }
 
 /// <summary>

@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { inject, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { wikiApi, type BlogPostSummary } from '@/core/api/wiki'
 import { SPACE_CONTEXT } from '../spaceContext'
 import Button from 'primevue/button'
 import Tag from 'primevue/tag'
+import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
+import { blogPostListToHandoffText } from '@/modules/handoff/services/contentPrep'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -15,6 +17,23 @@ const posts = ref<BlogPostSummary[]>([])
 const loading = ref(true)
 const page = ref(1)
 const hasMore = ref(true)
+const handoffOpen = ref(false)
+
+const handoffBody = computed(() =>
+  blogPostListToHandoffText(
+    ctx.space.value?.name ?? t('wiki.blog.title'),
+    posts.value.map((p) => ({
+      title: p.title,
+      createdAt: p.createdAt,
+      createdByName: p.createdByName,
+      featured: p.featured,
+    })),
+  ),
+)
+
+function blogListHandoffContent() {
+  return handoffBody.value
+}
 
 async function load(reset = false) {
   if (reset) {
@@ -53,7 +72,18 @@ function formatDate(iso: string) {
   <div class="blog">
     <header class="blog-header">
       <h1 class="blog-title">{{ t('wiki.blog.title') }}</h1>
-      <Button v-if="ctx.space.value?.rights.canCreate" icon="pi pi-plus" :label="t('wiki.blog.newPost')" size="small" @click="create" />
+      <div class="tools">
+        <Button
+          v-if="posts.length"
+          icon="pi pi-external-link"
+          text
+          size="small"
+          :label="t('handoff.button')"
+          data-testid="blog-list-handoff"
+          @click="handoffOpen = true"
+        />
+        <Button v-if="ctx.space.value?.rights.canCreate" icon="pi pi-plus" :label="t('wiki.blog.newPost')" size="small" @click="create" />
+      </div>
     </header>
     <div v-if="loading && posts.length === 0" class="muted">{{ t('common.loading') }}</div>
     <div v-else-if="posts.length === 0" class="muted">{{ t('wiki.blog.empty') }}</div>
@@ -73,12 +103,21 @@ function formatDate(iso: string) {
     <div v-if="hasMore && !loading && posts.length > 0" class="load-more">
       <Button text size="small" :label="t('common.loadMore')" :loading="loading" @click="load()" />
     </div>
+    <AiHandoffDialog
+      v-if="posts.length"
+      v-model:visible="handoffOpen"
+      :modes="['custom']"
+      :space-key="ctx.space.value?.key"
+      :content-title="t('handoff.blogListSource', { space: ctx.space.value?.name ?? '' })"
+      :get-content="blogListHandoffContent"
+    />
   </div>
 </template>
 
 <style scoped>
 .blog { display: grid; gap: var(--raavi-space-4); }
 .blog-header { display: flex; align-items: center; justify-content: space-between; gap: var(--raavi-space-3); }
+.tools { display: flex; gap: var(--raavi-space-2); align-items: center; flex-wrap: wrap; }
 .blog-title { margin: 0; font-size: 1.5rem; }
 .muted { color: var(--raavi-text-muted); }
 .post-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--raavi-space-3); }
