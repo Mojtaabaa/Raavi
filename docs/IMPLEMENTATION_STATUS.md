@@ -1,6 +1,6 @@
 # Implementation Status
 
-**Last updated:** 2026-12-06 (P2.03 page custom fields)
+**Last updated:** 2026-12-06 (P2.03c; P3.04 workflow designer complete)
 
 ### P2.03 — Page custom fields (2026-12-06)
 
@@ -8,6 +8,8 @@
 - API: `GET/PUT /spaces/{key}/page-fields`, `GET/PUT /content/{id}/custom-fields` (If-Match).
 - UI: space settings tab, page view (read) + draft editor (edit).
 - **P2.03b:** `required` on schema fields; publish gate; `GET /search?cf=` filters; wiki search facets. Report: `P2_CUSTOM_FIELDS_REPORT.md`; `PageCustomFieldTests`.
+- **P2.03c:** Wiki search space facet UI + shareable query; workflow `PageCustomField` conditions. Report: `P2_03C_REPORT.md`.
+- **P3.04:** Workflow designer UX — canvas preview, action catalog, run/save diagnostics, ErrorHelp. Report: `P3_04_WORKFLOW_DESIGNER_REPORT.md`.
 
 ### P2.02 — Template library (2026-12-05)
 

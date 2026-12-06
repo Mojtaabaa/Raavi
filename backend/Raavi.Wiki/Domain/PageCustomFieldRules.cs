@@ -6,6 +6,7 @@ namespace Raavi.Wiki.Domain;
 /// <summary>Validation and filter matching for page custom field values (P2.03b).</summary>
 public static class PageCustomFieldRules
 {
+    public const char WorkflowConditionSeparator = '|';
     public static bool HasValue(DbColumn col, IReadOnlyDictionary<string, JsonElement> values)
     {
         if (!values.TryGetValue(col.Id, out var v))
@@ -54,6 +55,56 @@ public static class PageCustomFieldRules
                 return wanted.Length == 0
                     ? !has
                     : has && v.ValueKind == JsonValueKind.String && string.Equals(v.GetString()?.Trim(), wanted, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    public static bool TryParseWorkflowCondition(string value, out string fieldId, out string compareText)
+    {
+        fieldId = string.Empty;
+        compareText = string.Empty;
+        var idx = value.IndexOf(WorkflowConditionSeparator);
+        if (idx < 0)
+        {
+            return false;
+        }
+
+        fieldId = value[..idx].Trim();
+        if (fieldId.Length is 0 or > 40 || fieldId.Contains(WorkflowConditionSeparator))
+        {
+            return false;
+        }
+
+        compareText = value[(idx + 1)..].Trim();
+        return true;
+    }
+
+    public static string FormatWorkflowCondition(string fieldId, string compareText) =>
+        $"{fieldId}{WorkflowConditionSeparator}{compareText}";
+
+    public static bool MatchesWorkflowCondition(DbColumn col, IReadOnlyDictionary<string, JsonElement> values, WfOperator op, string compareText)
+    {
+        switch (op)
+        {
+            case WfOperator.Has:
+                return HasValue(col, values);
+            case WfOperator.Equals:
+                return MatchesFilter(col, values, compareText);
+            case WfOperator.Contains:
+                if (!values.TryGetValue(col.Id, out var v) || v.ValueKind != JsonValueKind.String)
+                {
+                    return false;
+                }
+
+                return (v.GetString() ?? string.Empty).Contains(compareText, StringComparison.OrdinalIgnoreCase);
+            case WfOperator.StartsWith:
+                if (!values.TryGetValue(col.Id, out v) || v.ValueKind != JsonValueKind.String)
+                {
+                    return false;
+                }
+
+                return (v.GetString() ?? string.Empty).StartsWith(compareText, StringComparison.OrdinalIgnoreCase);
+            default:
+                return false;
         }
     }
 }

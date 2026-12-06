@@ -6,21 +6,33 @@ import InputText from 'primevue/inputtext'
 import Button from 'primevue/button'
 import ProgressSpinner from 'primevue/progressspinner'
 import Select from 'primevue/select'
-import { contentRoute, wikiApi, type PageFieldColumn, type WikiSearchHit } from '@/core/api/wiki'
+import { contentRoute, wikiApi, type PageFieldColumn, type SpaceSummary, type WikiSearchHit } from '@/core/api/wiki'
 import { errorMessage } from '@/core/api/errors'
 
 const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
 
+function spaceKeysFromQuery(): string[] {
+  if (Array.isArray(route.query.spaces)) return route.query.spaces as string[]
+  if (typeof route.query.spaces === 'string') return [route.query.spaces]
+  return []
+}
+
+function parseCfFromQuery(): { fieldId: string; value: string } | null {
+  const raw = route.query.cf
+  const parts = (Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : []) as string[]
+  const first = parts[0]
+  if (!first) return null
+  const colon = first.indexOf(':')
+  if (colon <= 0) return null
+  return { fieldId: first.slice(0, colon), value: first.slice(colon + 1) }
+}
+
 const q = ref(typeof route.query.q === 'string' ? route.query.q : '')
-const selectedSpaces = ref<string[]>(
-  Array.isArray(route.query.spaces)
-    ? (route.query.spaces as string[])
-    : typeof route.query.spaces === 'string'
-      ? [route.query.spaces]
-      : []
-)
+const spaceOptions = ref<SpaceSummary[]>([])
+const facetSpaceKey = ref(spaceKeysFromQuery()[0] ?? '')
+const selectedSpaces = computed(() => (facetSpaceKey.value ? [facetSpaceKey.value] : []))
 
 const facetContentType = ref<string>('')
 const facetLabels = ref<string>('')
@@ -30,6 +42,11 @@ const facetCustomFieldId = ref<string>('')
 const facetCustomFieldValue = ref<string>('')
 const spaceFieldSchema = ref<PageFieldColumn[]>([])
 const showFacets = ref(false)
+
+const spaceSelectOptions = computed(() => [
+  { label: t('search.facets.spaceAll'), value: '' },
+  ...spaceOptions.value.map((s) => ({ label: `${s.name} (${s.key})`, value: s.key })),
+])
 
 const contentTypeOptions = computed(() => [
   { label: t('search.facets.allTypes'), value: '' },
@@ -86,17 +103,52 @@ function hasSearchCriteria() {
   return (q.value ?? '').trim().length > 0 || buildFacets() !== undefined
 }
 
+async function loadSpaceOptions() {
+  try {
+    spaceOptions.value = await wikiApi.spaces()
+  } catch {
+    spaceOptions.value = []
+  }
+}
+
 async function loadSpaceFieldSchema() {
   spaceFieldSchema.value = []
-  facetCustomFieldId.value = ''
-  facetCustomFieldValue.value = ''
-  if (selectedSpaces.value.length !== 1) return
+  if (!facetSpaceKey.value) {
+    facetCustomFieldId.value = ''
+    facetCustomFieldValue.value = ''
+    return
+  }
   try {
-    const r = await wikiApi.spacePageFields(selectedSpaces.value[0]!)
+    const r = await wikiApi.spacePageFields(facetSpaceKey.value)
     spaceFieldSchema.value = r.value.fields ?? []
   } catch {
     spaceFieldSchema.value = []
   }
+}
+
+function syncFacetsFromRoute() {
+  facetContentType.value = typeof route.query.contentType === 'string' ? route.query.contentType : ''
+  facetLabels.value = typeof route.query.labels === 'string' ? route.query.labels : ''
+  facetUpdatedAfter.value = typeof route.query.updatedAfter === 'string' ? route.query.updatedAfter : ''
+  facetUpdatedBefore.value = typeof route.query.updatedBefore === 'string' ? route.query.updatedBefore : ''
+  const cf = parseCfFromQuery()
+  facetCustomFieldId.value = cf?.fieldId ?? ''
+  facetCustomFieldValue.value = cf?.value ?? ''
+  facetSpaceKey.value = spaceKeysFromQuery()[0] ?? ''
+}
+
+function buildRouteQuery() {
+  const query: Record<string, string | string[] | undefined> = {}
+  if ((q.value ?? '').trim()) query.q = q.value.trim()
+  if (facetSpaceKey.value) query.spaces = facetSpaceKey.value
+  if (facetContentType.value) query.contentType = facetContentType.value
+  if (facetLabels.value.trim()) query.labels = facetLabels.value.trim()
+  if (facetUpdatedAfter.value) query.updatedAfter = facetUpdatedAfter.value
+  if (facetUpdatedBefore.value) query.updatedBefore = facetUpdatedBefore.value
+  if (facetCustomFieldId.value && facetCustomFieldValue.value) {
+    query.cf = `${facetCustomFieldId.value}:${facetCustomFieldValue.value}`
+  }
+  return query
 }
 
 async function doSearch() {
@@ -120,7 +172,7 @@ async function doSearch() {
 
 function submit() {
   page.value = 1
-  router.replace({ name: 'wiki-search', query: { q: q.value || undefined, spaces: selectedSpaces.value.length ? selectedSpaces.value : undefined } })
+  router.replace({ name: 'wiki-search', query: buildRouteQuery() })
   doSearch()
 }
 
@@ -143,17 +195,30 @@ function nextPage() {
   }
 }
 
-watch(() => route.query.q, v => {
-  q.value = typeof v === 'string' ? v : ''
-  page.value = 1
-  if (hasSearchCriteria()) doSearch()
-})
+watch(
+  () => route.fullPath,
+  () => {
+    q.value = typeof route.query.q === 'string' ? route.query.q : ''
+    syncFacetsFromRoute()
+    page.value = 1
+    void loadSpaceFieldSchema().then(() => {
+      if (hasSearchCriteria()) void doSearch()
+    })
+  },
+)
 
-watch(selectedSpaces, () => void loadSpaceFieldSchema())
+watch(facetSpaceKey, () => {
+  facetCustomFieldId.value = ''
+  facetCustomFieldValue.value = ''
+  void loadSpaceFieldSchema()
+})
 watch(facetCustomFieldId, () => { facetCustomFieldValue.value = '' })
 
-if (q.value || buildFacets()) doSearch()
-void loadSpaceFieldSchema()
+syncFacetsFromRoute()
+void loadSpaceOptions()
+void loadSpaceFieldSchema().then(() => {
+  if (hasSearchCriteria()) void doSearch()
+})
 </script>
 
 <template>
@@ -173,6 +238,8 @@ void loadSpaceFieldSchema()
     </form>
 
     <div v-if="showFacets" class="facet-panel">
+      <label for="facet-space">{{ t('search.facets.space') }}</label>
+      <Select id="facet-space" v-model="facetSpaceKey" :options="spaceSelectOptions" option-label="label" option-value="value" class="facet-field" filter />
       <label for="facet-type">{{ t('search.facets.type') }}</label>
       <Select id="facet-type" v-model="facetContentType" :options="contentTypeOptions" option-label="label" option-value="value" class="facet-field" />
       <label for="facet-labels">{{ t('search.facets.labels') }}</label>
@@ -181,7 +248,7 @@ void loadSpaceFieldSchema()
       <InputText id="facet-after" v-model="facetUpdatedAfter" type="date" class="facet-field" dir="ltr" />
       <label for="facet-before">{{ t('search.facets.updatedBefore') }}</label>
       <InputText id="facet-before" v-model="facetUpdatedBefore" type="date" class="facet-field" dir="ltr" />
-      <template v-if="selectedSpaces.length === 1 && spaceFieldSchema.length">
+      <template v-if="facetSpaceKey && spaceFieldSchema.length">
         <label for="facet-cf">{{ t('search.facets.customField') }}</label>
         <Select id="facet-cf" v-model="facetCustomFieldId" :options="customFieldOptions" option-label="label" option-value="value" class="facet-field" />
         <label v-if="facetCustomFieldId" for="facet-cfv">{{ t('search.facets.customFieldValue') }}</label>
@@ -203,7 +270,8 @@ void loadSpaceFieldSchema()
           dir="auto"
         />
       </template>
-      <p v-else-if="selectedSpaces.length !== 1" class="facet-hint muted">{{ t('search.facets.customFieldSpaceHint') }}</p>
+      <p v-else-if="!facetSpaceKey" class="facet-hint muted">{{ t('search.facets.customFieldSpaceHint') }}</p>
+      <p v-else-if="facetSpaceKey && !spaceFieldSchema.length" class="facet-hint muted">{{ t('search.facets.customFieldNoneDefined') }}</p>
     </div>
 
     <div v-if="loading" class="center">

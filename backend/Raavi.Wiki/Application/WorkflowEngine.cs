@@ -256,6 +256,19 @@ public sealed class WorkflowEngine(
             return true;
         }
 
+        var needsCustom = w.Conditions.Any(c => c.Field == WfField.PageCustomField);
+        IReadOnlyList<DbColumn> pageFields = [];
+        IReadOnlyDictionary<string, System.Text.Json.JsonElement> customValues = new Dictionary<string, System.Text.Json.JsonElement>();
+        if (needsCustom)
+        {
+            var schema = await db.SpacePageFieldSchemas.AsNoTracking()
+                .FirstOrDefaultAsync(s => s.SpaceId == node.SpaceId, ct).ConfigureAwait(false);
+            pageFields = schema?.Fields ?? [];
+            var row = await db.ContentPageCustomFields.AsNoTracking()
+                .FirstOrDefaultAsync(r => r.ContentId == node.Id, ct).ConfigureAwait(false);
+            customValues = row?.Values ?? customValues;
+        }
+
         var hits = new List<bool>();
         foreach (var c in w.Conditions)
         {
@@ -268,12 +281,24 @@ public sealed class WorkflowEngine(
                     _ => node.Title.Contains(c.Value, StringComparison.OrdinalIgnoreCase),
                 },
                 WfField.ContentType => string.Equals(node.ContentType, c.Value, StringComparison.OrdinalIgnoreCase),
+                WfField.PageCustomField => EvaluatePageCustomField(c, pageFields, customValues),
                 _ => await (from cl in db.ContentLabels.AsNoTracking() join l in db.Labels.AsNoTracking() on cl.LabelId equals l.Id where cl.ContentId == node.Id && l.Name == c.Value select cl.ContentId).AnyAsync(ct).ConfigureAwait(false),
             };
             hits.Add(ok);
         }
 
         return w.ConditionsMatchAll ? hits.All(x => x) : hits.Any(x => x);
+    }
+
+    private static bool EvaluatePageCustomField(WfCondition c, IReadOnlyList<DbColumn> pageFields, IReadOnlyDictionary<string, System.Text.Json.JsonElement> values)
+    {
+        if (!PageCustomFieldRules.TryParseWorkflowCondition(c.Value, out var fieldId, out var compare))
+        {
+            return false;
+        }
+
+        var col = pageFields.FirstOrDefault(f => f.Id == fieldId);
+        return col is not null && PageCustomFieldRules.MatchesWorkflowCondition(col, values, c.Operator, compare);
     }
 
     private static Task<bool> TaskConditionsHoldAsync(Workflow w, WorkTask task, CancellationToken ct)

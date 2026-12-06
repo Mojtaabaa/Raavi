@@ -1,6 +1,13 @@
 import { api, apiRequest } from './http'
 
-export type WfField = 'Title' | 'ContentType' | 'Label' | 'TaskTitle' | 'TaskPriority' | 'TaskLifecycle'
+export type WfField =
+  | 'Title'
+  | 'ContentType'
+  | 'Label'
+  | 'TaskTitle'
+  | 'TaskPriority'
+  | 'TaskLifecycle'
+  | 'PageCustomField'
 export type WfOperator = 'Contains' | 'Equals' | 'StartsWith' | 'Has'
 export type WfActionType = 'AddLabel' | 'Notify' | 'CallWebhook' | 'RequestApproval'
 export type WfRecipients = 'Watchers' | 'Actor' | 'TaskWatchers' | 'TaskAssignees'
@@ -74,6 +81,30 @@ export const OPERATORS: Record<WfField, WfOperator[]> = {
   TaskTitle: ['Contains', 'Equals', 'StartsWith'],
   TaskPriority: ['Equals'],
   TaskLifecycle: ['Equals'],
+  PageCustomField: ['Has', 'Equals', 'Contains', 'StartsWith'],
+}
+
+export function parsePageCustomFieldCondition(value: string): { fieldId: string; compare: string } | null {
+  const i = value.indexOf('|')
+  if (i < 0) return null
+  const fieldId = value.slice(0, i).trim()
+  if (!fieldId) return null
+  return { fieldId, compare: value.slice(i + 1).trim() }
+}
+
+export function formatPageCustomFieldCondition(fieldId: string, compare: string) {
+  return `${fieldId}|${compare}`
+}
+
+export function conditionValueValid(c: WfCondition): boolean {
+  const raw = c.value.trim()
+  if (c.field === 'PageCustomField') {
+    const p = parsePageCustomFieldCondition(raw)
+    if (!p?.fieldId) return false
+    if (c.operator === 'Has') return true
+    return p.compare.length > 0
+  }
+  return raw !== ''
 }
 
 export const TASK_TRIGGERS = new Set([
@@ -90,7 +121,9 @@ export function isTaskTrigger(trigger: string) {
 }
 
 export function fieldsForTrigger(trigger: string): WfField[] {
-  return isTaskTrigger(trigger) ? ['TaskTitle', 'TaskPriority', 'TaskLifecycle'] : ['Title', 'ContentType', 'Label']
+  return isTaskTrigger(trigger)
+    ? ['TaskTitle', 'TaskPriority', 'TaskLifecycle']
+    : ['Title', 'ContentType', 'Label', 'PageCustomField']
 }
 
 export function recipientsForTrigger(trigger: string): WfRecipients[] {

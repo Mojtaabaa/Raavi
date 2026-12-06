@@ -9,10 +9,26 @@ import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import WorkflowFlow from './WorkflowFlow.vue'
 import PrincipalPicker from '@/modules/wiki/components/PrincipalPicker.vue'
-import { OPERATORS, fieldsForTrigger, isTaskTrigger, recipientsForTrigger, workflowsApi, type WfAction, type WfCondition, type WfField, type Workflow, type WorkflowRun } from '@/core/api/workflows'
+import {
+  OPERATORS,
+  conditionValueValid,
+  fieldsForTrigger,
+  formatPageCustomFieldCondition,
+  isTaskTrigger,
+  parsePageCustomFieldCondition,
+  recipientsForTrigger,
+  workflowsApi,
+  type WfAction,
+  type WfCondition,
+  type WfField,
+  type Workflow,
+  type WorkflowRun,
+} from '@/core/api/workflows'
 import { webhooksApi, type Webhook } from '@/core/api/integrations'
-import { wikiApi, type Space } from '@/core/api/wiki'
+import { wikiApi, type PageFieldColumn, type Space } from '@/core/api/wiki'
 import { errorMessage } from '@/core/api/errors'
+import ErrorHelp from '@/app/ErrorHelp.vue'
+import { describeWorkflowRunMessage } from './workflowRunMessage'
 import { formatDate } from '@/core/i18n/locales'
 import { useLocaleStore } from '@/stores/locale'
 
@@ -47,6 +63,11 @@ const form = ref({
 const runsOf = ref<Workflow | null>(null)
 const runs = ref<WorkflowRun[]>([])
 const webhooks = ref<Webhook[]>([])
+const pageFields = ref<PageFieldColumn[]>([])
+const pageFieldLabels = computed(() => Object.fromEntries(pageFields.value.map((f) => [f.id, f.name])))
+const webhookNames = computed(() => Object.fromEntries(webhooks.value.map((h) => [h.id, h.name])))
+const saveError = ref<unknown>(null)
+const actionCatalogOpen = ref(false)
 type ReorderKind = 'conditions' | 'actions' | 'elseActions'
 let dragFrom: { kind: ReorderKind; index: number } | null = null
 
@@ -64,6 +85,7 @@ async function load() {
       const [list, catalog] = await Promise.all([workflowsApi.list(key.value), workflowsApi.catalog()])
       workflows.value = list
       triggers.value = catalog.triggers
+      await loadPageFields()
     }
   } catch (e) {
     fail(e)
@@ -85,6 +107,7 @@ async function loadWebhooks() {
 }
 
 function openEditor(w: Workflow | null) {
+  saveError.value = null
   editingId.value = w
   form.value = w
   ? {
@@ -100,6 +123,15 @@ function openEditor(w: Workflow | null) {
     : { name: '', enabled: true, trigger: 'content.created', staleDays: null, conditionsMatchAll: true, conditions: [], actions: [emptyAction()], elseActions: [] }
   editing.value = true
   void loadWebhooks()
+  void loadPageFields()
+}
+
+async function loadPageFields() {
+  try {
+    pageFields.value = (await wikiApi.spacePageFields(key.value)).value.fields ?? []
+  } catch {
+    pageFields.value = []
+  }
 }
 
 function triggerChanged() {
@@ -119,11 +151,63 @@ const subjectHint = computed(() => (isTaskTrigger(form.value.trigger) ? t('workf
 
 function addCondition() {
   const f = fields.value[0] ?? 'Title'
-  form.value.conditions.push({ field: f, operator: OPERATORS[f][0]!, value: '' })
+  const value = f === 'PageCustomField' && pageFields.value[0] ? formatPageCustomFieldCondition(pageFields.value[0].id, '') : ''
+  form.value.conditions.push({ field: f, operator: OPERATORS[f][0]!, value })
 }
 
 function fieldChanged(c: WfCondition) {
   c.operator = OPERATORS[c.field][0]!
+  if (c.field === 'PageCustomField') {
+    c.value = pageFields.value[0] ? formatPageCustomFieldCondition(pageFields.value[0].id, '') : '|'
+  } else if (c.field === 'ContentType') {
+    c.value = 'page'
+  } else if (c.field === 'TaskPriority') {
+    c.value = 'Normal'
+  } else if (c.field === 'TaskLifecycle') {
+    c.value = 'Open'
+  } else {
+    c.value = ''
+  }
+}
+
+function operatorChanged(c: WfCondition) {
+  if (c.field === 'PageCustomField' && c.operator === 'Has') {
+    setCustomCompare(c, '')
+  }
+}
+
+function customFieldIdOf(c: WfCondition) {
+  return parsePageCustomFieldCondition(c.value)?.fieldId ?? ''
+}
+
+function setCustomFieldId(c: WfCondition, fieldId: string) {
+  const compare = parsePageCustomFieldCondition(c.value)?.compare ?? ''
+  c.value = formatPageCustomFieldCondition(fieldId, compare)
+}
+
+function customCompareOf(c: WfCondition) {
+  return parsePageCustomFieldCondition(c.value)?.compare ?? ''
+}
+
+function setCustomCompare(c: WfCondition, text: string) {
+  const fieldId = customFieldIdOf(c)
+  c.value = formatPageCustomFieldCondition(fieldId, text)
+}
+
+function pageFieldColumn(c: WfCondition) {
+  return pageFields.value.find((f) => f.id === customFieldIdOf(c))
+}
+
+function customFieldValueOptions(col: PageFieldColumn | undefined) {
+  if (!col) return []
+  if (col.type === 'Select') return col.options.map((o) => ({ label: o.label, value: o.id }))
+  if (col.type === 'Checkbox') {
+    return [
+      { label: t('common.yes'), value: 'true' },
+      { label: t('common.no'), value: 'false' },
+    ]
+  }
+  return []
 }
 
 function addAction() {
@@ -190,7 +274,7 @@ const valid = computed(
     form.value.name.trim() !== '' &&
     (form.value.trigger !== 'content.stale' || (!!form.value.staleDays && form.value.staleDays >= 1 && form.value.staleDays <= 3650)) &&
     form.value.actions.length > 0 &&
-    form.value.conditions.every((c) => c.value.trim() !== '') &&
+    form.value.conditions.every((c) => conditionValueValid(c)) &&
     form.value.actions.every(actionValid) &&
     form.value.elseActions.every(actionValid),
 )
@@ -198,6 +282,7 @@ const valid = computed(
 async function save() {
   if (!valid.value) return
   saving.value = true
+  saveError.value = null
   const body = {
     name: form.value.name.trim(),
     enabled: form.value.enabled,
@@ -214,6 +299,7 @@ async function save() {
     editing.value = false
     await load()
   } catch (e) {
+    saveError.value = e
     fail(e)
   } finally {
     saving.value = false
@@ -265,7 +351,18 @@ async function showRuns(w: Workflow) {
   }
 }
 
-const runMessage = (m: string) => (te(`workflows.reasons.${m}`) ? t(`workflows.reasons.${m}`) : m)
+const runDescription = (m: string) => describeWorkflowRunMessage(m, t, te)
+
+function runHelpSteps(helpCode: string | null) {
+  if (!helpCode) return []
+  const steps: string[] = []
+  for (let i = 1; i <= 6; i++) {
+    const key = `errorHelp.${helpCode}.${i}`
+    if (!te(key)) break
+    steps.push(t(key))
+  }
+  return steps
+}
 </script>
 
 <template>
@@ -295,18 +392,23 @@ const runMessage = (m: string) => (te(`workflows.reasons.${m}`) ? t(`workflows.r
         <WorkflowFlow
           v-if="showFlow === w.id"
           class="flowbox"
+          variant="stack"
           :trigger="w.trigger"
           :stale-days="w.staleDays"
           :conditions-match-all="w.conditionsMatchAll"
           :conditions="w.conditions"
           :actions="w.actions"
           :else-actions="w.elseActions"
+          :page-field-labels="pageFieldLabels"
+          :webhook-names="webhookNames"
         />
       </li>
     </ul>
 
-    <Dialog v-model:visible="editing" modal :header="editingId ? t('workflows.edit') : t('workflows.new')" :style="{ inlineSize: 'min(44rem, 95vw)' }">
-      <form class="form" @submit.prevent="save">
+    <Dialog v-model:visible="editing" modal :header="editingId ? t('workflows.edit') : t('workflows.new')" :style="{ inlineSize: 'min(56rem, 95vw)' }">
+      <form class="designer-layout" @submit.prevent="save">
+        <div class="designer-main form">
+        <ErrorHelp v-if="saveError" :error="saveError" />
         <label for="wf-name">{{ t('workflows.name') }}</label>
         <InputText id="wf-name" v-model="form.name" maxlength="200" dir="auto" data-testid="wf-name" />
         <label class="check"><input v-model="form.enabled" type="checkbox" data-testid="wf-enabled" /> {{ t('workflows.enabled') }}</label>
@@ -342,14 +444,68 @@ const runMessage = (m: string) => (te(`workflows.reasons.${m}`) ? t(`workflows.r
             <select v-model="c.field" :aria-label="t('workflows.field')" @change="fieldChanged(c)">
               <option v-for="f in fields" :key="f" :value="f">{{ t(`workflows.fields.${f}`) }}</option>
             </select>
-            <select v-model="c.operator" :aria-label="t('workflows.operator')">
+            <select v-model="c.operator" :aria-label="t('workflows.operator')" @change="operatorChanged(c)">
               <option v-for="o in OPERATORS[c.field]" :key="o" :value="o">{{ t(`workflows.operators.${o}`) }}</option>
             </select>
-            <InputText v-model="c.value" maxlength="200" dir="auto" :aria-label="t('workflows.value')" data-testid="wf-condition-value" />
+            <template v-if="c.field === 'PageCustomField'">
+              <select
+                v-if="pageFields.length"
+                :value="customFieldIdOf(c)"
+                :aria-label="t('workflows.pageFieldPick')"
+                data-testid="wf-page-field"
+                @change="setCustomFieldId(c, ($event.target as HTMLSelectElement).value)"
+              >
+                <option v-for="f in pageFields" :key="f.id" :value="f.id">{{ f.name }}</option>
+              </select>
+              <span v-else class="muted">{{ t('workflows.noPageFields') }}</span>
+              <template v-if="c.operator !== 'Has'">
+                <select
+                  v-if="customFieldValueOptions(pageFieldColumn(c)).length"
+                  :value="customCompareOf(c)"
+                  :aria-label="t('workflows.value')"
+                  data-testid="wf-condition-value"
+                  @change="setCustomCompare(c, ($event.target as HTMLSelectElement).value)"
+                >
+                  <option v-for="o in customFieldValueOptions(pageFieldColumn(c))" :key="o.value" :value="o.value">{{ o.label }}</option>
+                </select>
+                <InputText
+                  v-else
+                  :model-value="customCompareOf(c)"
+                  maxlength="200"
+                  dir="auto"
+                  :aria-label="t('workflows.value')"
+                  data-testid="wf-condition-value"
+                  @update:model-value="setCustomCompare(c, String($event ?? ''))"
+                />
+              </template>
+            </template>
+            <select v-else-if="c.field === 'ContentType'" v-model="c.value" :aria-label="t('workflows.value')" data-testid="wf-condition-value">
+              <option value="page">{{ t('search.facets.page') }}</option>
+              <option value="blogpost">{{ t('search.facets.blogpost') }}</option>
+            </select>
+            <select v-else-if="c.field === 'TaskPriority'" v-model="c.value" :aria-label="t('workflows.value')" data-testid="wf-condition-value">
+              <option v-for="p in ['Lowest', 'Low', 'Normal', 'High', 'Highest']" :key="p" :value="p">{{ p }}</option>
+            </select>
+            <select v-else-if="c.field === 'TaskLifecycle'" v-model="c.value" :aria-label="t('workflows.value')" data-testid="wf-condition-value">
+              <option value="Open">{{ t('workflows.taskLifecycle.Open') }}</option>
+              <option value="Done">{{ t('workflows.taskLifecycle.Done') }}</option>
+            </select>
+            <InputText v-else v-model="c.value" maxlength="200" dir="auto" :aria-label="t('workflows.value')" data-testid="wf-condition-value" />
             <Button type="button" text rounded severity="danger" icon="pi pi-times" :aria-label="t('common.delete')" @click="form.conditions.splice(i, 1)" />
           </div>
           <Button type="button" size="small" severity="secondary" outlined icon="pi pi-plus" :label="t('workflows.addCondition')" data-testid="add-condition" :disabled="form.conditions.length >= 10" @click="addCondition" />
         </fieldset>
+
+        <details class="catalog" :open="actionCatalogOpen" @toggle="actionCatalogOpen = ($event.target as HTMLDetailsElement).open">
+          <summary>{{ t('workflows.actionCatalog') }}</summary>
+          <ul class="catalog-list">
+            <li v-for="kind in ['AddLabel', 'Notify', 'CallWebhook', 'RequestApproval']" :key="kind">
+              <strong>{{ t(`workflows.actionTypes.${kind}`) }}</strong>
+              <span class="muted">{{ t(`workflows.actionHelp.${kind}`) }}</span>
+            </li>
+          </ul>
+          <p class="muted catalog-webhook">{{ t('workflows.webhookAdminHint') }}</p>
+        </details>
 
         <fieldset>
           <legend>{{ t('workflows.actions') }}</legend>
@@ -444,19 +600,22 @@ const runMessage = (m: string) => (te(`workflows.reasons.${m}`) ? t(`workflows.r
           <Button type="button" size="small" severity="secondary" outlined icon="pi pi-plus" :label="t('workflows.addElseAction')" data-testid="add-else-action" :disabled="form.elseActions.length >= 5" @click="addElseAction" />
         </fieldset>
 
-        <section class="preview" :aria-label="t('workflows.flow')">
-          <h3>{{ t('workflows.flow') }}</h3>
+        <Button type="submit" :label="t('common.save')" :loading="saving" :disabled="!valid" data-testid="save-workflow" />
+        </div>
+        <aside class="designer-canvas" :aria-label="t('workflows.flow')">
+          <h3>{{ t('workflows.flowCanvas') }}</h3>
           <WorkflowFlow
+            variant="canvas"
             :trigger="form.trigger"
             :stale-days="form.staleDays"
             :conditions-match-all="form.conditionsMatchAll"
             :conditions="form.conditions"
             :actions="form.actions"
             :else-actions="form.elseActions"
+            :page-field-labels="pageFieldLabels"
+            :webhook-names="webhookNames"
           />
-        </section>
-
-        <Button type="submit" :label="t('common.save')" :loading="saving" :disabled="!valid" data-testid="save-workflow" />
+        </aside>
       </form>
     </Dialog>
 
@@ -476,7 +635,12 @@ const runMessage = (m: string) => (te(`workflows.reasons.${m}`) ? t(`workflows.r
             <td>{{ when(r.startedAt) }}</td>
             <td dir="auto">{{ r.contentTitle ?? '—' }}</td>
             <td><span class="badge" :class="r.status.toLowerCase()">{{ t(`workflows.status.${r.status}`) }}</span><span v-if="r.attempts > 1" class="muted"> ×{{ r.attempts }}</span></td>
-            <td dir="auto">{{ runMessage(r.message) }}</td>
+            <td dir="auto">
+              <span>{{ runDescription(r.message).text }}</span>
+              <ul v-if="runHelpSteps(runDescription(r.message).helpCode).length" class="run-help">
+                <li v-for="(step, i) in runHelpSteps(runDescription(r.message).helpCode)" :key="i">{{ step }}</li>
+              </ul>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -494,7 +658,17 @@ h1 { margin: 0; font-size: 1.5rem; }
 .state { font-size: 0.8rem; color: var(--raavi-text-muted); }
 .state.on { color: var(--raavi-success, #15803d); }
 .flowbox { inline-size: 100%; }
-.preview h3 { margin: 0 0 0.5rem; font-size: 0.95rem; }
+.designer-layout { display: grid; gap: var(--raavi-space-3); }
+@media (min-width: 48rem) {
+  .designer-layout { grid-template-columns: minmax(0, 1.1fr) minmax(12rem, 0.9fr); align-items: start; }
+  .designer-canvas { position: sticky; inset-block-start: 0; }
+}
+.designer-canvas h3 { margin: 0 0 0.5rem; font-size: 0.95rem; }
+.catalog { border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); padding: var(--raavi-space-2); }
+.catalog-list { margin: 0.5rem 0 0; padding-inline-start: 1.1rem; display: grid; gap: 0.5rem; }
+.catalog-list li { display: grid; gap: 0.15rem; }
+.catalog-webhook { margin: 0.75rem 0 0; font-size: 0.85rem; }
+.run-help { margin: 0.35rem 0 0; padding-inline-start: 1.1rem; font-size: 0.85rem; color: var(--raavi-text-muted); }
 .form input[type='number'] { font: inherit; padding: 0.35rem; max-inline-size: 8rem; }
 .buttons { display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; }
 .form { display: grid; gap: var(--raavi-space-2); }

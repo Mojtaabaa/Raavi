@@ -15,6 +15,11 @@ Shared metadata for wiki **pages** in a space, reusing database field typing (`D
 | UI | Space settings tab **Page fields**; panel on page view (read) and draft editor (edit) |
 | Tests | `PageCustomFieldTests` |
 
+## P2.03c (2026-12-06)
+
+- Wiki search: space picker in facets; URL query for `spaces` / `cf`.
+- Workflows: `PageCustomField` condition field. See `P2_03C_REPORT.md`.
+
 ## P2.03b (2026-12-06)
 
 - Schema field flag `required`; publish / scheduled publish / approval publish return `page_fields.required_missing` when empty.

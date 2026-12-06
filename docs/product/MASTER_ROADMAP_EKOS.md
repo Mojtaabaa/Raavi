@@ -19,7 +19,7 @@
 | **P1.06** | UX polish | P1 | Mostly complete | Themes, ErrorHelp, breadcrumbs, RTL, `g` chords (h/i/f/c/q/s/t), home/inbox/whiteboard mobile (2026-12-05) | Minor shortcuts |
 | **P2.01** | Knowledge lifecycle | P2 | Completed | Stewardship states + publish sync + page meta + governance quick actions (2026-12-05) | Retention/legal hold (PO) |
 | **P2.02** | Template library | P2 | **Done** | Categories, revision history, grouped picker UI | — |
-| **P2.03** | Custom fields / content types | P2 | **Done** (core) | Schema, values, required, wiki `/search?cf=` (2026-12-06) | Smart-search index; content-type variants |
+| **P2.03** | Custom fields / content types | P2 | **Done** (core) | Schema, values, required, wiki `/search?cf=`, space facet UI, workflow conditions (2026-12-06) | Smart-search index; content-type variants |
 | **P2.04** | Smart databases | P2 | Already Exists | Phase 9c databases module | Formula/rollup advanced views deferred |
 | **P2.05** | Live content blocks | P2 | Partially Implemented | Includes, Jira macros, task lists | Expanded embed catalog |
 | **P2.06** | Knowledge inbox & web import | P2 | Mostly complete | Web Import V1, server capture queue, `/knowledge-queue` (all capture kinds + page/task actions, 2026-12-05) | Minor polish |
@@ -30,7 +30,7 @@
 | **P3.01** | Task management stage C | P3 | Mostly complete | Kanban, timeline, analytics, server saved filters (2026-12-05) | Minor polish |
 | **P3.02** | Calendar & meetings | P3 | Mostly complete | Phase 9b, recurrence, ICS, meeting tasks + minutes (`EKOS-4.1`, 2026-12-05) | External calendar OAuth + Jira live verify (ops) |
 | **P3.03** | Collaboration | P3 | Mostly complete | Comments, mentions, notifications | Polls/surveys deferred |
-| **P3.04** | Workflow automation | P3 | Partially Implemented | Rules engine 10a | Designer UX, external actions |
+| **P3.04** | Workflow automation | P3 | **Done** (designer UX) | Engine 10a; canvas preview, action catalog, run/save diagnostics (2026-12-06) | Cron schedules; new action types (backlog) |
 | **P3.05–P3.07** | Forms / playbooks / requests | P3 | Not Started / Partial | Approvals, checklists on tasks | Form builder on custom fields |
 | **P4–P8** | Platform & governance | P4–P8 | Mixed | See `IMPLEMENTATION_ROADMAP.md` phases 7–16 | Track when P1–P2 daily use is solid |
 

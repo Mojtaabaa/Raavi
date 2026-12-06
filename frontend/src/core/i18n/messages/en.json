@@ -3116,8 +3116,15 @@
                                      "Label":  "Label",
                                      "TaskTitle":  "Task title",
                                      "TaskPriority":  "Task priority",
-                                     "TaskLifecycle":  "Lifecycle (Open/Done)"
+                                     "TaskLifecycle":  "Lifecycle (Open/Done)",
+                                     "PageCustomField":  "Page field"
                                  },
+                      "pageFieldPick":  "Page field",
+                      "noPageFields":  "Define page fields under Space settings first.",
+                      "taskLifecycle":  {
+                                            "Open":  "Open",
+                                            "Done":  "Done"
+                                        },
                       "operators":  {
                                         "Contains":  "contains",
                                         "Equals":  "equals",
@@ -3142,6 +3149,32 @@
                                       "task_gone":  "The task no longer exists",
                                       "rate_limited":  "Skipped: more than 100 runs in the last hour"
                                   },
+                      "run":  {
+                                  "elseBranch":  "Otherwise",
+                                  "outcomes":  {
+                                                   "label_added":  "Label “{name}” added",
+                                                   "label_present":  "Label already on page",
+                                                   "label_cap":  "Could not add “{name}”: page already has 100 labels",
+                                                   "approval_requested":  "Approval requested",
+                                                   "webhook_ok":  "Webhook delivered (HTTP {status})",
+                                                   "webhook_fail":  "Webhook failed: {detail}",
+                                                   "webhook_unavailable":  "Webhook integration not available",
+                                                   "webhook_missing":  "Webhook not found",
+                                                   "webhook_disabled":  "Webhook is disabled",
+                                                   "webhook_wrong_space":  "Webhook belongs to another space",
+                                                   "webhook_secret":  "Webhook secret could not be read",
+                                                   "exception":  "Error ({type}): {detail}"
+                                               }
+                              },
+                      "actionCatalog":  "Action reference",
+                      "actionHelp":  {
+                                         "AddLabel":  "Adds a label to the page (label name: no spaces, lower case).",
+                                         "Notify":  "Sends an in-app notification to watchers or the actor.",
+                                         "CallWebhook":  "POSTs a signed payload (event workflow.invoked) to a webhook you pick.",
+                                         "RequestApproval":  "Starts a page approval request as the workflow author."
+                                     },
+                      "webhookAdminHint":  "Create and enable webhooks under Administration → Integrations → Webhooks.",
+                      "flowCanvas":  "Live preview",
                       "flow":  "Flow",
                       "showFlow":  "Show flow",
                       "hideFlow":  "Hide flow",
@@ -3404,6 +3437,38 @@
                                                              "2":  "Save custom fields, then publish again.",
                                                              "3":  "If you do not see the fields, ask a space administrator whether the schema changed."
                                                          },
+                      "workflow.condition_invalid":  {
+                                                           "1":  "Check each condition: pick a field that matches the trigger (page vs task).",
+                                                           "2":  "For page fields, choose the field, operator, and value (leave value empty only for “is present”).",
+                                                           "3":  "Label conditions need an existing label name; text values are limited to 200 characters."
+                                                       },
+                      "workflow.action_invalid":  {
+                                                        "1":  "Add label: name without spaces. Notify: pick recipients and a message.",
+                                                        "2":  "Webhook: pick an enabled webhook. Approval: add at least one approver.",
+                                                        "3":  "Task triggers cannot use page watchers; page triggers cannot use task assignees."
+                                                    },
+                      "workflow.actions_invalid":  {
+                                                         "1":  "Add at least one action in the “Then” branch (up to five).",
+                                                         "2":  "Else branch is optional but also limited to five actions."
+                                                     },
+                      "workflow.run.conditions_not_met":  {
+                                                                "1":  "The event happened, but the page or task did not match your conditions.",
+                                                                "2":  "Add else actions if you want something to run when conditions fail.",
+                                                                "3":  "Use Runs history on another page that should match to compare values."
+                                                            },
+                      "workflow.run.content_gone":  {
+                                                        "1":  "The page was deleted, trashed, or not published when the rule ran.",
+                                                        "2":  "Use a later trigger (for example published) if the rule should run only on live pages."
+                                                    },
+                      "workflow.run.rate_limited":  {
+                                                        "1":  "This rule already ran more than 100 times in the last hour.",
+                                                        "2":  "Narrow conditions or disable the rule until the hour passes."
+                                                    },
+                      "workflow.run.webhook_failed":  {
+                                                            "1":  "Open Administration → Webhooks and test the URL from the server.",
+                                                            "2":  "Confirm the webhook is enabled and allowed for this space.",
+                                                            "3":  "Check the worker/API logs for HTTP status and TLS errors."
+                                                        },
                       "content":  {
                                       "body_invalid":  {
                                                            "1":  "Press Ctrl+Z inside the editor to undo your last change. The usual cause is a half-finished block (an empty table, diagram or formula).",
@@ -3767,7 +3832,10 @@
                                   "customFieldNone":  "Any",
                                   "customFieldValue":  "Field value",
                                   "customFieldValuePlaceholder":  "Exact value",
-                                  "customFieldSpaceHint":  "Pick exactly one space in the URL to filter by page custom fields."
+                                  "space":  "Space",
+                                  "spaceAll":  "All spaces I can search",
+                                  "customFieldSpaceHint":  "Pick a space to filter by page custom fields.",
+                                  "customFieldNoneDefined":  "This space has no page fields defined yet."
                               }
                },
     "smartSearch":  {

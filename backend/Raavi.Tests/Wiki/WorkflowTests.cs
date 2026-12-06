@@ -47,6 +47,10 @@ public sealed class WorkflowDomainTests
         Assert.Equal("workflow.condition_invalid", Code(() => Make(conditions: [new(WfField.ContentType, WfOperator.Contains, "page")])));
         Assert.Equal("workflow.condition_invalid", Code(() => Make(conditions: [new(WfField.Title, WfOperator.Contains, " ")])));
         Assert.Equal("workflow.condition_invalid", Code(() => Make(conditions: [new((WfField)9, WfOperator.Equals, "x")])));
+        Assert.Equal("workflow.condition_invalid", Code(() => Make(conditions: [new(WfField.PageCustomField, WfOperator.Has, "no-pipe")])));
+        Assert.Equal("workflow.condition_invalid", Code(() => Make("task.created", conditions: [new(WfField.PageCustomField, WfOperator.Has, "cabc1234|")])));
+        var okCf = Make(conditions: [new(WfField.PageCustomField, WfOperator.Equals, "cabc1234|gold")]);
+        Assert.Equal("cabc1234|gold", okCf.Conditions[0].Value);
         Assert.Equal("label.invalid", Code(() => Make(actions: new WfActionInput(WfActionType.AddLabel, "has space", null, null))));
         Assert.Equal("workflow.action_invalid", Code(() => Make(actions: new WfActionInput(WfActionType.Notify, null, null, "hi"))));
         Assert.Equal("workflow.action_invalid", Code(() => Make(actions: new WfActionInput(WfActionType.Notify, null, WfRecipients.Actor, " "))));
@@ -90,6 +94,41 @@ public sealed class WorkflowTests(SqlServerFixture fx)
             new { type = "Notify", recipients = "Actor", message = "Your RFC was received" },
         },
     };
+
+    [Fact]
+    public async Task Page_custom_field_conditions_gate_workflow_actions()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var (_, schemaEtag) = await GetWithETagAsync(admin, $"api/v1/spaces/{key}/page-fields");
+        var schema = await ReadAsync(await admin.SendAsync(HttpMethod.Put, $"api/v1/spaces/{key}/page-fields", new
+        {
+            fields = new[] { new { name = "Region", type = "Text" } },
+        }, withXsrf: true, ifMatch: schemaEtag));
+        var fieldId = schema.GetProperty("fields")[0].GetProperty("id").GetString()!;
+        var condValue = $"{fieldId}|emea";
+
+        await CreateAsync(admin, key, new
+        {
+            name = "Region intake",
+            trigger = "content.created",
+            conditions = new object[] { new { field = "PageCustomField", @operator = "Equals", value = condValue } },
+            actions = new object[] { new { type = "AddLabel", label = "emea" } },
+        });
+
+        var match = Id(await CreatePageAsync(admin, key, "EMEA rollout"));
+        var (_, tag) = await GetWithETagAsync(admin, $"api/v1/content/{match}/custom-fields");
+        using (await admin.SendAsync(HttpMethod.Put, $"api/v1/content/{match}/custom-fields", new
+        {
+            values = new Dictionary<string, string> { [fieldId] = "EMEA" },
+        }, withXsrf: true, ifMatch: tag)) { }
+
+        var other = Id(await CreatePageAsync(admin, key, "APAC rollout"));
+        await _kit.DispatchOutboxAsync();
+
+        Assert.Equal(["emea"], await LabelsAsync(admin, match));
+        Assert.Empty(await LabelsAsync(admin, other));
+    }
 
     [Fact]
     public async Task A_rule_labels_and_notifies_for_matching_pages_only_and_logs_every_run_once()

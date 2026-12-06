@@ -15,6 +15,8 @@ public enum WfField
     TaskPriority = 5,
     /// <summary>Lifecycle Open|Done (not workflow status).</summary>
     TaskLifecycle = 6,
+    /// <summary>Space page custom field; <see cref="WfCondition.Value"/> is <c>{fieldId}|{compare}</c> (compare empty for <see cref="WfOperator.Has"/>).</summary>
+    PageCustomField = 7,
 }
 
 public enum WfOperator
@@ -207,16 +209,49 @@ public sealed class Workflow : Entity, ITenantOwned
             throw new DomainException("workflow.condition_invalid", "That condition field does not apply to page triggers.");
         }
 
+        if (isTaskTrigger && c.Field == WfField.PageCustomField)
+        {
+            throw new DomainException("workflow.condition_invalid", "That condition field does not apply to task triggers.");
+        }
+
         var allowed = c.Field switch
         {
             WfField.Title or WfField.TaskTitle => new[] { WfOperator.Contains, WfOperator.Equals, WfOperator.StartsWith },
             WfField.ContentType or WfField.TaskPriority or WfField.TaskLifecycle => new[] { WfOperator.Equals },
+            WfField.PageCustomField => new[] { WfOperator.Has, WfOperator.Equals, WfOperator.Contains, WfOperator.StartsWith },
             _ => new[] { WfOperator.Has },
         };
         var value = (c.Value ?? string.Empty).Trim();
         if (!allowed.Contains(c.Operator) || value.Length is 0 or > MaxValueLength || value.Any(char.IsControl))
         {
             throw new DomainException("workflow.condition_invalid", "The condition needs a supported operator and a value of up to 200 characters.");
+        }
+
+        if (c.Field == WfField.PageCustomField)
+        {
+            if (!PageCustomFieldRules.TryParseWorkflowCondition(value, out var fieldId, out var compare))
+            {
+                throw new DomainException("workflow.condition_invalid", "Page custom field conditions need a field id and value.");
+            }
+
+            if (c.Operator == WfOperator.Has)
+            {
+                if (compare.Length > 0)
+                {
+                    throw new DomainException("workflow.condition_invalid", "“Has” page field conditions must not include a compare value.");
+                }
+
+                value = PageCustomFieldRules.FormatWorkflowCondition(fieldId, string.Empty);
+            }
+            else
+            {
+                if (compare.Length == 0)
+                {
+                    throw new DomainException("workflow.condition_invalid", "The page field compare value is required.");
+                }
+
+                value = PageCustomFieldRules.FormatWorkflowCondition(fieldId, compare);
+            }
         }
 
         if (c.Field == WfField.Label)
