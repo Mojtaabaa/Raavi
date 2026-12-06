@@ -26,6 +26,7 @@ import SpacePublishingPanel from '../components/SpacePublishingPanel.vue'
 import SpaceTrashPanel from '../components/SpaceTrashPanel.vue'
 import SpacePublicDocsPanel from '../components/SpacePublicDocsPanel.vue'
 import SpaceTaskWorkflowPanel from '../components/SpaceTaskWorkflowPanel.vue'
+import SpacePageFieldsPanel from '../components/SpacePageFieldsPanel.vue'
 import SpacePageSidebarPanel from '../components/SpacePageSidebarPanel.vue'
 import SpacePresentationPanel from '../components/SpacePresentationPanel.vue'
 import RaaviEditor from '@/modules/editor/components/RaaviEditor.vue'
@@ -264,6 +265,7 @@ async function deleteTemplate(tpl: Template) {
         <Tab v-if="space.rights.canView" value="trash">{{ t('wiki.settings.trash') }}</Tab>
         <Tab v-if="space.rights.canAdminister" value="publicDocs">{{ t('publicDocs.admin.tab') }}</Tab>
         <Tab v-if="space.rights.canAdminister && features.on('Tasks')" value="taskWorkflow">{{ t('tasks.workflow.tab') }}</Tab>
+        <Tab v-if="space.rights.canAdminister" value="pageFields">{{ t('wiki.settings.pageFields') }}</Tab>
       </TabList>
       <TabPanels>
         <TabPanel value="details">
@@ -325,6 +327,7 @@ async function deleteTemplate(tpl: Template) {
         <TabPanel v-if="space.rights.canView" value="trash"><SpaceTrashPanel v-if="tab === 'trash'" /></TabPanel>
         <TabPanel v-if="space.rights.canAdminister" value="publicDocs"><SpacePublicDocsPanel v-if="tab === 'publicDocs'" /></TabPanel>
         <TabPanel v-if="space.rights.canAdminister && features.on('Tasks')" value="taskWorkflow"><SpaceTaskWorkflowPanel v-if="tab === 'taskWorkflow'" /></TabPanel>
+        <TabPanel v-if="space.rights.canAdminister" value="pageFields"><SpacePageFieldsPanel v-if="tab === 'pageFields'" /></TabPanel>
       </TabPanels>
     </Tabs>
 

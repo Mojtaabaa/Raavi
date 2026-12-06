@@ -1,6 +1,12 @@
 # Implementation Status
 
-**Last updated:** 2026-12-05 (P2.02 template library)
+**Last updated:** 2026-12-06 (P2.03 page custom fields)
+
+### P2.03 — Page custom fields (2026-12-06)
+
+- `SpacePageFieldSchema` + `ContentPageCustomFields`; shared `DbColumnSchema` with databases; migration `PageCustomFields`.
+- API: `GET/PUT /spaces/{key}/page-fields`, `GET/PUT /content/{id}/custom-fields` (If-Match).
+- UI: space settings tab, page view (read) + draft editor (edit). Report: `P2_CUSTOM_FIELDS_REPORT.md`; `PageCustomFieldTests`.
 
 ### P2.02 — Template library (2026-12-05)
 

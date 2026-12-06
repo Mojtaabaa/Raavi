@@ -30,6 +30,91 @@ internal static class DbJson
     public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 }
 
+/// <summary>Shared typed-field schema builder (databases and page custom fields, P2.03).</summary>
+internal static class DbColumnSchema
+{
+    public static List<DbColumn> Build(IReadOnlyList<DbColumnInput> input, IReadOnlyList<DbColumn> existing, int maxColumns, string tooManyCode)
+    {
+        if (input.Count > maxColumns)
+        {
+            throw new DomainException(tooManyCode, $"At most {maxColumns} fields are allowed.");
+        }
+
+        var known = existing.ToDictionary(c => c.Id, StringComparer.Ordinal);
+        var result = new List<DbColumn>();
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in input)
+        {
+            var name = (c.Name ?? string.Empty).Trim();
+            if (name.Length is 0 or > 100 || name.Any(char.IsControl) || !seenNames.Add(name))
+            {
+                throw new DomainException("db.column_invalid", "Each column needs a unique name of 1–100 characters.");
+            }
+
+            if (!Enum.IsDefined(c.Type))
+            {
+                throw new DomainException("db.column_invalid", "The column type is not supported.");
+            }
+
+            var id = string.IsNullOrWhiteSpace(c.Id) ? NewId() : c.Id.Trim();
+            if (!seenIds.Add(id))
+            {
+                throw new DomainException("db.column_invalid", "Column ids must be unique.");
+            }
+
+            DbColumn? previous = null;
+            if (!string.IsNullOrWhiteSpace(c.Id) && !known.TryGetValue(id, out previous))
+            {
+                throw new DomainException("db.column_unknown", "A column with that id does not exist.");
+            }
+
+            if (previous is not null && previous.Type != c.Type)
+            {
+                throw new DomainException("db.column_type_locked", "The type of an existing column cannot be changed; add a new column instead.");
+            }
+
+            result.Add(new DbColumn(id, name, c.Type, c.Type == DbColumnType.Select ? Options(c, previous) : []));
+        }
+
+        return result;
+    }
+
+    private static List<DbOption> Options(DbColumnInput c, DbColumn? previous)
+    {
+        var options = c.Options ?? [];
+        if (options.Count == 0 || options.Count > SpaceDatabase.MaxOptions)
+        {
+            throw new DomainException("db.column_invalid", $"A select column needs 1–{SpaceDatabase.MaxOptions} options.");
+        }
+
+        var known = previous?.Options.Select(o => o.Id).ToHashSet(StringComparer.Ordinal) ?? [];
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<DbOption>();
+        foreach (var o in options)
+        {
+            var label = (o.Label ?? string.Empty).Trim();
+            if (label.Length is 0 or > 100 || label.Any(char.IsControl) || !labels.Add(label))
+            {
+                throw new DomainException("db.column_invalid", "Options need unique labels of 1–100 characters.");
+            }
+
+            var id = string.IsNullOrWhiteSpace(o.Id) ? NewId() : o.Id.Trim();
+            if (!ids.Add(id) || (!string.IsNullOrWhiteSpace(o.Id) && !known.Contains(id)))
+            {
+                throw new DomainException("db.column_invalid", "The option id is not valid.");
+            }
+
+            list.Add(new DbOption(id, label));
+        }
+
+        return list;
+    }
+
+    private static string NewId() => "c" + Guid.NewGuid().ToString("N")[..8];
+}
+
 /// <summary>
 /// A metadata-driven database of a space (Phase 9c): typed columns defined as data, rows stored as validated JSON keyed by column id. Permissions
 /// come from the space (read = View; write = Edit on an active space).
@@ -100,86 +185,8 @@ public sealed class SpaceDatabase : Entity, ITenantOwned
         Description = d;
     }
 
-    private void SetColumns(IReadOnlyList<DbColumnInput> input)
-    {
-        if (input.Count > MaxColumns)
-        {
-            throw new DomainException("db.too_many_columns", $"A database can have at most {MaxColumns} columns.");
-        }
-
-        var existing = Columns.ToDictionary(c => c.Id, StringComparer.Ordinal);
-        var result = new List<DbColumn>();
-        var seenIds = new HashSet<string>(StringComparer.Ordinal);
-        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var c in input)
-        {
-            var name = (c.Name ?? string.Empty).Trim();
-            if (name.Length is 0 or > 100 || name.Any(char.IsControl) || !seenNames.Add(name))
-            {
-                throw new DomainException("db.column_invalid", "Each column needs a unique name of 1–100 characters.");
-            }
-
-            if (!Enum.IsDefined(c.Type))
-            {
-                throw new DomainException("db.column_invalid", "The column type is not supported.");
-            }
-
-            var id = string.IsNullOrWhiteSpace(c.Id) ? NewId() : c.Id.Trim();
-            if (!seenIds.Add(id))
-            {
-                throw new DomainException("db.column_invalid", "Column ids must be unique.");
-            }
-
-            DbColumn? previous = null;
-            if (!string.IsNullOrWhiteSpace(c.Id) && !existing.TryGetValue(id, out previous))
-            {
-                throw new DomainException("db.column_unknown", "A column with that id does not exist.");
-            }
-
-            if (previous is not null && previous.Type != c.Type)
-            {
-                throw new DomainException("db.column_type_locked", "The type of an existing column cannot be changed; add a new column instead.");
-            }
-
-            result.Add(new DbColumn(id, name, c.Type, c.Type == DbColumnType.Select ? Options(c, previous) : []));
-        }
-
-        ColumnsJson = JsonSerializer.Serialize(result, DbJson.Options);
-    }
-
-    private static List<DbOption> Options(DbColumnInput c, DbColumn? previous)
-    {
-        var options = c.Options ?? [];
-        if (options.Count == 0 || options.Count > MaxOptions)
-        {
-            throw new DomainException("db.column_invalid", $"A select column needs 1–{MaxOptions} options.");
-        }
-
-        var known = previous?.Options.Select(o => o.Id).ToHashSet(StringComparer.Ordinal) ?? [];
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var list = new List<DbOption>();
-        foreach (var o in options)
-        {
-            var label = (o.Label ?? string.Empty).Trim();
-            if (label.Length is 0 or > 100 || label.Any(char.IsControl) || !labels.Add(label))
-            {
-                throw new DomainException("db.column_invalid", "Options need unique labels of 1–100 characters.");
-            }
-
-            var id = string.IsNullOrWhiteSpace(o.Id) ? NewId() : o.Id.Trim();
-            if (!ids.Add(id) || (!string.IsNullOrWhiteSpace(o.Id) && !known.Contains(id)))
-            {
-                throw new DomainException("db.column_invalid", "The option id is not valid.");
-            }
-
-            list.Add(new DbOption(id, label));
-        }
-
-        return list;
-    }
-
-    private static string NewId() => "c" + Guid.NewGuid().ToString("N")[..8];
+    private void SetColumns(IReadOnlyList<DbColumnInput> input) =>
+        ColumnsJson = JsonSerializer.Serialize(DbColumnSchema.Build(input, Columns, MaxColumns, "db.too_many_columns"), DbJson.Options);
 }
 
 /// <summary>A row of a database: values keyed by column id, validated against the schema when written.</summary>

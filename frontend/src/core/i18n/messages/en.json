@@ -1034,8 +1034,17 @@
                                   "publishing":  "Publishing",
                                   "pageSidebar":  "Page sections",
                                   "presentation":  "Page display",
-                                  "trash":  "Trash"
+                                  "trash":  "Trash",
+                                  "pageFields":  "Page fields"
                               },
+                 "pageFields":  {
+                                    "title":  "Custom fields",
+                                    "adminHelp":  "Define typed metadata fields for every page in this space. The same field types as databases are supported (text, number, date, checkbox, select, URL).",
+                                    "name":  "Field name",
+                                    "add":  "Add field",
+                                    "saved":  "Custom fields saved",
+                                    "empty":  "—"
+                                },
                  "spacePresentation":  {
                                           "help":  "Set the default text direction for pages in this space. Choosing Right-to-left makes all lists and page text (including migrated content) RTL in this space.",
                                           "classHint":  "This class is added to the page body of every page in this space. Use workspace-level CSS rules to style it."

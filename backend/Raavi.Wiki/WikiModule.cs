@@ -188,6 +188,7 @@ public static class WikiModule
         services.AddScoped<TaskReminderJob>();
         services.AddScoped<TaskRecurrenceMaterializeJob>();
         services.AddScoped<DatabaseService>();
+        services.AddScoped<PageCustomFieldService>();
         services.AddScoped<SlideService>();
         services.AddScoped<WhiteboardService>();
         services.AddScoped<WorkflowService>();

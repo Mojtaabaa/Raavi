@@ -110,6 +110,17 @@ public static class WikiEndpoints
         g.MapPost("/spaces/{key}/templates", async (string key, TemplateRequest body, TemplateService svc, CancellationToken ct) =>
             (await svc.CreateAsync(key, body, ct).ConfigureAwait(false)).ToHttp(t => Results.Created($"/api/v1/templates/{t.Id}", t)));
 
+        g.MapGet("/spaces/{key}/page-fields", async (string key, PageCustomFieldService svc, HttpContext http, CancellationToken ct) =>
+            (await svc.GetSchemaAsync(key, ct).ConfigureAwait(false)).ToHttp(d => ETags.OkWithETag(http, d, d.Revision)));
+
+        g.MapPut("/spaces/{key}/page-fields", async (string key, SpacePageFieldSchemaRequest body, PageCustomFieldService svc, HttpContext http, CancellationToken ct) =>
+        {
+            var expected = ETags.RequireIfMatch(http.Request);
+            return expected.IsSuccess
+                ? (await svc.UpdateSchemaAsync(key, expected.Value, body, ct).ConfigureAwait(false)).ToHttp(d => ETags.OkWithETag(http, d, d.Revision))
+                : expected.Error!.ToProblem();
+        });
+
         // ── Space Shortcuts ────────────────────────────────────────────────────────────────────
         g.MapGet("/spaces/{key}/shortcuts", async (string key, SpaceShortcutService svc, CancellationToken ct) =>
             (await svc.GetAsync(key, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
@@ -168,6 +179,17 @@ public static class WikiEndpoints
 
         g.MapPut("/content/{id:guid}/governance", async (Guid id, UpdateGovernanceRequest body, PageService svc, HttpContext http, CancellationToken ct) =>
             (await svc.UpdateGovernanceAsync(id, body, ct).ConfigureAwait(false)).ToHttp(e => ETags.OkWithETag(http, e, e.Revision)));
+
+        g.MapGet("/content/{id:guid}/custom-fields", async (Guid id, PageCustomFieldService svc, HttpContext http, CancellationToken ct) =>
+            (await svc.GetValuesAsync(id, ct).ConfigureAwait(false)).ToHttp(d => ETags.OkWithETag(http, d, d.Revision)));
+
+        g.MapPut("/content/{id:guid}/custom-fields", async (Guid id, ContentCustomFieldsRequest body, PageCustomFieldService svc, HttpContext http, CancellationToken ct) =>
+        {
+            var expected = ETags.RequireIfMatch(http.Request);
+            return expected.IsSuccess
+                ? (await svc.UpdateValuesAsync(id, expected.Value, body, ct).ConfigureAwait(false)).ToHttp(d => ETags.OkWithETag(http, d, d.Revision))
+                : expected.Error!.ToProblem();
+        });
 
         g.MapGet("/content/review-due", async (Guid? ownerUserId, int? take, PageService svc, CancellationToken ct) =>
             Results.Ok(await svc.ReviewDueAsync(ownerUserId, take ?? 50, ct).ConfigureAwait(false)));

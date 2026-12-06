@@ -33,6 +33,7 @@ import CommentsPanel from '../comments/CommentsPanel.vue'
 import LinkedJiraPanel from '../components/LinkedJiraPanel.vue'
 import PageRelatedTasksPanel from '../components/PageRelatedTasksPanel.vue'
 import GovernancePanel from '../components/GovernancePanel.vue'
+import PageCustomFieldsPanel from '../components/PageCustomFieldsPanel.vue'
 import RelationshipsPanel from '../components/RelationshipsPanel.vue'
 import PageApprovals from '@/modules/approvals/PageApprovals.vue'
 import PageAssistant from '@/modules/ai/PageAssistant.vue'
@@ -603,6 +604,7 @@ function onMoved(p: Page, newEtag: string | null) {
       </div>
     </section>
 
+    <PageCustomFieldsPanel :content-id="page.id" :can-edit="false" />
     <GovernancePanel v-if="page.showPageGovernance !== false && page.governance" :page="page" :can-edit="page.rights.canEdit" @updated="(p) => (page = p)" />
     <RelationshipsPanel v-if="page.showPageRelationships !== false" :content-id="page.id" :can-edit="page.rights.canEdit" />
 

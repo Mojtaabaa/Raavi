@@ -326,21 +326,7 @@ public sealed class DatabaseService(WikiDbContext db, SpaceService spaces, WikiA
 
     // ── Helpers ────────────────────────────────────────────────────────────────────────────────
 
-    private static Result<IReadOnlyList<DbColumnInput>> ToInputs(DbColumnRequest[]? requests)
-    {
-        var list = new List<DbColumnInput>();
-        foreach (var c in requests ?? [])
-        {
-            if (!Enum.TryParse<DbColumnType>(c.Type, true, out var type) || !Enum.IsDefined(type))
-            {
-                return Result<IReadOnlyList<DbColumnInput>>.Failure(ColumnInvalid);
-            }
-
-            list.Add(new DbColumnInput(c.Id, c.Name, type, c.Options?.Select(o => new DbOptionInput(o.Id, o.Label)).ToList()));
-        }
-
-        return Result<IReadOnlyList<DbColumnInput>>.Success(list);
-    }
+    private static Result<IReadOnlyList<DbColumnInput>> ToInputs(DbColumnRequest[]? requests) => DbColumnRequestMapper.ToInputs(requests);
 
     private static bool FilterMatches(DbColumn col, IReadOnlyDictionary<string, JsonElement> values, string wanted)
     {

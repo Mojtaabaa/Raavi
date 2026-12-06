@@ -1,4 +1,5 @@
 import { api, apiRequest, apiUpload } from './http'
+import type { CellValue, DbColumn, ColumnType } from './databases'
 
 /** Canonical page body (EDITOR_ARCHITECTURE.md §2). Phase 3: paragraphs of plain text; Phase 4 adds the editor schema. */
 export interface RaaviDoc {
@@ -452,6 +453,25 @@ export interface Versioned<T> {
   etag: string | null
 }
 
+export interface SpacePageFieldSchema {
+  spaceKey: string
+  fields: DbColumn[]
+  revision: number
+  canManage: boolean
+}
+
+export interface ContentCustomFields {
+  contentId: string
+  fields: DbColumn[]
+  values: Record<string, CellValue>
+  revision: number
+  canEdit: boolean
+}
+
+export interface SpacePageFieldSchemaInput {
+  fields: { id?: string; name: string; type: ColumnType; options?: { id?: string; label: string }[] }[]
+}
+
 async function versioned<T>(p: Promise<{ data: T; etag: string | null }>): Promise<Versioned<T>> {
   const r = await p
   return { value: r.data, etag: r.etag }
@@ -605,6 +625,12 @@ export const wikiApi = {
   restoreTemplateRevision: (id: string, revision: number, etag: string | null) =>
     versioned(apiRequest<Template>('POST', `/templates/${enc(id)}/revisions/${revision}/restore`, {}, { ifMatch: etag })),
   deleteTemplate: (id: string) => api<void>('DELETE', `/templates/${enc(id)}`),
+  spacePageFields: (key: string) => versioned(apiRequest<SpacePageFieldSchema>('GET', `/spaces/${enc(key)}/page-fields`)),
+  updateSpacePageFields: (key: string, etag: string | null, body: SpacePageFieldSchemaInput) =>
+    versioned(apiRequest<SpacePageFieldSchema>('PUT', `/spaces/${enc(key)}/page-fields`, body, { ifMatch: etag })),
+  contentCustomFields: (id: string) => versioned(apiRequest<ContentCustomFields>('GET', `/content/${enc(id)}/custom-fields`)),
+  updateContentCustomFields: (id: string, etag: string | null, body: { values: Record<string, CellValue> }) =>
+    versioned(apiRequest<ContentCustomFields>('PUT', `/content/${enc(id)}/custom-fields`, body, { ifMatch: etag })),
   tenantPermissions: () => api<{ grants: Grant[] }>('GET', '/tenant/permissions'),
   saveTenantPermissions: (grants: Grant[]) =>
     api<{ grants: Grant[] }>('PUT', '/tenant/permissions', { grants: grants.map(({ subjectType, subjectId, action, effect }) => ({ subjectType, subjectId, action, effect })) }),

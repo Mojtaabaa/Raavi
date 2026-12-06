@@ -150,6 +150,10 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
 
     public DbSet<DatabaseRow> DatabaseRows => Set<DatabaseRow>();
 
+    public DbSet<SpacePageFieldSchema> SpacePageFieldSchemas => Set<SpacePageFieldSchema>();
+
+    public DbSet<ContentPageCustomFields> ContentPageCustomFields => Set<ContentPageCustomFields>();
+
     public DbSet<SlideDeck> SlideDecks => Set<SlideDeck>();
 
     public DbSet<Whiteboard> Whiteboards => Set<Whiteboard>();
@@ -1012,6 +1016,28 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.Ignore(x => x.Values);
             b.HasIndex(x => new { x.TenantId, x.DatabaseId, x.CreatedAt });
             b.HasOne<SpaceDatabase>().WithMany().HasForeignKey(x => new { x.TenantId, x.DatabaseId }).HasPrincipalKey(d => new { d.TenantId, d.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<SpacePageFieldSchema>(b =>
+        {
+            b.ToTable("SpacePageFieldSchemas", "content");
+            Keys(b);
+            b.Property(x => x.FieldsJson).HasColumnType("nvarchar(max)");
+            b.Property(x => x.Revision).IsConcurrencyToken();
+            b.Ignore(x => x.Fields);
+            b.HasIndex(x => new { x.TenantId, x.SpaceId }).IsUnique();
+            b.HasOne<Space>().WithMany().HasForeignKey(x => new { x.TenantId, x.SpaceId }).HasPrincipalKey(s => new { s.TenantId, s.Id }).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ContentPageCustomFields>(b =>
+        {
+            b.ToTable("ContentPageCustomFields", "content");
+            Keys(b);
+            b.Property(x => x.ValuesJson).HasColumnType("nvarchar(max)");
+            b.Property(x => x.Revision).IsConcurrencyToken();
+            b.Ignore(x => x.Values);
+            b.HasIndex(x => new { x.TenantId, x.ContentId }).IsUnique();
+            b.HasOne<ContentNode>().WithMany().HasForeignKey(x => new { x.TenantId, x.ContentId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<SlideDeck>(b =>

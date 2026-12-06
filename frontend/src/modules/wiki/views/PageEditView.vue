@@ -32,6 +32,7 @@ import { aiApi } from '@/core/api/ai'
 import { useAuthStore } from '@/stores/auth'
 import { useSpaceContext } from '../spaceContext'
 import PageQuickTaskDialog from '../components/PageQuickTaskDialog.vue'
+import PageCustomFieldsPanel from '../components/PageCustomFieldsPanel.vue'
 import WebImportDialog from '../components/WebImportDialog.vue'
 import { markdownToRaaviDoc } from '@/modules/editor/markdownToDoc'
 import PagePromptsDialog from '@/modules/prompts/PagePromptsDialog.vue'
@@ -888,6 +889,8 @@ function close() {
       {{ t('wiki.publish.pending', { name: draft.pendingRequest.requestedByName ?? '', time: fmt(draft.pendingRequest.requestedAt) }) }}
     </Message>
     <p v-if="draft.contributors.length" class="muted small">{{ t('wiki.draft.contributors', { names: draft.contributors.join('، ') }) }}</p>
+
+    <PageCustomFieldsPanel v-if="page" :content-id="id" :can-edit="!!page.rights.canEdit" />
 
     <div v-if="textSel && page?.rights.canEdit" class="ai-bar" data-testid="editor-ai-bar">
       <span class="muted">{{ t('editor.ai.selected', { n: textSel.text.length }) }}</span>
