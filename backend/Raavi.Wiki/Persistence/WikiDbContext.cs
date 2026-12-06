@@ -42,6 +42,7 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
     public DbSet<ContentLabel> ContentLabels => Set<ContentLabel>();
 
     public DbSet<Template> Templates => Set<Template>();
+    public DbSet<TemplateRevision> TemplateRevisions => Set<TemplateRevision>();
 
     public DbSet<ActivityEntry> Activity => Set<ActivityEntry>();
 
@@ -363,10 +364,26 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             Keys(b);
             b.Property(x => x.Name).HasMaxLength(Template.MaxNameLength);
             b.Property(x => x.Description).HasMaxLength(1000);
+            b.Property(x => x.Category).HasMaxLength(TemplateCategories.MaxLength).IsUnicode(false).UseCollation(Bin2);
             b.Property(x => x.VariablesJson).HasColumnType("nvarchar(max)");
             b.Property(x => x.Revision).IsConcurrencyToken();
             b.HasIndex(x => new { x.TenantId, x.SpaceId });
+            b.HasIndex(x => new { x.TenantId, x.SpaceId, x.Category });
             b.HasOne<Space>().WithMany().HasForeignKey(x => new { x.TenantId, x.SpaceId }).HasPrincipalKey(s => new { s.TenantId, s.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<TemplateRevision>(b =>
+        {
+            b.ToTable("TemplateRevisions", "content");
+            Keys(b);
+            b.Property(x => x.Name).HasMaxLength(Template.MaxNameLength);
+            b.Property(x => x.Description).HasMaxLength(1000);
+            b.Property(x => x.Category).HasMaxLength(TemplateCategories.MaxLength).IsUnicode(false).UseCollation(Bin2);
+            b.Property(x => x.ContentJson).HasColumnType("nvarchar(max)");
+            b.Property(x => x.VariablesJson).HasColumnType("nvarchar(max)");
+            b.HasIndex(x => new { x.TenantId, x.TemplateId, x.Revision }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.TemplateId, x.SavedAt });
+            b.HasOne<Template>().WithMany().HasForeignKey(x => new { x.TenantId, x.TemplateId }).HasPrincipalKey(t => new { t.TenantId, t.Id }).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ActivityEntry>(b =>

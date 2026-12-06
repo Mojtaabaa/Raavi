@@ -403,9 +403,19 @@ export interface Template {
   updatedAt: string
   revision: number
   canManage: boolean
+  category: string
   isSystem?: boolean
   systemKey?: string | null
   variables?: TemplateVariable[] | null
+}
+
+export interface TemplateRevision {
+  revision: number
+  name: string
+  category: string
+  savedAt: string
+  savedBy: string
+  savedByName: string | null
 }
 export interface Activity {
   id: string
@@ -583,12 +593,17 @@ export const wikiApi = {
     api<KnowledgeMaintenanceSuggestion[]>('GET', `/admin/knowledge-maintenance?take=${take}`),
   quickFind: (q: string) => api<{ spaces: SpaceSummary[]; content: ContentListItem[] }>('GET', `/quick-find?q=${enc(q)}&limit=10`),
   spaceTemplates: (key: string) => api<Template[]>('GET', `/spaces/${enc(key)}/templates`),
-  createSpaceTemplate: (key: string, body: { name: string; description: string | null; body: RaaviDoc; variables?: TemplateVariable[] | null }) => api<Template>('POST', `/spaces/${enc(key)}/templates`, body),
+  createSpaceTemplate: (key: string, body: { name: string; description: string | null; body: RaaviDoc; category?: string | null; variables?: TemplateVariable[] | null }) =>
+    api<Template>('POST', `/spaces/${enc(key)}/templates`, body),
   globalTemplates: () => api<Template[]>('GET', '/templates'),
-  createGlobalTemplate: (body: { name: string; description: string | null; body: RaaviDoc; variables?: TemplateVariable[] | null }) => api<Template>('POST', '/templates', body),
+  createGlobalTemplate: (body: { name: string; description: string | null; body: RaaviDoc; category?: string | null; variables?: TemplateVariable[] | null }) =>
+    api<Template>('POST', '/templates', body),
   template: (id: string) => versioned(apiRequest<Template>('GET', `/templates/${enc(id)}`)),
-  updateTemplate: (id: string, etag: string | null, body: { name: string; description: string | null; body: RaaviDoc; variables?: TemplateVariable[] | null }) =>
+  updateTemplate: (id: string, etag: string | null, body: { name: string; description: string | null; body: RaaviDoc; category?: string | null; variables?: TemplateVariable[] | null }) =>
     versioned(apiRequest<Template>('PUT', `/templates/${enc(id)}`, body, { ifMatch: etag })),
+  templateRevisions: (id: string) => api<TemplateRevision[]>('GET', `/templates/${enc(id)}/revisions`),
+  restoreTemplateRevision: (id: string, revision: number, etag: string | null) =>
+    versioned(apiRequest<Template>('POST', `/templates/${enc(id)}/revisions/${revision}/restore`, {}, { ifMatch: etag })),
   deleteTemplate: (id: string) => api<void>('DELETE', `/templates/${enc(id)}`),
   tenantPermissions: () => api<{ grants: Grant[] }>('GET', '/tenant/permissions'),
   saveTenantPermissions: (grants: Grant[]) =>

@@ -375,7 +375,9 @@ Occurrence DTO: `{eventId, spaceKey, spaceName, title, location, allDay, startDa
 | GET | `/admin/knowledge-maintenance?take=` | Tenant admin: stale / review-due / near-duplicate suggestions (View-filtered) |
 | GET | `/activity` | Activity across viewable spaces (projected from the outbox) |
 | GET/POST | `/templates` | Global templates (create: tenant administrators) |
-| GET/PUT/DELETE | `/templates/{id}` | PUT *If-Match* |
+| GET/PUT/DELETE | `/templates/{id}` | PUT *If-Match*; body includes optional `category` (built-in or custom identifier, max 32) |
+| GET | `/templates/{id}/revisions` | Template version history (ManageTemplates on space templates; viewable with template GET rights) → `[{revision,name,category,savedAt,savedBy,savedByName}]` |
+| POST | `/templates/{id}/revisions/{revision}/restore` | Restore body/name/category/variables from a snapshot; *If-Match* on current template revision; `400 template.system_locked` for system templates |
 | GET/PUT | `/tenant/permissions` | Tenant administrators: who may create spaces (`action: Create` grants only). Default: administrators only |
 | GET | `/directory?q=` | Users and groups of the current tenant for pickers (Identity module) |
 

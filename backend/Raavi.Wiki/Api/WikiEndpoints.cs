@@ -575,6 +575,12 @@ public static class WikiEndpoints
         g.MapDelete("/templates/{id:guid}", async (Guid id, TemplateService svc, CancellationToken ct) =>
             (await svc.DeleteAsync(id, ct).ConfigureAwait(false)).ToHttp());
 
+        g.MapGet("/templates/{id:guid}/revisions", async (Guid id, TemplateService svc, CancellationToken ct) =>
+            (await svc.ListRevisionsAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPost("/templates/{id:guid}/revisions/{revision:int}/restore", async (Guid id, int revision, TemplateService svc, HttpContext http, CancellationToken ct) =>
+            await Conditional(http, rev => svc.RestoreRevisionAsync(id, revision, rev, ct), t => t.Revision).ConfigureAwait(false));
+
         // ── Public documentation administration (ADR-058 Phase E) ──────────────────────────────
         g.MapGet("/spaces/{key}/public-portal", async (string key, PublicDocumentationAdminService svc, CancellationToken ct) =>
             (await svc.GetPortalAsync(key, ct).ConfigureAwait(false)).ToHttp(Results.Ok));

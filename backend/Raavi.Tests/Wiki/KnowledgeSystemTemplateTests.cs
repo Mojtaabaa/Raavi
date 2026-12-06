@@ -22,6 +22,7 @@ public sealed class KnowledgeSystemTemplateTests(SqlServerFixture fx)
         Assert.Contains(systems, t => t.GetProperty("systemKey").GetString() == "incident-record");
 
         var decision = systems.Single(t => t.GetProperty("systemKey").GetString() == "decision-record");
+        Assert.Equal("Decision", decision.GetProperty("category").GetString());
         var body = decision.GetProperty("body").GetRawText();
         Assert.Contains("Problem Statement", body, StringComparison.Ordinal);
         Assert.Contains("Final Decision", body, StringComparison.Ordinal);

@@ -236,4 +236,47 @@ public sealed class ContentGovernance : Entity, ITenantOwned
         UpdatedBy = actorId;
         UpdatedAt = now;
     }
+
+    /// <summary>Stewardship state while a publish approval is pending (P2.01 / EKOS).</summary>
+    public void SyncPublishRequested(Guid actorId, DateTimeOffset now)
+    {
+        if (LifecycleStatus == GovernanceLifecycles.Archived)
+        {
+            return;
+        }
+
+        if (LifecycleStatus is GovernanceLifecycles.Draft or GovernanceLifecycles.Current or GovernanceLifecycles.Expired or GovernanceLifecycles.Approved)
+        {
+            LifecycleStatus = GovernanceLifecycles.InReview;
+        }
+
+        UpdatedBy = actorId;
+        UpdatedAt = now;
+    }
+
+    /// <summary>Published wiki content is stewarded as current unless archived.</summary>
+    public void SyncPublished(Guid actorId, DateTimeOffset now)
+    {
+        if (LifecycleStatus == GovernanceLifecycles.Archived)
+        {
+            return;
+        }
+
+        LifecycleStatus = GovernanceLifecycles.Current;
+        UpdatedBy = actorId;
+        UpdatedAt = now;
+    }
+
+    /// <summary>Restore stewardship after a publish request is rejected or withdrawn.</summary>
+    public void SyncPublishDeclined(ContentStatus contentStatus, Guid actorId, DateTimeOffset now)
+    {
+        if (LifecycleStatus == GovernanceLifecycles.Archived)
+        {
+            return;
+        }
+
+        LifecycleStatus = GovernanceLifecycles.FromContentStatus(contentStatus);
+        UpdatedBy = actorId;
+        UpdatedAt = now;
+    }
 }

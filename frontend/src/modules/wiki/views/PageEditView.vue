@@ -19,6 +19,7 @@ import Checkbox from 'primevue/checkbox'
 import { ApiError } from '@/core/api/http'
 import { calendarApi } from '@/core/api/calendar'
 import { wikiApi, type Draft, type Page, type RaaviDoc, type Template, type TemplateVariable } from '@/core/api/wiki'
+import { groupTemplatesByCategory, systemTemplateI18nKey } from '../templateCategories'
 import { errorMessage, errorSteps } from '@/core/api/errors'
 import ErrorHelp from '@/app/ErrorHelp.vue'
 import { formatDate } from '@/core/i18n/locales'
@@ -44,6 +45,11 @@ import type { HandoffContentType } from '@/modules/handoff/services/contentPrep'
  * Folders have no draft: their title is saved directly.
  */
 const { t, te } = useI18n()
+
+function categoryLabel(category: string) {
+  const key = `wiki.templates.category.${category}`
+  return te(key) ? t(key) : category
+}
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
@@ -267,14 +273,33 @@ const typeOptions = computed(() => [
   { value: 'folder', label: t('wiki.page.typeFolder') },
 ])
 function templateLabel(tpl: Template) {
-  if (tpl.systemKey === 'decision-record') return t('wiki.templates.system.decision')
-  if (tpl.systemKey === 'incident-record') return t('wiki.templates.system.incident')
-  return tpl.name
+  const sk = systemTemplateI18nKey(tpl.systemKey)
+  return sk && te(sk) ? t(sk) : tpl.name
 }
-const templateOptions = computed(() => [
-  { id: null, name: t('wiki.templates.blank') },
-  ...templates.value.map((tpl) => ({ id: tpl.id, name: templateLabel(tpl) })),
-])
+const templateOptions = computed(() => {
+  const blank = { id: null, name: t('wiki.templates.blank') }
+  const opts: { id: string | null; name: string }[] = [blank]
+  for (const group of groupTemplatesByCategory(templates.value)) {
+    for (const tpl of group.items) {
+      opts.push({ id: tpl.id, name: `${categoryLabel(group.category)} · ${templateLabel(tpl)}` })
+    }
+  }
+  return opts
+})
+const selectedTemplate = computed(() => templates.value.find((x) => x.id === templateId.value) ?? null)
+const showTplVarsInline = computed(() => !!selectedTemplate.value?.variables?.length)
+
+watch(templateId, (id) => {
+  tplVarValues.value = {}
+  const tpl = templates.value.find((x) => x.id === id)
+  if (tpl?.variables?.length) {
+    tplVarValues.value = Object.fromEntries(tpl.variables.map((v) => [v.key, v.defaultValue ?? '']))
+  }
+})
+
+function templateVarLabel(v: TemplateVariable) {
+  return v.label?.trim() || v.key
+}
 const fmt = (iso: string | null | undefined) => (iso ? formatDate(iso, locale.locale, { dateStyle: 'medium', timeStyle: 'short' }) : '')
 /** The last failure that has guidance (steps): shown inline under the title bar, so the person can read what to do, instead of only a toast that disappears. */
 // The title bar sticks below the app header; the editor toolbar sticks below the bar (otherwise the bar covers it while scrolling a long page).
@@ -570,13 +595,19 @@ function applyTplVars(body: RaaviDoc, vars: Record<string, string>): RaaviDoc {
 
 async function create() {
   const parentId = typeof route.query.parentId === 'string' ? route.query.parentId : null
-  const tpl = templates.value.find((x) => x.id === templateId.value)
+  const tpl = selectedTemplate.value
 
-  if (tpl?.variables?.length && !tplVarsOpen.value) {
-    tplVarDefs.value = tpl.variables
-    tplVarValues.value = Object.fromEntries(tpl.variables.map((v) => [v.key, v.defaultValue ?? '']))
-    tplVarsOpen.value = true
-    return
+  if (tpl?.variables?.length) {
+    const missing = tpl.variables.filter((v) => v.required && !String(tplVarValues.value[v.key] ?? '').trim())
+    if (missing.length) {
+      toast.add({
+        severity: 'warn',
+        summary: t('wiki.templates.fillVariables'),
+        detail: missing.map((v) => templateVarLabel(v)).join(' · '),
+        life: 7000,
+      })
+      return
+    }
   }
 
   tplVarsOpen.value = false
@@ -706,10 +737,46 @@ function close() {
       <span id="ct-label">{{ t('wiki.page.type') }}</span>
       <SelectButton v-model="contentType" :options="typeOptions" option-label="label" option-value="value" :allow-empty="false" aria-labelledby="ct-label" />
     </div>
-    <template v-if="contentType === 'page' && templates.length">
-      <label for="tpl">{{ t('wiki.templates.use') }}</label>
-      <Select v-model="templateId" input-id="tpl" :options="templateOptions" option-label="name" option-value="id" :disabled="!!importedBody" />
-    </template>
+    <section v-if="contentType === 'page' && templates.length" class="tpl-picker">
+      <h2 class="section-title">{{ t('wiki.templates.use') }}</h2>
+      <p class="muted">{{ t('wiki.templates.pickerHelp') }}</p>
+      <p class="muted small">{{ t('wiki.templates.manageHint') }}</p>
+      <label for="tpl">{{ t('wiki.templates.selectTemplate') }}</label>
+      <Select
+        v-model="templateId"
+        input-id="tpl"
+        :options="templateOptions"
+        option-label="name"
+        option-value="id"
+        :placeholder="t('wiki.templates.blank')"
+        filter
+        show-clear
+        :disabled="!!importedBody"
+        data-testid="page-create-template"
+      />
+      <p v-if="selectedTemplate?.description" class="muted small">{{ selectedTemplate.description }}</p>
+      <div v-if="showTplVarsInline" class="tpl-vars-inline">
+        <h3 class="sub">{{ t('wiki.templates.variablesInline') }}</h3>
+        <p class="muted small">{{ t('wiki.templates.variablesHint') }}</p>
+        <template v-for="v in selectedTemplate!.variables!" :key="v.key">
+          <label :for="`tpl-inline-${v.key}`">{{ templateVarLabel(v) }}<span v-if="v.required" class="req"> *</span></label>
+          <CalendarDateInput
+            v-if="v.kind === 'date'"
+            :id="`tpl-inline-${v.key}`"
+            :model-value="tplVarValues[v.key] ?? ''"
+            @update:model-value="(val) => (tplVarValues[v.key] = val)"
+          />
+          <InputText
+            v-else
+            :id="`tpl-inline-${v.key}`"
+            v-model="tplVarValues[v.key]"
+            :type="v.kind === 'number' ? 'number' : v.kind === 'url' ? 'url' : 'text'"
+            :required="v.required"
+            :placeholder="v.defaultValue ?? ''"
+          />
+        </template>
+      </div>
+    </section>
     <section v-if="contentType === 'page'" class="web-import" data-testid="web-import-entry">
       <h2 class="section-title">{{ t('wiki.draft.webImport.title') }}</h2>
       <p class="muted">{{ t('wiki.draft.webImport.intro') }}</p>
@@ -963,6 +1030,9 @@ h1 { margin: 0 0 var(--raavi-space-2); font-size: 1.4rem; }
 .tpl-vars-form { display: grid; gap: var(--raavi-space-2); }
 .req { color: var(--raavi-danger); }
 .section-title { font-size: 1rem; margin: 0; font-weight: 600; }
+.tpl-picker { display: grid; gap: var(--raavi-space-2); padding-block: var(--raavi-space-2); border-block-end: 1px solid var(--raavi-border); }
+.tpl-vars-inline { display: grid; gap: var(--raavi-space-2); padding: var(--raavi-space-3); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-md); background: var(--raavi-surface); }
+.tpl-vars-inline .sub { margin: 0; font-size: 0.95rem; }
 .file-import { display: grid; gap: var(--raavi-space-2); padding-block: var(--raavi-space-2); border-block-end: 1px solid var(--raavi-border); }
 .confluence { margin-block: var(--raavi-space-2); }
 .confluence .wide { inline-size: 100%; }

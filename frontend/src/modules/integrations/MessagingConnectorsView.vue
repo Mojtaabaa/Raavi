@@ -25,6 +25,7 @@ const form = ref({ name: '', kind: 'Teams' as MessagingKind, webhookUrl: '', ena
 
 const fail = (e: unknown) => toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 6000 })
 const kindLabel = (k: MessagingKind) => (te(`messaging.kinds.${k}`) ? t(`messaging.kinds.${k}`) : k)
+const kindOptions = computed(() => kinds.value.map((k) => ({ value: k, label: kindLabel(k) })))
 const valid = computed(() => form.value.name.trim() !== '' && form.value.webhookUrl.trim() !== '')
 
 async function load() {
@@ -111,7 +112,7 @@ function remove(c: MessagingConnector) {
         <label>{{ t('messaging.name') }}</label>
         <InputText v-model="form.name" />
         <label>{{ t('messaging.kind') }}</label>
-        <Select v-model="form.kind" :options="kinds" :option-label="kindLabel" />
+        <Select v-model="form.kind" :options="kindOptions" option-label="label" option-value="value" />
         <label>{{ t('messaging.webhookUrl') }}</label>
         <InputText v-model="form.webhookUrl" type="url" :placeholder="editingItem ? t('messaging.webhookPlaceholderEdit') : ''" />
         <label class="checkbox-row">
@@ -126,3 +127,42 @@ function remove(c: MessagingConnector) {
     </Dialog>
   </section>
 </template>
+
+<style scoped>
+.page {
+  max-inline-size: 56rem;
+  margin-inline: auto;
+  display: grid;
+  gap: var(--raavi-space-4);
+}
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--raavi-space-3);
+}
+.page-head h1 {
+  margin: 0;
+  font-size: 1.35rem;
+}
+.muted {
+  color: var(--raavi-text-muted);
+  margin: 0;
+}
+.form-stack {
+  display: grid;
+  gap: var(--raavi-space-2);
+  min-inline-size: min(28rem, 90vw);
+}
+.form-stack label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: var(--raavi-space-2);
+  font-weight: normal;
+}
+</style>

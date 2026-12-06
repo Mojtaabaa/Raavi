@@ -17,8 +17,8 @@
 | **P1.04** | Quick capture | P1 | Completed | `QuickCaptureDialog` + space picker (incl. links), server `/me/captures`, save toast + `quick-capture.test.ts` (2026-12-05) | — |
 | **P1.05** | Favorites & collections | P1 | Mostly complete | Collections v1 + member + group read-only share (2026-12-05) | Public share deferred |
 | **P1.06** | UX polish | P1 | Mostly complete | Themes, ErrorHelp, breadcrumbs, RTL, `g` chords (h/i/f/c/q/s/t), home/inbox/whiteboard mobile (2026-12-05) | Minor shortcuts |
-| **P2.01** | Knowledge lifecycle | P2 | Partially Implemented | Draft/publish, governance panel, review due, stale trigger | Formal lifecycle states beyond publish/archive |
-| **P2.02** | Template library | P2 | Partially Implemented | Space/system templates, ADR/event templates | Categories, versioning UI |
+| **P2.01** | Knowledge lifecycle | P2 | Completed | Stewardship states + publish sync + page meta + governance quick actions (2026-12-05) | Retention/legal hold (PO) |
+| **P2.02** | Template library | P2 | **Done** | Categories, revision history, grouped picker UI | — |
 | **P2.03** | Custom fields / content types | P2 | Partially Implemented | Databases typed properties | Shared metadata framework for pages |
 | **P2.04** | Smart databases | P2 | Already Exists | Phase 9c databases module | Formula/rollup advanced views deferred |
 | **P2.05** | Live content blocks | P2 | Partially Implemented | Includes, Jira macros, task lists | Expanded embed catalog |

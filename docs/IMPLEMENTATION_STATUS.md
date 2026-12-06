@@ -1,6 +1,16 @@
 # Implementation Status
 
-**Last updated:** 2026-12-05 (EKOS-4.1 meeting → knowledge)
+**Last updated:** 2026-12-05 (P2.02 template library)
+
+### P2.02 — Template library (2026-12-05)
+
+- Template `category` + `TemplateRevisions` (migration `TemplateLibraryCategoryRevisions`).
+- API: list/restore template revisions; UI in space settings + grouped new-page picker.
+- Report: `docs/enterprise-knowledge-operating-system/P2_TEMPLATE_LIBRARY_REPORT.md`.
+
+### P2.01 — Knowledge lifecycle (2026-12-05)
+
+Governance lifecycle synced with publish approval (`InReview` → `Current` / decline); stewardship tag on page view; governance quick actions; report `P2_KNOWLEDGE_LIFECYCLE_REPORT.md`; `PublishingTests` lifecycle assertions.
 
 ### EKOS-4.1 — Meeting → knowledge (2026-12-05)
 

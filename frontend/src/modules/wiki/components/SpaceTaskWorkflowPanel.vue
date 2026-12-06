@@ -36,11 +36,18 @@ const draft = ref<TaskWorkflowDraftDocument | null>(null)
 const versions = ref<TaskWorkflowVersionSummary[]>([])
 const busy = ref(false)
 
-const categoryOptions = ['Active', 'Terminal', 'Cancelled'].map((v) => ({ value: v, label: v }))
-const permissionOptions = ['Edit', 'Complete', 'Administer'].map((v) => ({ value: v, label: v }))
-const statusKeys = computed(() => (draft.value?.statuses ?? []).map((s) => s.key))
+const categoryOptions = computed(() =>
+  (['Active', 'Terminal', 'Cancelled'] as const).map((value) => ({ value, label: t(`tasks.workflow.categories.${value}`) })),
+)
+const permissionOptions = computed(() =>
+  (['Edit', 'Complete', 'Administer'] as const).map((value) => ({ value, label: t(`tasks.workflow.permissions.${value}`) })),
+)
+const statusKeyOptions = computed(() =>
+  (draft.value?.statuses ?? []).map((s) => ({ value: s.key, label: `${s.name} (${s.key})` })),
+)
+const canAddTransition = computed(() => (draft.value?.statuses.length ?? 0) >= 2)
 
-const fail = (e: unknown) => toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 6000 })
+const fail = (e: unknown) => toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 8000 })
 const ok = () => toast.add({ severity: 'success', summary: t('common.saved'), life: 2500 })
 
 async function load() {
@@ -136,9 +143,13 @@ function setInitial(key: string) {
 }
 
 function addTransition() {
-  if (!draft.value || statusKeys.value.length < 2) return
-  const fromKey = statusKeys.value.find((k) => k === 'open') ?? statusKeys.value[0]!
-  const toKey = statusKeys.value.find((k) => k === 'done') ?? statusKeys.value[1]!
+  if (!draft.value) return
+  if (!canAddTransition.value) {
+    toast.add({ severity: 'warn', summary: t('tasks.workflow.needTwoStatuses'), life: 5000 })
+    return
+  }
+  const fromKey = statusKeyOptions.value.find((o) => o.value === 'open')?.value ?? statusKeyOptions.value[0]!.value
+  const toKey = statusKeyOptions.value.find((o) => o.value === 'done')?.value ?? statusKeyOptions.value[1]!.value
   const row: TaskWorkflowDraftTransition = {
     fromKey,
     toKey,
@@ -148,11 +159,12 @@ function addTransition() {
     sortOrder: draft.value.transitions.length,
   }
   draft.value.transitions = [...draft.value.transitions, row]
+  toast.add({ severity: 'info', summary: t('tasks.workflow.saveDraftFirst'), life: 4500 })
 }
 
-function removeTransition(idx: number) {
+function removeTransitionByRow(row: TaskWorkflowDraftTransition) {
   if (!draft.value) return
-  draft.value.transitions = draft.value.transitions.filter((_, i) => i !== idx)
+  draft.value.transitions = draft.value.transitions.filter((x) => x !== row)
 }
 
 function addInProgressStep() {
@@ -198,7 +210,7 @@ function addInProgressStep() {
     </Column>
     <Column :header="t('tasks.workflow.color')">
       <template #body="{ data }">
-        <InputText v-model="data.color" maxlength="32" />
+        <InputText v-model="data.color" maxlength="32" dir="ltr" />
       </template>
     </Column>
     <Column :header="t('tasks.workflow.initial')">
@@ -217,17 +229,17 @@ function addInProgressStep() {
   <DataTable v-if="draft" :value="draft.transitions" size="small">
     <Column :header="t('tasks.workflow.from')">
       <template #body="{ data }">
-        <Select v-model="data.fromKey" :options="statusKeys" />
+        <Select v-model="data.fromKey" :options="statusKeyOptions" option-label="label" option-value="value" />
       </template>
     </Column>
     <Column :header="t('tasks.workflow.to')">
       <template #body="{ data }">
-        <Select v-model="data.toKey" :options="statusKeys" />
+        <Select v-model="data.toKey" :options="statusKeyOptions" option-label="label" option-value="value" />
       </template>
     </Column>
     <Column :header="t('tasks.workflow.transitionKey')">
       <template #body="{ data }">
-        <InputText v-model="data.key" maxlength="64" />
+        <InputText v-model="data.key" maxlength="64" dir="ltr" />
       </template>
     </Column>
     <Column :header="t('tasks.workflow.name')">
@@ -241,12 +253,13 @@ function addInProgressStep() {
       </template>
     </Column>
     <Column>
-      <template #body="{ index }">
-        <Button text severity="danger" icon="pi pi-trash" :aria-label="t('common.delete')" @click="removeTransition(index)" />
+      <template #body="{ data }">
+        <Button text severity="danger" icon="pi pi-trash" :aria-label="t('common.delete')" @click="removeTransitionByRow(data)" />
       </template>
     </Column>
   </DataTable>
-  <Button type="button" size="small" text icon="pi pi-plus" :label="t('tasks.workflow.addTransition')" :disabled="!draft" @click="addTransition" />
+  <p v-if="draft && !canAddTransition" class="muted small">{{ t('tasks.workflow.needTwoStatuses') }}</p>
+  <Button type="button" size="small" text icon="pi pi-plus" :label="t('tasks.workflow.addTransition')" :disabled="!draft || busy" @click="addTransition" />
 
   <h3>{{ t('tasks.workflow.versions') }}</h3>
   <DataTable :value="versions" size="small">
@@ -273,6 +286,9 @@ function addInProgressStep() {
 }
 .muted {
   color: var(--p-text-muted-color);
+}
+.small {
+  font-size: 0.85rem;
 }
 .enabled {
   display: flex;

@@ -2,16 +2,20 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from 'primevue/usetoast'
+import { useConfirm } from 'primevue/useconfirm'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Textarea from 'primevue/textarea'
 import Select from 'primevue/select'
 import { errorMessage } from '@/core/api/errors'
+import ErrorHelp from '@/app/ErrorHelp.vue'
 import { wikiApi, type LabelAnalytics, type LabelInfo, type LabelMergePreview } from '@/core/api/wiki'
 
 const { t, te } = useI18n()
 const toast = useToast()
+const confirm = useConfirm()
+const deleteError = ref<unknown>(null)
 const rows = ref<LabelInfo[]>([])
 const analytics = ref<LabelAnalytics | null>(null)
 const q = ref('')
@@ -83,13 +87,24 @@ async function archive(row: LabelInfo) {
   }
 }
 
-async function remove(row: LabelInfo) {
-  try {
-    await wikiApi.adminDeleteLabel(row.id)
-    await load()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 5000 })
-  }
+function remove(row: LabelInfo) {
+  deleteError.value = null
+  confirm.require({
+    header: t('common.confirmTitle'),
+    message: t('wiki.labels.confirmDelete', { name: row.displayName }),
+    acceptLabel: t('common.yes'),
+    rejectLabel: t('common.no'),
+    accept: async () => {
+      try {
+        await wikiApi.adminDeleteLabel(row.id)
+        toast.add({ severity: 'success', summary: t('wiki.labels.deleted'), life: 3000 })
+        await load()
+      } catch (e) {
+        deleteError.value = e
+        toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 8000 })
+      }
+    },
+  })
 }
 
 async function previewMerge() {
@@ -119,6 +134,7 @@ onMounted(load)
 
 <template>
   <section class="page" data-testid="labels-admin">
+    <ErrorHelp v-if="deleteError" :error="deleteError" class="delete-help" />
     <header class="head">
       <h1>{{ t('wiki.labels.adminTitle') }}</h1>
       <div class="actions">

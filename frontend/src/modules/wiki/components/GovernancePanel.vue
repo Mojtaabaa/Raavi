@@ -63,6 +63,24 @@ function openEdit() {
   open.value = true
 }
 
+async function patchLifecycle(lifecycleStatus: string, markReviewedFlag = false) {
+  if (!ownerId.value) return
+  saving.value = true
+  try {
+    const updated = await wikiApi.updateGovernance(props.page.id, {
+      ownerUserId: ownerId.value,
+      lifecycleStatus,
+      markReviewed: markReviewedFlag,
+    })
+    emit('updated', updated)
+    toast.add({ severity: 'success', summary: t('wiki.governance.saved'), life: 2500 })
+  } catch (e) {
+    toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 6000 })
+  } finally {
+    saving.value = false
+  }
+}
+
 async function save() {
   if (!ownerId.value) return
   saving.value = true
@@ -101,6 +119,39 @@ function classSeverity(c: string | undefined) {
       <h2>{{ t('wiki.governance.title') }}</h2>
       <Button v-if="canEdit" size="small" text icon="pi pi-pencil" :label="t('wiki.governance.edit')" data-testid="governance-edit" @click="openEdit" />
     </header>
+    <div v-if="canEdit" class="life-actions">
+      <Button
+        v-if="g.lifecycleStatus === 'Draft' || g.lifecycleStatus === 'Expired'"
+        type="button"
+        size="small"
+        outlined
+        :loading="saving"
+        :label="t('wiki.governance.actions.submitReview')"
+        data-testid="gov-submit-review"
+        @click="patchLifecycle('InReview')"
+      />
+      <Button
+        v-if="g.lifecycleStatus === 'InReview'"
+        type="button"
+        size="small"
+        outlined
+        severity="success"
+        :loading="saving"
+        :label="t('wiki.governance.actions.markApproved')"
+        data-testid="gov-mark-approved"
+        @click="patchLifecycle('Approved')"
+      />
+      <Button
+        v-if="g.lifecycleStatus === 'InReview' || g.lifecycleStatus === 'Approved'"
+        type="button"
+        size="small"
+        outlined
+        :loading="saving"
+        :label="t('wiki.governance.actions.markCurrent')"
+        data-testid="gov-mark-current"
+        @click="patchLifecycle('Current', true)"
+      />
+    </div>
     <Message v-if="g.reviewDue" severity="warn" :closable="false" data-testid="governance-review-due">{{ t('wiki.governance.reviewDueNotice') }}</Message>
     <dl class="grid">
       <div>
@@ -188,6 +239,7 @@ function classSeverity(c: string | undefined) {
 <style scoped>
 .gov { display: grid; gap: var(--raavi-space-2); border-block-start: 1px solid var(--raavi-border); padding-block-start: var(--raavi-space-3); }
 .gov-head { display: flex; align-items: center; justify-content: space-between; gap: var(--raavi-space-2); }
+.life-actions { display: flex; flex-wrap: wrap; gap: var(--raavi-space-2); }
 .gov-head h2 { margin: 0; font-size: 1rem; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--raavi-space-3); margin: 0; }
 dt { font-size: 0.8rem; color: var(--raavi-text-muted); margin-block-end: 0.25rem; }

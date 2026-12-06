@@ -272,6 +272,18 @@ watch(() => route.params.id, (id, prev) => {
 
 const updated = computed(() => (page.value ? formatDate(page.value.updatedAt, locale.locale, { dateStyle: 'medium', timeStyle: 'short' }) : ''))
 
+function governanceLifeLabel(value: string) {
+  const key = `wiki.governance.life.${value}`
+  return te(key) ? t(key) : value
+}
+
+const showStewardshipLifecycle = computed(() => {
+  const p = page.value
+  const life = p?.governance?.lifecycleStatus
+  if (!p?.governance || p.showPageGovernance === false || !life) return false
+  return life !== 'Current' || p.pendingApproval
+})
+
 const actions = computed(() => {
   const p = page.value
   if (!p) return []
@@ -486,6 +498,12 @@ function onMoved(p: Page, newEtag: string | null) {
       <Tag v-if="page.isRestricted" severity="warn" icon="pi pi-lock" :value="t('wiki.page.restricted')" />
       <Tag v-if="page.status === 'Archived'" severity="secondary" :value="t('wiki.page.archived')" />
       <Tag v-if="page.status === 'Draft'" severity="info" :value="t('wiki.draft.unpublished')" />
+      <Tag
+        v-if="showStewardshipLifecycle"
+        severity="secondary"
+        :value="governanceLifeLabel(page.pendingApproval ? 'InReview' : page.governance!.lifecycleStatus)"
+        data-testid="page-stewardship-life"
+      />
       <UserAvatar :user-id="page.updatedBy" :name="page.updatedByName" :size="22" />
       <span>{{ t('wiki.page.updatedBy', { name: page.updatedByName ?? t('wiki.unknownUser'), date: updated }) }}</span>
       <span v-if="page.contentType === 'page' && page.version > 0">· <RouterLink :to="{ name: 'page-history', params: { key: page.spaceKey, id: page.id } }">{{ t('wiki.page.versionN', { n: page.version }) }}</RouterLink></span>

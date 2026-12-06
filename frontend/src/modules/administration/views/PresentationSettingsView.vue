@@ -35,7 +35,9 @@ const directions = [
   { value: 'ltr', labelKey: 'presentation.direction.ltr' },
 ] as const
 
-onMounted(async () => {
+onMounted(() => void reload())
+
+async function reload() {
   loading.value = true
   loadFailed.value = false
   try {
@@ -47,7 +49,7 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
-})
+}
 
 async function save() {
   saving.value = true
@@ -77,9 +79,11 @@ async function save() {
   <section class="page" data-testid="presentation-settings">
     <h1>{{ t('presentation.title') }}</h1>
     <p class="muted">{{ t('presentation.intro') }}</p>
-    <p v-if="loading" class="muted" role="status">{{ t('common.loading') }}</p>
-    <Message v-else-if="loadFailed" severity="error" :closable="false">{{ t('presentation.loadFailed') }}</Message>
-    <form v-else class="form" @submit.prevent="save">
+    <Message v-if="loadFailed" severity="error" :closable="false">
+      {{ t('presentation.loadFailed') }}
+      <Button type="button" class="retry" size="small" text :label="t('common.retry')" @click="reload" />
+    </Message>
+    <form class="form panel" :class="{ loading }" @submit.prevent="save">
       <label for="p-dir">{{ t('presentation.direction.label') }}</label>
       <Select
         v-model="form.pageBodyDirection"
@@ -97,7 +101,8 @@ async function save() {
       <label for="p-ga">{{ t('presentation.analytics') }}</label>
       <InputText id="p-ga" v-model="form.googleAnalyticsMeasurementId" dir="ltr" maxlength="32" placeholder="G-XXXXXXXXXX" data-testid="presentation-ga" />
       <p class="hint muted">{{ t('presentation.analyticsHint') }}</p>
-      <Button type="submit" :label="t('common.save')" :loading="saving" data-testid="presentation-save" />
+      <p v-if="loading" class="muted" role="status">{{ t('common.loading') }}</p>
+      <Button type="submit" :label="t('common.save')" :loading="saving || loading" :disabled="loading" data-testid="presentation-save" />
     </form>
   </section>
 </template>
@@ -109,4 +114,7 @@ h1 { margin: 0; font-size: 1.4rem; }
 label { font-weight: 600; font-size: 0.9rem; }
 .muted { color: var(--raavi-text-muted); margin: 0; }
 .hint { font-size: 0.85rem; }
+.panel { padding: var(--raavi-space-4); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-md); background: var(--raavi-surface); }
+.panel.loading { opacity: 0.65; pointer-events: none; }
+.retry { margin-inline-start: var(--raavi-space-2); }
 </style>

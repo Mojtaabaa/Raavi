@@ -326,6 +326,7 @@ public sealed class PublishingService(
 
             db.PublishRequests.Add(PublishRequest.From(draft, summary, actor.UserId, now));
             db.Publish(WikiEventTypes.ContentPublishRequested, new WikiEvent(node.SpaceId, node.Id, actor.UserId, draft.Title, null), now);
+            await SyncGovernancePublishRequestedAsync(node.Id, now, ct).ConfigureAwait(false);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             return PublishOutcome.PendingApproval;
         }
@@ -333,8 +334,42 @@ public sealed class PublishingService(
         await PublishSnapshotAsync(node, draft.Title, RaaviDocument.Parse(draft.ContentJson), summary, draft.ContributorIds, now, ct).ConfigureAwait(false);
         db.Drafts.Remove(draft);
         await WithdrawPendingAsync(node.Id, ct).ConfigureAwait(false);
+        await SyncGovernancePublishedAsync(node.Id, now, ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return PublishOutcome.Published;
+    }
+
+    private async Task SyncGovernancePublishRequestedAsync(Guid contentId, DateTimeOffset now, CancellationToken ct)
+    {
+        var gov = await db.ContentGovernance.FirstOrDefaultAsync(g => g.Id == contentId, ct).ConfigureAwait(false);
+        if (gov is null)
+        {
+            return;
+        }
+
+        gov.SyncPublishRequested(actor.UserId, now);
+    }
+
+    private async Task SyncGovernancePublishedAsync(Guid contentId, DateTimeOffset now, CancellationToken ct)
+    {
+        var gov = await db.ContentGovernance.FirstOrDefaultAsync(g => g.Id == contentId, ct).ConfigureAwait(false);
+        if (gov is null)
+        {
+            return;
+        }
+
+        gov.SyncPublished(actor.UserId, now);
+    }
+
+    private async Task SyncGovernancePublishDeclinedAsync(ContentNode node, DateTimeOffset now, CancellationToken ct)
+    {
+        var gov = await db.ContentGovernance.FirstOrDefaultAsync(g => g.Id == node.Id, ct).ConfigureAwait(false);
+        if (gov is null)
+        {
+            return;
+        }
+
+        gov.SyncPublishDeclined(node.Status, actor.UserId, now);
     }
 
     /// <summary>Creates the next immutable version, moves the published pointer and records contributors.</summary>
@@ -426,6 +461,12 @@ public sealed class PublishingService(
             {
                 db.Drafts.Remove(draft);
             }
+
+            await SyncGovernancePublishedAsync(node.Id, now, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            await SyncGovernancePublishDeclinedAsync(node, now, ct).ConfigureAwait(false);
         }
 
         db.Publish(approve ? WikiEventTypes.ContentPublishApproved : WikiEventTypes.ContentPublishRejected, new WikiEvent(node.SpaceId, node.Id, actor.UserId, request.Title, null), now);

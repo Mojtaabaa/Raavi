@@ -50,7 +50,7 @@ public static class KnowledgeSystemTemplates
         }
 
         var description = $"{marker} {blurb}";
-        db.Templates.Add(Template.Create(null, name, description, body, actorId, now));
+        db.Templates.Add(Template.Create(null, name, description, body, actorId, now, category: TemplateCategories.ForSystemKey(key)));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 

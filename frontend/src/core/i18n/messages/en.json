@@ -97,7 +97,8 @@
                    "edit":  "Edit",
                    "remove":  "Remove",
                    "search":  "Search",
-                   "loadMore":  "Load more"
+                   "loadMore":  "Load more",
+                   "retry":  "Try again"
                },
     "auth":  {
                  "signInTitle":  "Sign in to {name}",
@@ -246,11 +247,6 @@
                    "feature":  {
                                    "disabled":  "This capability is turned off for your workspace. A workspace administrator can enable it under administration."
                                },
-                   "task":  {
-                                "workflow":  {
-                                                 "not_found":  "No task workflow exists for this space yet. Save or reload the tab to create the default workflow."
-                                             }
-                            },
                    "public_docs":  {
                                        "signing_key_missing":  "Public documentation tokens are not configured on the server. Ask an administrator to set the signing key."
                                    },
@@ -369,8 +365,25 @@
                                    },
                    "label":  {
                                  "invalid":  "Labels have no spaces and none of , # / \\ ? \u0026.",
-                                 "too_many":  "A page can have at most 100 labels."
+                                 "too_many":  "A page can have at most 100 labels.",
+                                 "in_use":  "This label is still in use and cannot be deleted.",
+                                 "duplicate":  "A label with this name already exists."
                              },
+                   "task":  {
+                                "workflow":  {
+                                                 "not_found":  "No task workflow exists for this space yet. Save or reload the tab to create the default workflow.",
+                                                 "missing_initial":  "The workflow must have exactly one initial status (tick “Initial” on one row).",
+                                                 "multiple_initial":  "Only one status can be marked as initial.",
+                                                 "no_terminal":  "Add at least one status with category Terminal or Cancelled.",
+                                                 "duplicate_key":  "Two statuses use the same key — keys must be unique.",
+                                                 "unknown_endpoint":  "A transition points to a status that does not exist.",
+                                                 "duplicate_edge":  "You already have a transition between those two statuses.",
+                                                 "missing_complete":  "Add a transition with key “complete” to a terminal status that has complete guards enabled.",
+                                                 "missing_reopen":  "Add a transition with key “reopen” back to the initial status.",
+                                                 "no_draft":  "Save the draft before publishing.",
+                                                 "draft_invalid":  "The draft could not be read. Reload and try again."
+                                             }
+                            },
                    "template":  {
                                     "not_found":  "Template not found.",
                                     "name_invalid":  "Enter a template name.",
@@ -1035,6 +1048,7 @@
                                     "approvals":  "Approvals"
                                 },
                  "templates":  {
+                                   "builtin":  "Built-in",
                                    "create":  "New template",
                                    "edit":  "Edit template",
                                    "name":  "Name",
@@ -1049,10 +1063,35 @@
                                    "variableKind":  "Kind",
                                    "variableRequired":  "Required",
                                    "variableDefault":  "Default value",
+                                   "category":  {
+                                                    "label":  "Category",
+                                                    "filterAll":  "All categories",
+                                                    "General":  "General",
+                                                    "Meeting":  "Meeting",
+                                                    "Decision":  "Decision",
+                                                    "Incident":  "Incident",
+                                                    "System":  "System",
+                                                    "Runbook":  "Runbook",
+                                                    "Policy":  "Policy"
+                                                },
+                                   "versionHistory":  {
+                                                          "title":  "Version history",
+                                                          "empty":  "No saved versions yet. Each save creates a new version.",
+                                                          "revision":  "Version {n}",
+                                                          "restore":  "Restore this version",
+                                                          "restored":  "Template restored from version {n}."
+                                                      },
                                    "system":  {
                                                   "decision":  "Decision Record",
-                                                  "incident":  "Incident Record"
-                                              }
+                                                  "incident":  "Incident Record",
+                                                  "meetingMinutes":  "Meeting minutes",
+                                                  "systemCatalog":  "System catalog"
+                                              },
+                                   "manageHint":  "Space administrators manage templates under Space settings → Templates (categories, body, variables, version history). Built-in templates are read-only.",
+                                   "pickerHelp":  "Pick a template to pre-fill the page. If it has variables, you fill them in before the draft is created.",
+                                   "variablesInline":  "Template fields",
+                                   "variablesHint":  "Values replace placeholders like {'{{'}title{'}}'} in the template body.",
+                                   "selectTemplate":  "Choose a template"
                                },
                  "labels":  {
                                 "title":  "Labels",
@@ -1093,6 +1132,8 @@
                                 "mergeConfirm":  "Merge now",
                                 "mergeExplain":  "{pages} page links move, {aliases} aliases move, {dup} duplicates dropped.",
                                 "merged":  "Labels merged",
+                                "confirmDelete":  "Permanently delete the label “{name}”? This only works when no page uses it and it has no child labels.",
+                                "deleted":  "Label deleted.",
                                 "statActive":  "active",
                                 "statArchived":  "archived",
                                 "statUnused":  "unused",
@@ -1343,6 +1384,11 @@
                                     "clear":  "Clear",
                                     "markReviewed":  "Mark as reviewed now",
                                     "reviewDueNotice":  "This page is due for review.",
+                                    "actions":  {
+                                                    "submitReview":  "Submit for review",
+                                                    "markApproved":  "Mark approved",
+                                                    "markCurrent":  "Mark current"
+                                                },
                                     "ownerHint":  "Owner is stewardship only; it does not change page permissions.",
                                     "classificationHint":  "Classification is a label for handling rules; it does not replace access permissions.",
                                     "class":  {
@@ -2516,7 +2562,19 @@
                                  "newTransition":  "Transition",
                                  "migrate":  "Migrate tasks to latest",
                                  "migrateConfirm":  "Rebind all tasks in this space to the latest published workflow (matching status keys)?",
-                                 "migrated":  "{n} task(s) moved to version {v}"
+                                 "migrated":  "{n} task(s) moved to version {v}",
+                                 "needTwoStatuses":  "Define at least two statuses before adding transitions.",
+                                 "saveDraftFirst":  "Save the draft after changing transitions so they are stored.",
+                                 "categories":  {
+                                                    "Active":  "Active",
+                                                    "Terminal":  "Terminal",
+                                                    "Cancelled":  "Cancelled"
+                                                },
+                                 "permissions":  {
+                                                      "Edit":  "Can edit tasks",
+                                                      "Complete":  "Can complete tasks",
+                                                      "Administer":  "Space administrators"
+                                                  }
                              }
               },
     "calendar":  {
@@ -2674,6 +2732,18 @@
                                               "needSpace":  "Link this calendar to a space to create minutes.",
                                               "prefill":  "Starts from the meeting template (date {date})."
                                           },
+                     "connections":  {
+                                         "title":  "Personal calendar connections",
+                                         "help":  "Connect your Outlook or Google calendar to show personal events in Raavi (only you see them). Your workspace administrator must enable providers in server configuration.",
+                                         "outlook":  "Microsoft Outlook",
+                                         "google":  "Google Calendar",
+                                         "connect":  "Connect",
+                                         "disconnect":  "Disconnect",
+                                         "connectedOn":  "Connected {date}",
+                                         "notConnected":  "Not connected",
+                                         "notConfigured":  "Calendar sync is not configured on this server. Ask your administrator to enable Outlook and/or Google in Raavi calendar settings.",
+                                         "disconnected":  "Calendar disconnected."
+                                     },
                      "meetingActions":  {
                                               "title":  "Action items",
                                               "hint":  "Capture follow-up tasks from this meeting. Each item creates a task in the space.",
@@ -3311,6 +3381,11 @@
                                                       "2":  "Confirm the Tasks feature is enabled and you administer this space.",
                                                       "3":  "If the error persists, ask support to check task workflow tables for this space."
                                                   },
+                      "label.in_use":  {
+                                           "1":  "Remove this label from all pages first (open the label page and check linked content).",
+                                           "2":  "Delete or move any child labels under Administration → Labels.",
+                                           "3":  "Alternatively archive the label instead of deleting it."
+                                       },
                       "content":  {
                                       "body_invalid":  {
                                                            "1":  "Press Ctrl+Z inside the editor to undo your last change. The usual cause is a half-finished block (an empty table, diagram or formula).",

@@ -702,6 +702,8 @@ public sealed class Template : Entity, ITenantOwned
 
     public int Revision { get; private set; } = 1;
 
+    public string Category { get; private set; } = TemplateCategories.General;
+
     public IReadOnlyList<TemplateVariable> GetVariables()
     {
         if (string.IsNullOrWhiteSpace(VariablesJson))
@@ -726,15 +728,15 @@ public sealed class Template : Entity, ITenantOwned
             : null;
     }
 
-    public static Template Create(Guid? spaceId, string name, string? description, RaaviDocument body, Guid userId, DateTimeOffset now, IReadOnlyList<TemplateVariable>? variables = null)
+    public static Template Create(Guid? spaceId, string name, string? description, RaaviDocument body, Guid userId, DateTimeOffset now, IReadOnlyList<TemplateVariable>? variables = null, string? category = null)
     {
-        var t = new Template { SpaceId = spaceId, CreatedBy = userId, CreatedAt = now };
+        var t = new Template { SpaceId = spaceId, CreatedBy = userId, CreatedAt = now, Category = TemplateCategories.Normalize(category) };
         t.Update(name, description, body, userId, now, variables);
         t.Revision = 1;
         return t;
     }
 
-    public void Update(string name, string? description, RaaviDocument body, Guid userId, DateTimeOffset now, IReadOnlyList<TemplateVariable>? variables = null)
+    public void Update(string name, string? description, RaaviDocument body, Guid userId, DateTimeOffset now, IReadOnlyList<TemplateVariable>? variables = null, string? category = null)
     {
         ArgumentNullException.ThrowIfNull(body);
         var n = (name ?? string.Empty).Trim();
@@ -754,10 +756,66 @@ public sealed class Template : Entity, ITenantOwned
         ContentJson = body.Json;
         SchemaVersion = body.SchemaVersion;
         SetVariables(variables);
+        if (category is not null)
+        {
+            Category = TemplateCategories.Normalize(category);
+        }
+
         UpdatedBy = userId;
         UpdatedAt = now;
         Revision++;
     }
+
+    /// <summary>Replace editable fields from a stored revision (does not change category unless provided).</summary>
+    public void RestoreFromRevision(string name, string? description, RaaviDocument body, IReadOnlyList<TemplateVariable>? variables, string category, Guid userId, DateTimeOffset now)
+    {
+        Update(name, description, body, userId, now, variables, category);
+    }
+}
+
+/// <summary>Immutable snapshot of a page template before an update (P2.02).</summary>
+public sealed class TemplateRevision : Entity, ITenantOwned
+{
+    public const int MaxRevisionsPerTemplate = 30;
+
+    private TemplateRevision() { }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid TemplateId { get; private set; }
+
+    /// <summary>Revision number on the template when this snapshot was taken.</summary>
+    public int Revision { get; private set; }
+
+    public string Name { get; private set; } = string.Empty;
+
+    public string? Description { get; private set; }
+
+    public string ContentJson { get; private set; } = string.Empty;
+
+    public int SchemaVersion { get; private set; }
+
+    public string? VariablesJson { get; private set; }
+
+    public string Category { get; private set; } = TemplateCategories.General;
+
+    public Guid SavedBy { get; private set; }
+
+    public DateTimeOffset SavedAt { get; private set; }
+
+    public static TemplateRevision Snapshot(Template template, Guid userId, DateTimeOffset now) => new()
+    {
+        TemplateId = template.Id,
+        Revision = template.Revision,
+        Name = template.Name,
+        Description = template.Description,
+        ContentJson = template.ContentJson,
+        SchemaVersion = template.SchemaVersion,
+        VariablesJson = template.VariablesJson,
+        Category = template.Category,
+        SavedBy = userId,
+        SavedAt = now,
+    };
 }
 
 /// <summary>Activity feed entry, projected from outbox events (id = outbox event id, so replays are idempotent).</summary>
