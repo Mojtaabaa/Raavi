@@ -113,7 +113,9 @@ public sealed class PublishingTests(SqlServerFixture fx)
             Assert.Equal(HttpStatusCode.NotFound, other.StatusCode); // not even the space administrator
         }
 
-        Assert.DoesNotContain("Secret plan", await TreeTitlesAsync(member, key));
+        // Author sees their own unpublished draft in the space tree (IsUnpublished); others do not.
+        Assert.Contains("Secret plan", await TreeTitlesAsync(member, key));
+        Assert.DoesNotContain("Secret plan", await TreeTitlesAsync(admin, key));
         Assert.Contains((await member.GetJsonAsync("api/v1/me/drafts")).EnumerateArray(), d => Id(d) == id);
 
         var published = await PublishAsync(member, id);
