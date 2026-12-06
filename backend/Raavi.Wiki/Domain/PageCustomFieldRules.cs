@@ -33,6 +33,15 @@ public static class PageCustomFieldRules
     public static IReadOnlyList<string> MissingRequiredNames(IReadOnlyList<DbColumn> fields, IReadOnlyDictionary<string, JsonElement>? values) =>
         fields.Where(f => f.Required && !HasValue(f, values ?? new Dictionary<string, JsonElement>())).Select(f => f.Name).ToList();
 
+    public static IReadOnlyList<DbColumn> RequestFormFields(IReadOnlyList<DbColumn> fields) =>
+        fields.Where(f => f.OnRequestForm).ToList();
+
+    public static IReadOnlyList<string> MissingRequestFormNames(IReadOnlyList<DbColumn> fields, IReadOnlyDictionary<string, JsonElement>? values)
+    {
+        var map = values ?? new Dictionary<string, JsonElement>();
+        return RequestFormFields(fields).Where(f => f.Required && !HasValue(f, map)).Select(f => f.Name).ToList();
+    }
+
     /// <summary>Exact filter match (Select: option id; Checkbox: true/false; others: string form).</summary>
     public static bool MatchesFilter(DbColumn col, IReadOnlyDictionary<string, JsonElement> values, string wanted)
     {

@@ -22,6 +22,12 @@ public sealed class SpacePageFieldSchema : Entity, ITenantOwned
 
     public int Revision { get; private set; }
 
+    /// <summary>When enabled, members can submit new pages via the request form (P3.05).</summary>
+    public bool RequestFormEnabled { get; private set; }
+
+    /// <summary>Optional parent for requests created without an explicit parent.</summary>
+    public Guid? RequestFormParentId { get; private set; }
+
     public IReadOnlyList<DbColumn> Fields => JsonSerializer.Deserialize<List<DbColumn>>(FieldsJson, DbJson.Options) ?? [];
 
     public static SpacePageFieldSchema Create(Guid spaceId, DateTimeOffset now) =>
@@ -32,6 +38,14 @@ public sealed class SpacePageFieldSchema : Entity, ITenantOwned
         FieldsJson = JsonSerializer.Serialize(
             DbColumnSchema.Build(input, Fields, MaxFields, "page_fields.too_many"),
             DbJson.Options);
+        UpdatedAt = now;
+        Revision++;
+    }
+
+    public void SetRequestForm(bool enabled, Guid? parentId, DateTimeOffset now)
+    {
+        RequestFormEnabled = enabled;
+        RequestFormParentId = parentId;
         UpdatedAt = now;
         Revision++;
     }

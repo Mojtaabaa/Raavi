@@ -11,7 +11,7 @@ import type { ColumnType } from '@/core/api/databases'
 import { errorMessage } from '@/core/api/errors'
 import { useSpaceContext } from '../spaceContext'
 
-type DraftCol = { id?: string; name: string; type: ColumnType; optionText: string; required: boolean }
+type DraftCol = { id?: string; name: string; type: ColumnType; optionText: string; required: boolean; onRequestForm: boolean }
 
 const { t, te } = useI18n()
 const toast = useToast()
@@ -20,6 +20,8 @@ const ctx = useSpaceContext()
 const schema = ref<SpacePageFieldSchema | null>(null)
 const etag = ref<string | null>(null)
 const draft = ref<DraftCol[]>([])
+const requestFormEnabled = ref(false)
+const requestFormParentId = ref('')
 const busy = ref(false)
 const types: ColumnType[] = ['Text', 'Number', 'Date', 'Checkbox', 'Select', 'Url']
 
@@ -32,6 +34,7 @@ function toDraft(fields: SpacePageFieldSchema['fields']): DraftCol[] {
     type: c.type,
     optionText: c.options.map((o) => o.label).join('\n'),
     required: !!c.required,
+    onRequestForm: !!c.onRequestForm,
   }))
 }
 
@@ -41,6 +44,7 @@ function toPayload(cols: DraftCol[]) {
     name: c.name.trim(),
     type: c.type,
     required: c.required,
+    onRequestForm: c.onRequestForm,
     options:
       c.type === 'Select'
         ? c.optionText
@@ -59,6 +63,8 @@ async function load() {
     schema.value = r.value
     etag.value = r.etag
     draft.value = toDraft(r.value.fields)
+    requestFormEnabled.value = r.value.requestForm.enabled
+    requestFormParentId.value = r.value.requestForm.parentId ?? ''
   } catch (e) {
     fail(e)
   } finally {
@@ -69,7 +75,7 @@ async function load() {
 onMounted(() => void load())
 
 function addField() {
-  draft.value.push({ name: '', type: 'Text', optionText: '', required: false })
+  draft.value.push({ name: '', type: 'Text', optionText: '', required: false, onRequestForm: false })
 }
 
 function removeField(i: number) {
@@ -79,10 +85,19 @@ function removeField(i: number) {
 async function save() {
   busy.value = true
   try {
-    const r = await wikiApi.updateSpacePageFields(ctx.space.value!.key, etag.value, { fields: toPayload(draft.value) })
+    const parent = requestFormParentId.value.trim()
+    const r = await wikiApi.updateSpacePageFields(ctx.space.value!.key, etag.value, {
+      fields: toPayload(draft.value),
+      requestForm: {
+        enabled: requestFormEnabled.value,
+        parentId: parent ? parent : null,
+      },
+    })
     schema.value = r.value
     etag.value = r.etag
     draft.value = toDraft(r.value.fields)
+    requestFormEnabled.value = r.value.requestForm.enabled
+    requestFormParentId.value = r.value.requestForm.parentId ?? ''
     toast.add({ severity: 'success', summary: t('common.saved'), life: 2500 })
   } catch (e) {
     fail(e)
@@ -108,6 +123,21 @@ async function save() {
           <Checkbox v-model="c.required" binary :input-id="`req-${i}`" />
           {{ t('wiki.pageFields.required') }}
         </label>
+        <label class="req-row">
+          <Checkbox v-model="c.onRequestForm" binary :input-id="`form-${i}`" />
+          {{ t('wiki.pageFields.onRequestForm') }}
+        </label>
+      </fieldset>
+      <fieldset class="request-form" data-testid="page-request-form-settings">
+        <legend>{{ t('wiki.pageRequest.settingsTitle') }}</legend>
+        <label class="req-row">
+          <Checkbox v-model="requestFormEnabled" binary input-id="request-form-enabled" />
+          {{ t('wiki.pageRequest.settingsEnable') }}
+        </label>
+        <label class="parent-row">
+          <span>{{ t('wiki.pageRequest.settingsParent') }}</span>
+          <InputText v-model="requestFormParentId" input-id="request-form-parent" dir="ltr" :placeholder="t('wiki.pageRequest.settingsParentHint')" />
+        </label>
       </fieldset>
       <Button type="button" severity="secondary" outlined icon="pi pi-plus" :label="t('wiki.pageFields.add')" data-testid="add-page-field" @click="addField" />
       <Button type="submit" :label="t('common.save')" :loading="busy" :disabled="draft.some((c) => !c.name.trim())" data-testid="save-page-fields" />
@@ -122,4 +152,6 @@ async function save() {
 .col textarea { grid-column: 1 / -1; font: inherit; }
 .muted { color: var(--raavi-text-muted); margin: 0; }
 .req-row { grid-column: 1 / -1; display: inline-flex; gap: var(--raavi-space-2); align-items: center; font-size: 0.9rem; }
+.request-form { border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); padding: var(--raavi-space-2); display: grid; gap: var(--raavi-space-2); }
+.parent-row { display: grid; gap: 0.35rem; font-size: 0.9rem; }
 </style>

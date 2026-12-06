@@ -1047,7 +1047,21 @@
                                     "add":  "Add field",
                                     "saved":  "Custom fields saved",
                                     "empty":  "—",
-                                    "required":  "Required before publish"
+                                    "required":  "Required before publish",
+                                    "onRequestForm":  "Show on page request form"
+                                },
+                 "pageRequest":  {
+                                    "nav":  "Submit request",
+                                    "title":  "New page request",
+                                    "intro":  "Create a draft page with the fields your space requires. You can add body text after submitting.",
+                                    "unavailable":  "This space is not accepting page requests. An administrator can enable the form under Settings → Page fields.",
+                                    "pageTitle":  "Page title",
+                                    "submit":  "Submit request",
+                                    "submitted":  "Request saved as a draft page.",
+                                    "settingsTitle":  "Page request form",
+                                    "settingsEnable":  "Let members submit new pages through this form",
+                                    "settingsParent":  "Default parent page (optional)",
+                                    "settingsParentHint":  "Page ID from the URL; leave empty for the space root"
                                 },
                  "spacePresentation":  {
                                           "help":  "Set the default text direction for pages in this space. Choosing Right-to-left makes all lists and page text (including migrated content) RTL in this space.",
@@ -1960,7 +1974,15 @@
                          "createTask":  "Create task",
                          "copied":  "Note copied to clipboard.",
                          "copyFailed":  "Could not copy to clipboard.",
-                         "needSpace":  "Open a space once or set a space on the capture so Raavi knows where to create content."
+                         "needSpace":  "Open a space once or set a space on the capture so Raavi knows where to create content.",
+                         "refresh":  "Sync queue",
+                         "filterAll":  "All kinds",
+                         "filterKind":  "Capture kind",
+                         "searchLabel":  "Filter queue",
+                         "searchPlaceholder":  "Search title or text",
+                         "noMatches":  "No captures match your filters.",
+                         "syncOffline":  "Could not reach the server; showing captures stored on this device.",
+                         "syncOfflineHint":  "Captures may be out of date until sync succeeds. Check your connection and use Sync queue."
                      },
     "favorites":  {
                       "title":  "Favorites",

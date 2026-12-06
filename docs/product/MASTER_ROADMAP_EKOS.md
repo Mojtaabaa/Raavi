@@ -22,7 +22,7 @@
 | **P2.03** | Custom fields / content types | P2 | **Done** (core) | Schema, values, required, wiki `/search?cf=`, space facet UI, workflow conditions (2026-12-06) | Smart-search index; content-type variants |
 | **P2.04** | Smart databases | P2 | Already Exists | Phase 9c databases module | Formula/rollup advanced views deferred |
 | **P2.05** | Live content blocks | P2 | Partially Implemented | Includes, Jira macros, task lists | Expanded embed catalog |
-| **P2.06** | Knowledge inbox & web import | P2 | Mostly complete | Web Import V1, server capture queue, `/knowledge-queue` (all capture kinds + page/task actions, 2026-12-05) | Minor polish |
+| **P2.06** | Knowledge inbox & web import | P2 | **Done** | Web Import V1, server queue, filters/search/sync UX on `/knowledge-queue` (2026-12-06) | — |
 | **P2.07** | Knowledge quality dashboard | P2 | Completed | Tenant admin scan + space Analytics quality + daily trends + nightly Workers sweep (2026-12-05) | — |
 | **P2.08** | Knowledge graph | P2 | Completed | Relationship edges, panels, neighborhood API + graph view (EKOS-14, 2026-12-05) | — |
 | **P2.09** | Decision / ADR hub | P2 | Completed | Register + backfill heuristic (`POST /admin/knowledge-records/backfill`, 2026-12-05) | — |
@@ -31,7 +31,8 @@
 | **P3.02** | Calendar & meetings | P3 | Mostly complete | Phase 9b, recurrence, ICS, meeting tasks + minutes (`EKOS-4.1`, 2026-12-05) | External calendar OAuth + Jira live verify (ops) |
 | **P3.03** | Collaboration | P3 | Mostly complete | Comments, mentions, notifications | Polls/surveys deferred |
 | **P3.04** | Workflow automation | P3 | **Done** (designer UX) | Engine 10a; canvas preview, action catalog, run/save diagnostics (2026-12-06) | Cron schedules; new action types (backlog) |
-| **P3.05–P3.07** | Forms / playbooks / requests | P3 | Not Started / Partial | Approvals, checklists on tasks | Form builder on custom fields |
+| **P3.05** | Page request forms | P3 | **Done (v1)** | Custom-field request form per space, `POST /page-requests`, draft page + values (2026-12-06) | Tie-in to approvals playbook |
+| **P3.06–P3.07** | Playbooks / requests | P3 | Not Started / Partial | Approvals, checklists on tasks | — |
 | **P4–P8** | Platform & governance | P4–P8 | Mixed | See `IMPLEMENTATION_ROADMAP.md` phases 7–16 | Track when P1–P2 daily use is solid |
 
 ## Execution queue (after 2026-11-30)

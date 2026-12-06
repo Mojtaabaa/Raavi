@@ -1,16 +1,20 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
+import InputText from 'primevue/inputtext'
+import Select from 'primevue/select'
 import Tag from 'primevue/tag'
+import Message from 'primevue/message'
 import { useAuthStore } from '@/stores/auth'
 import { useHostStore } from '@/stores/host'
 import { formatDate } from '@/core/i18n/locales'
 import { useLocaleStore } from '@/stores/locale'
 import { listCaptures, type QuickCapture } from './quickCaptureStorage'
 import { removeCaptureRemote, syncCaptures } from './captureSync'
+import { filterCaptures, type CaptureKindFilter } from './knowledgeQueueFilters'
 import {
   startPageFromNote,
   startTaskFromCapture,
@@ -25,9 +29,37 @@ const host = useHostStore()
 const locale = useLocaleStore()
 
 const items = ref<QuickCapture[]>([])
+const syncBusy = ref(false)
+const syncOffline = ref(false)
+const kindFilter = ref<CaptureKindFilter>('all')
+const query = ref('')
+
+const kindOptions = computed(() => [
+  { value: 'all' as const, label: t('knowledgeQueue.filterAll') },
+  { value: 'note' as const, label: t('capture.kinds.note') },
+  { value: 'link' as const, label: t('capture.kinds.link') },
+  { value: 'web' as const, label: t('capture.kinds.web') },
+  { value: 'task' as const, label: t('capture.kinds.task') },
+])
+
+const visibleItems = computed(() => filterCaptures(items.value, kindFilter.value, query.value))
 
 function refresh() {
   items.value = listCaptures(host.tenant?.slug, auth.me?.id)
+}
+
+async function runSync() {
+  syncBusy.value = true
+  try {
+    const r = await syncCaptures(host.tenant?.slug, auth.me?.id)
+    items.value = r.items
+    syncOffline.value = r.usedLocalFallback
+    if (r.usedLocalFallback) {
+      toast.add({ severity: 'warn', summary: t('knowledgeQueue.syncOffline'), life: 4500 })
+    }
+  } finally {
+    syncBusy.value = false
+  }
 }
 
 function openQuickCapture() {
@@ -101,8 +133,7 @@ function onCaptureSaved() {
 }
 
 onMounted(async () => {
-  await syncCaptures(host.tenant?.slug, auth.me?.id)
-  refresh()
+  await runSync()
   window.addEventListener('raavi:capture-saved', onCaptureSaved)
 })
 
@@ -125,6 +156,14 @@ onBeforeUnmount(() => {
         @click="openQuickCapture"
       />
       <Button
+        text
+        icon="pi pi-refresh"
+        :label="t('knowledgeQueue.refresh')"
+        :loading="syncBusy"
+        data-testid="knowledge-queue-refresh"
+        @click="runSync"
+      />
+      <Button
         as="router-link"
         text
         icon="pi pi-inbox"
@@ -132,9 +171,28 @@ onBeforeUnmount(() => {
         :to="{ name: 'inbox', query: { filter: 'captures' } }"
       />
     </div>
+    <div v-if="items.length > 0" class="filters" role="search" :aria-label="t('knowledgeQueue.searchLabel')">
+      <Select
+        v-model="kindFilter"
+        :options="kindOptions"
+        option-label="label"
+        option-value="value"
+        :aria-label="t('knowledgeQueue.filterKind')"
+        data-testid="knowledge-queue-kind-filter"
+      />
+      <InputText
+        v-model="query"
+        type="search"
+        :placeholder="t('knowledgeQueue.searchPlaceholder')"
+        :aria-label="t('knowledgeQueue.searchPlaceholder')"
+        data-testid="knowledge-queue-search"
+      />
+    </div>
+    <Message v-if="syncOffline" severity="warn" :closable="false" class="offline-msg">{{ t('knowledgeQueue.syncOfflineHint') }}</Message>
     <p v-if="items.length === 0" class="empty muted">{{ t('knowledgeQueue.empty') }}</p>
+    <p v-else-if="visibleItems.length === 0" class="empty muted">{{ t('knowledgeQueue.noMatches') }}</p>
     <ul v-else class="list">
-      <li v-for="cap in items" :key="cap.id" class="row">
+      <li v-for="cap in visibleItems" :key="cap.id" class="row">
         <div class="body">
           <div class="meta">
             <span class="title" dir="auto">{{ cap.title }}</span>
@@ -190,6 +248,20 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 0.5rem;
   margin-block: 1rem;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-end: 0.75rem;
+  align-items: center;
+}
+.filters input {
+  min-inline-size: 12rem;
+  flex: 1 1 14rem;
+}
+.offline-msg {
+  margin-block-end: 0.75rem;
 }
 .list {
   list-style: none;

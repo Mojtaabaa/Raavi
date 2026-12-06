@@ -15,7 +15,7 @@ internal static class DbColumnRequestMapper
                 return Result<IReadOnlyList<DbColumnInput>>.Failure(DatabaseService.ColumnInvalid);
             }
 
-            list.Add(new DbColumnInput(c.Id, c.Name, type, c.Options?.Select(o => new DbOptionInput(o.Id, o.Label)).ToList(), c.Required ?? false));
+            list.Add(new DbColumnInput(c.Id, c.Name, type, c.Options?.Select(o => new DbOptionInput(o.Id, o.Label)).ToList(), c.Required ?? false, c.OnRequestForm));
         }
 
         return Result<IReadOnlyList<DbColumnInput>>.Success(list);

@@ -2596,6 +2596,12 @@ namespace Raavi.Wiki.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<bool>("RequestFormEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid?>("RequestFormParentId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("int");

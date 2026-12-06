@@ -123,6 +123,14 @@ Smart search: collapsible filters, space facet chips, cross-link to classic wiki
 
 `UserNamedListGroupShares` + `groupIds` on `PUT /me/collections/{id}/shares`; members of shared groups see read-only collections.
 
+### P3.05 — Page request forms on custom fields (2026-12-06)
+
+Space settings → Page fields: mark fields **on request form**, enable submissions. Members use **Submit request** in the space menu; `POST /spaces/{key}/page-requests` creates a **draft** page with validated custom values. Migration `PageRequestForm` on `SpacePageFieldSchemas`.
+
+### P2.06 — Knowledge queue polish (2026-12-06)
+
+`/knowledge-queue`: kind filter, text search, manual sync with offline hint; `knowledgeQueueFilters` unit test.
+
 ### P2.06 — Knowledge queue all capture kinds (2026-12-05)
 
 `/knowledge-queue` shows note/link/task/web; actions: web import (link+web), create page from note, create task; `PageEditView` prefill from capture query; inbox capture rows use same handlers.

@@ -121,6 +121,9 @@ public static class WikiEndpoints
                 : expected.Error!.ToProblem();
         });
 
+        g.MapPost("/spaces/{key}/page-requests", async (string key, SubmitPageRequestBody body, PageCustomFieldService svc, CancellationToken ct) =>
+            (await svc.SubmitPageRequestAsync(key, body, ct).ConfigureAwait(false)).ToHttp(p => Results.Created($"/api/v1/content/{p.Id}", p)));
+
         // ── Space Shortcuts ────────────────────────────────────────────────────────────────────
         g.MapGet("/spaces/{key}/shortcuts", async (string key, SpaceShortcutService svc, CancellationToken ct) =>
             (await svc.GetAsync(key, ct).ConfigureAwait(false)).ToHttp(Results.Ok));

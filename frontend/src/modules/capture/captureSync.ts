@@ -22,10 +22,12 @@ function fromDto(d: QuickCaptureDto): QuickCapture {
   }
 }
 
+export type CaptureSyncResult = { items: QuickCapture[]; usedLocalFallback: boolean }
+
 async function fetchFromServer(
   tenantSlug: string | undefined,
   userId: string | undefined,
-): Promise<QuickCapture[]> {
+): Promise<CaptureSyncResult> {
   const local = listCaptures(tenantSlug, userId)
   const mKey = migratedKey(tenantSlug, userId)
   try {
@@ -36,16 +38,16 @@ async function fetchFromServer(
     const server = await capturesApi.list()
     const items = server.map(fromDto)
     replaceAllCaptures(tenantSlug, userId, items)
-    return items
+    return { items, usedLocalFallback: false }
   } catch {
-    return local
+    return { items: local, usedLocalFallback: true }
   }
 }
 
 export async function syncCaptures(
   tenantSlug: string | undefined,
   userId: string | undefined,
-): Promise<QuickCapture[]> {
+): Promise<CaptureSyncResult> {
   return fetchFromServer(tenantSlug, userId)
 }
 
@@ -61,7 +63,7 @@ export async function addCaptureRemote(
       body: input.body,
       spaceKey: input.spaceKey,
     })
-    const list = await fetchFromServer(tenantSlug, userId)
+    const { items: list } = await fetchFromServer(tenantSlug, userId)
     const item = list.find((c) => c.id === res.item.id) ?? fromDto(res.item)
     return { item, merged: res.merged }
   } catch {

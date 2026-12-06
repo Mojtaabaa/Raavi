@@ -455,6 +455,13 @@ export interface Versioned<T> {
 
 export interface PageFieldColumn extends DbColumn {
   required?: boolean
+  onRequestForm?: boolean
+}
+
+export interface PageRequestFormConfig {
+  enabled: boolean
+  parentId: string | null
+  canSubmit: boolean
 }
 
 export interface SpacePageFieldSchema {
@@ -462,6 +469,7 @@ export interface SpacePageFieldSchema {
   fields: PageFieldColumn[]
   revision: number
   canManage: boolean
+  requestForm: PageRequestFormConfig
 }
 
 export interface ContentCustomFields {
@@ -473,7 +481,21 @@ export interface ContentCustomFields {
 }
 
 export interface SpacePageFieldSchemaInput {
-  fields: { id?: string; name: string; type: ColumnType; required?: boolean; options?: { id?: string; label: string }[] }[]
+  fields: {
+    id?: string
+    name: string
+    type: ColumnType
+    required?: boolean
+    onRequestForm?: boolean
+    options?: { id?: string; label: string }[]
+  }[]
+  requestForm?: { enabled?: boolean; parentId?: string | null }
+}
+
+export interface SubmitPageRequestBody {
+  title: string
+  parentId?: string | null
+  values?: Record<string, CellValue>
 }
 
 async function versioned<T>(p: Promise<{ data: T; etag: string | null }>): Promise<Versioned<T>> {
@@ -632,6 +654,8 @@ export const wikiApi = {
   spacePageFields: (key: string) => versioned(apiRequest<SpacePageFieldSchema>('GET', `/spaces/${enc(key)}/page-fields`)),
   updateSpacePageFields: (key: string, etag: string | null, body: SpacePageFieldSchemaInput) =>
     versioned(apiRequest<SpacePageFieldSchema>('PUT', `/spaces/${enc(key)}/page-fields`, body, { ifMatch: etag })),
+  submitPageRequest: (key: string, body: SubmitPageRequestBody) =>
+    api<Page>('POST', `/spaces/${enc(key)}/page-requests`, body),
   contentCustomFields: (id: string) => versioned(apiRequest<ContentCustomFields>('GET', `/content/${enc(id)}/custom-fields`)),
   updateContentCustomFields: (id: string, etag: string | null, body: { values: Record<string, CellValue> }) =>
     versioned(apiRequest<ContentCustomFields>('PUT', `/content/${enc(id)}/custom-fields`, body, { ifMatch: etag })),

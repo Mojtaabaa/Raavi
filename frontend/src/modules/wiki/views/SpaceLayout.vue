@@ -112,6 +112,7 @@ function open(node: TreeNode) {
       </div>
       <nav class="space-menu" :aria-label="t('wiki.space.menu')">
         <RouterLink :to="{ name: 'space-blog', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-blog-link"><i class="pi pi-book" aria-hidden="true" /> {{ t('wiki.blog.nav') }}</RouterLink>
+        <RouterLink v-if="space.rights.canCreate" :to="{ name: 'space-page-request', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-page-request-link"><i class="pi pi-send" aria-hidden="true" /> {{ t('wiki.pageRequest.nav') }}</RouterLink>
         <RouterLink v-if="features.on('Whiteboards')" :to="{ name: 'space-whiteboards', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-whiteboards-link"><i class="pi pi-palette" aria-hidden="true" /> {{ t('whiteboards.nav') }}</RouterLink>
         <RouterLink v-if="features.on('Slides')" :to="{ name: 'space-slides', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-slides-link"><i class="pi pi-desktop" aria-hidden="true" /> {{ t('slides.nav') }}</RouterLink>
         <RouterLink v-if="features.on('Databases')" :to="{ name: 'space-databases', params: { key: space.key } }" class="menu-link" active-class="active" data-testid="space-databases-link"><i class="pi pi-table" aria-hidden="true" /> {{ t('databases.nav') }}</RouterLink>
