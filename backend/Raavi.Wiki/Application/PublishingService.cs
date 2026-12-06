@@ -23,6 +23,7 @@ namespace Raavi.Wiki.Application;
 public sealed class PublishingService(
     WikiDbContext db,
     PageService pages,
+    PageCustomFieldService pageFields,
     WikiAuthorizer authz,
     WikiActor actor,
     IPrincipalDirectory directory,
@@ -252,6 +253,12 @@ public sealed class PublishingService(
             return Result<PublishResultDto>.Failure(ETags.PreconditionFailed);
         }
 
+        var required = await pageFields.PublishValidationErrorAsync(id, ct).ConfigureAwait(false);
+        if (required is not null)
+        {
+            return Result<PublishResultDto>.Failure(required);
+        }
+
         var now = clock.UtcNow;
         if (request.PublishAt is { } at && at > now.AddSeconds(30))
         {
@@ -309,6 +316,12 @@ public sealed class PublishingService(
         if (!loaded.IsSuccess || !loaded.Value.Rights.CanPublish)
         {
             await db.SaveChangesAsync(ct).ConfigureAwait(false); // lost access in the meantime: schedule dropped, draft kept
+            return;
+        }
+
+        if (await pageFields.PublishValidationErrorAsync(args.ContentId, ct).ConfigureAwait(false) is not null)
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
             return;
         }
 
@@ -448,6 +461,15 @@ public sealed class PublishingService(
         if (!rights.CanApprove && !withdraw)
         {
             return Result<PublishResultDto>.Failure(WikiErrors.Forbidden);
+        }
+
+        if (approve)
+        {
+            var required = await pageFields.PublishValidationErrorAsync(node.Id, ct).ConfigureAwait(false);
+            if (required is not null)
+            {
+                return Result<PublishResultDto>.Failure(required);
+            }
         }
 
         var now = clock.UtcNow;

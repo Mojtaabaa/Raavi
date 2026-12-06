@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
+import Checkbox from 'primevue/checkbox'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import { wikiApi, type SpacePageFieldSchema } from '@/core/api/wiki'
@@ -10,7 +11,7 @@ import type { ColumnType } from '@/core/api/databases'
 import { errorMessage } from '@/core/api/errors'
 import { useSpaceContext } from '../spaceContext'
 
-type DraftCol = { id?: string; name: string; type: ColumnType; optionText: string }
+type DraftCol = { id?: string; name: string; type: ColumnType; optionText: string; required: boolean }
 
 const { t, te } = useI18n()
 const toast = useToast()
@@ -30,6 +31,7 @@ function toDraft(fields: SpacePageFieldSchema['fields']): DraftCol[] {
     name: c.name,
     type: c.type,
     optionText: c.options.map((o) => o.label).join('\n'),
+    required: !!c.required,
   }))
 }
 
@@ -38,6 +40,7 @@ function toPayload(cols: DraftCol[]) {
     id: c.id,
     name: c.name.trim(),
     type: c.type,
+    required: c.required,
     options:
       c.type === 'Select'
         ? c.optionText
@@ -66,7 +69,7 @@ async function load() {
 onMounted(() => void load())
 
 function addField() {
-  draft.value.push({ name: '', type: 'Text', optionText: '' })
+  draft.value.push({ name: '', type: 'Text', optionText: '', required: false })
 }
 
 function removeField(i: number) {
@@ -101,6 +104,10 @@ async function save() {
         </select>
         <Button type="button" text rounded severity="danger" icon="pi pi-trash" :aria-label="t('common.delete')" @click="removeField(i)" />
         <textarea v-if="c.type === 'Select'" v-model="c.optionText" rows="3" :aria-label="t('databases.options')" :placeholder="t('databases.optionsHint')" />
+        <label class="req-row">
+          <Checkbox v-model="c.required" binary :input-id="`req-${i}`" />
+          {{ t('wiki.pageFields.required') }}
+        </label>
       </fieldset>
       <Button type="button" severity="secondary" outlined icon="pi pi-plus" :label="t('wiki.pageFields.add')" data-testid="add-page-field" @click="addField" />
       <Button type="submit" :label="t('common.save')" :loading="busy" :disabled="draft.some((c) => !c.name.trim())" data-testid="save-page-fields" />
@@ -114,4 +121,5 @@ async function save() {
 .col { display: grid; grid-template-columns: 1fr 9rem auto; gap: var(--raavi-space-2); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); padding: var(--raavi-space-2); align-items: start; }
 .col textarea { grid-column: 1 / -1; font: inherit; }
 .muted { color: var(--raavi-text-muted); margin: 0; }
+.req-row { grid-column: 1 / -1; display: inline-flex; gap: var(--raavi-space-2); align-items: center; font-size: 0.9rem; }
 </style>

@@ -19,7 +19,7 @@
 | **P1.06** | UX polish | P1 | Mostly complete | Themes, ErrorHelp, breadcrumbs, RTL, `g` chords (h/i/f/c/q/s/t), home/inbox/whiteboard mobile (2026-12-05) | Minor shortcuts |
 | **P2.01** | Knowledge lifecycle | P2 | Completed | Stewardship states + publish sync + page meta + governance quick actions (2026-12-05) | Retention/legal hold (PO) |
 | **P2.02** | Template library | P2 | **Done** | Categories, revision history, grouped picker UI | — |
-| **P2.03** | Custom fields / content types | P2 | **Mostly complete** | Space schema + per-page values API/UI (2026-12-06); reuses DbColumn | Search/filter; content-type variants |
+| **P2.03** | Custom fields / content types | P2 | **Done** (core) | Schema, values, required, wiki `/search?cf=` (2026-12-06) | Smart-search index; content-type variants |
 | **P2.04** | Smart databases | P2 | Already Exists | Phase 9c databases module | Formula/rollup advanced views deferred |
 | **P2.05** | Live content blocks | P2 | Partially Implemented | Includes, Jira macros, task lists | Expanded embed catalog |
 | **P2.06** | Knowledge inbox & web import | P2 | Mostly complete | Web Import V1, server capture queue, `/knowledge-queue` (all capture kinds + page/task actions, 2026-12-05) | Minor polish |

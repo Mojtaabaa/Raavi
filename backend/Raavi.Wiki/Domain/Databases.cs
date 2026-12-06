@@ -18,10 +18,10 @@ public enum DbColumnType
 public sealed record DbOption(string Id, string Label);
 
 /// <summary>A column of a database. The id is stable: renaming a column or its options never touches stored rows.</summary>
-public sealed record DbColumn(string Id, string Name, DbColumnType Type, IReadOnlyList<DbOption> Options);
+public sealed record DbColumn(string Id, string Name, DbColumnType Type, IReadOnlyList<DbOption> Options, bool Required = false);
 
 /// <summary>Column definition as sent by a client: an empty id means "new column".</summary>
-public sealed record DbColumnInput(string? Id, string? Name, DbColumnType Type, IReadOnlyList<DbOptionInput>? Options);
+public sealed record DbColumnInput(string? Id, string? Name, DbColumnType Type, IReadOnlyList<DbOptionInput>? Options, bool Required = false);
 
 public sealed record DbOptionInput(string? Id, string? Label);
 
@@ -74,7 +74,7 @@ internal static class DbColumnSchema
                 throw new DomainException("db.column_type_locked", "The type of an existing column cannot be changed; add a new column instead.");
             }
 
-            result.Add(new DbColumn(id, name, c.Type, c.Type == DbColumnType.Select ? Options(c, previous) : []));
+            result.Add(new DbColumn(id, name, c.Type, c.Type == DbColumnType.Select ? Options(c, previous) : [], c.Required));
         }
 
         return result;

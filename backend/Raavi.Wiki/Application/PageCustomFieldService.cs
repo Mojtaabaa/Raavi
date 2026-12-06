@@ -14,7 +14,7 @@ namespace Raavi.Wiki.Application;
 internal static class DbColumnDtoMapper
 {
     public static DbColumnDto ToDto(DbColumn c) =>
-        new(c.Id, c.Name, c.Type.ToString(), c.Options.Select(o => new DbOptionDto(o.Id, o.Label)).ToArray());
+        new(c.Id, c.Name, c.Type.ToString(), c.Options.Select(o => new DbOptionDto(o.Id, o.Label)).ToArray(), c.Required);
 }
 
 public sealed record SpacePageFieldSchemaDto(string SpaceKey, DbColumnDto[] Fields, int Revision, bool CanManage);
@@ -33,6 +33,31 @@ public sealed record ContentCustomFieldsRequest(Dictionary<string, JsonElement>?
 /// <summary>Space-level page metadata schema and per-page values (P2.03).</summary>
 public sealed class PageCustomFieldService(WikiDbContext db, SpaceService spaces, PageService pages, IClock clock)
 {
+    public static readonly Error RequiredMissing = new(
+        "page_fields.required_missing",
+        "Fill in all required page fields before publishing.",
+        ErrorKind.Validation);
+
+    /// <summary>Returns an error when required fields are empty (publish / approval).</summary>
+    public async Task<Error?> PublishValidationErrorAsync(Guid contentId, CancellationToken ct)
+    {
+        var loaded = await LoadPageAsync(contentId, ct).ConfigureAwait(false);
+        if (!loaded.IsSuccess)
+        {
+            return null;
+        }
+
+        var (_, _, _, schema, values) = loaded.Value;
+        if (schema is null)
+        {
+            return null;
+        }
+
+        var missing = PageCustomFieldRules.MissingRequiredNames(schema.Fields, values?.Values);
+        return missing.Count == 0
+            ? null
+            : new Error(RequiredMissing.Code, $"{RequiredMissing.Message} ({string.Join(", ", missing)})", ErrorKind.Validation);
+    }
     public async Task<Result<SpacePageFieldSchemaDto>> GetSchemaAsync(string spaceKey, CancellationToken ct)
     {
         var space = await spaces.LoadAsync(spaceKey, requireView: true, ct).ConfigureAwait(false);

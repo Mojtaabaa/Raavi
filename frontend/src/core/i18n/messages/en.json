@@ -369,6 +369,9 @@
                                  "in_use":  "This label is still in use and cannot be deleted.",
                                  "duplicate":  "A label with this name already exists."
                              },
+                   "page_fields":  {
+                                       "required_missing":  "Fill in all required page fields before publishing."
+                                   },
                    "task":  {
                                 "workflow":  {
                                                  "not_found":  "No task workflow exists for this space yet. Save or reload the tab to create the default workflow.",
@@ -1043,7 +1046,8 @@
                                     "name":  "Field name",
                                     "add":  "Add field",
                                     "saved":  "Custom fields saved",
-                                    "empty":  "—"
+                                    "empty":  "—",
+                                    "required":  "Required before publish"
                                 },
                  "spacePresentation":  {
                                           "help":  "Set the default text direction for pages in this space. Choosing Right-to-left makes all lists and page text (including migrated content) RTL in this space.",
@@ -3395,6 +3399,11 @@
                                            "2":  "Delete or move any child labels under Administration → Labels.",
                                            "3":  "Alternatively archive the label instead of deleting it."
                                        },
+                      "page_fields.required_missing":  {
+                                                             "1":  "Scroll to the Custom fields section on the page and fill every field marked with *.",
+                                                             "2":  "Save custom fields, then publish again.",
+                                                             "3":  "If you do not see the fields, ask a space administrator whether the schema changed."
+                                                         },
                       "content":  {
                                       "body_invalid":  {
                                                            "1":  "Press Ctrl+Z inside the editor to undo your last change. The usual cause is a half-finished block (an empty table, diagram or formula).",
@@ -3753,7 +3762,12 @@
                                   "labels":  "Labels (comma-separated)",
                                   "labelsPlaceholder":  "e.g. frontend,api",
                                   "updatedAfter":  "Updated after",
-                                  "updatedBefore":  "Updated before"
+                                  "updatedBefore":  "Updated before",
+                                  "customField":  "Page field",
+                                  "customFieldNone":  "Any",
+                                  "customFieldValue":  "Field value",
+                                  "customFieldValuePlaceholder":  "Exact value",
+                                  "customFieldSpaceHint":  "Pick exactly one space in the URL to filter by page custom fields."
                               }
                },
     "smartSearch":  {

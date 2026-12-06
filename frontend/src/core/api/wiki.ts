@@ -453,23 +453,27 @@ export interface Versioned<T> {
   etag: string | null
 }
 
+export interface PageFieldColumn extends DbColumn {
+  required?: boolean
+}
+
 export interface SpacePageFieldSchema {
   spaceKey: string
-  fields: DbColumn[]
+  fields: PageFieldColumn[]
   revision: number
   canManage: boolean
 }
 
 export interface ContentCustomFields {
   contentId: string
-  fields: DbColumn[]
+  fields: PageFieldColumn[]
   values: Record<string, CellValue>
   revision: number
   canEdit: boolean
 }
 
 export interface SpacePageFieldSchemaInput {
-  fields: { id?: string; name: string; type: ColumnType; options?: { id?: string; label: string }[] }[]
+  fields: { id?: string; name: string; type: ColumnType; required?: boolean; options?: { id?: string; label: string }[] }[]
 }
 
 async function versioned<T>(p: Promise<{ data: T; etag: string | null }>): Promise<Versioned<T>> {
@@ -708,15 +712,24 @@ export const wikiApi = {
     spaces?: string[],
     page = 1,
     pageSize = 20,
-    facets?: { authorId?: string; updatedAfter?: string; updatedBefore?: string; contentType?: string; labels?: string[] },
+    facets?: {
+      authorId?: string
+      updatedAfter?: string
+      updatedBefore?: string
+      contentType?: string
+      labels?: string[]
+      customFields?: { fieldId: string; value: string }[]
+    },
   ) => {
-    const p = new URLSearchParams({ q, page: String(page), pageSize: String(pageSize) })
+    const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
+    if (q.trim()) p.set('q', q.trim())
     spaces?.forEach(s => p.append('spaces', s))
     if (facets?.authorId) p.set('authorId', facets.authorId)
     if (facets?.updatedAfter) p.set('updatedAfter', facets.updatedAfter)
     if (facets?.updatedBefore) p.set('updatedBefore', facets.updatedBefore)
     if (facets?.contentType) p.set('contentType', facets.contentType)
     if (facets?.labels?.length) p.set('labels', facets.labels.join(','))
+    facets?.customFields?.forEach((cf) => p.append('cf', `${cf.fieldId}:${cf.value}`))
     return api<WikiSearchPage>('GET', `/search?${p}`)
   },
   attachmentQuota: () => api<AttachmentQuota>('GET', '/attachments/quota'),

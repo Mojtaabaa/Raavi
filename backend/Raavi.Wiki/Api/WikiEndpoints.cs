@@ -268,19 +268,54 @@ public static class WikiEndpoints
             DateTimeOffset? updatedBefore,
             string? contentType,
             string? labels,
+            [Microsoft.AspNetCore.Mvc.FromQuery(Name = "cf")] string[]? customFields,
             WikiSearchService svc,
             CancellationToken ct) =>
         {
             var spaceList = spaces?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
+            var cf = ParseCustomFieldFilters(customFields);
             SearchFacets? facets = null;
-            if (authorId.HasValue || updatedAfter.HasValue || updatedBefore.HasValue || contentType is not null || labels is not null)
+            if (authorId.HasValue || updatedAfter.HasValue || updatedBefore.HasValue || contentType is not null || labels is not null || cf is { Count: > 0 })
             {
                 var labelList = labels?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                facets = new SearchFacets(authorId, updatedAfter, updatedBefore, contentType, labelList);
+                facets = new SearchFacets(authorId, updatedAfter, updatedBefore, contentType, labelList, cf);
             }
 
             return Results.Ok(await svc.SearchAsync(q ?? string.Empty, spaceList, page ?? 1, pageSize ?? 20, facets, ct).ConfigureAwait(false));
         });
+
+        static IReadOnlyList<CustomFieldFilter>? ParseCustomFieldFilters(string[]? raw)
+        {
+            if (raw is not { Length: > 0 })
+            {
+                return null;
+            }
+
+            var list = new List<CustomFieldFilter>();
+            foreach (var item in raw)
+            {
+                if (string.IsNullOrWhiteSpace(item))
+                {
+                    continue;
+                }
+
+                var sep = item.IndexOf(':');
+                if (sep <= 0)
+                {
+                    continue;
+                }
+
+                var id = item[..sep].Trim();
+                if (id.Length is 0 or > 32 || id.Any(ch => !(char.IsLetterOrDigit(ch) || ch is '-' or '_')))
+                {
+                    continue;
+                }
+
+                list.Add(new CustomFieldFilter(id, item[(sep + 1)..]));
+            }
+
+            return list.Count == 0 ? null : list;
+        }
 
         g.MapGet("/quick-find", async (string? q, int? limit, DiscoveryService svc, CancellationToken ct) =>
             Results.Ok(await svc.QuickFindAsync(q ?? string.Empty, limit ?? 10, ct).ConfigureAwait(false)));

@@ -15,7 +15,7 @@ namespace Raavi.Wiki.Application;
 
 public sealed record DbOptionDto(string Id, string Label);
 
-public sealed record DbColumnDto(string Id, string Name, string Type, DbOptionDto[] Options);
+public sealed record DbColumnDto(string Id, string Name, string Type, DbOptionDto[] Options, bool Required = false);
 
 public sealed record DatabaseDto(
     Guid Id, string SpaceKey, string SpaceName, string Name, string? Description, DbColumnDto[] Columns, int RowCount, string? CreatedByName, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, int Revision, bool CanEdit);
@@ -27,7 +27,7 @@ public sealed record NumberSummary(int Count, double Sum, double Min, double Max
 
 public sealed record DatabaseRowPage(int Total, IReadOnlyList<DatabaseRowDto> Rows, IReadOnlyDictionary<string, NumberSummary>? Summary = null);
 
-public sealed record DbColumnRequest(string? Id, string? Name, string? Type, DbOptionRequest[]? Options);
+public sealed record DbColumnRequest(string? Id, string? Name, string? Type, DbOptionRequest[]? Options, bool? Required = null);
 
 public sealed record DbOptionRequest(string? Id, string? Label);
 

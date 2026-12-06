@@ -78,13 +78,13 @@ function displayValue(col: DbColumn, v: CellValue | undefined): string {
     </header>
   <dl v-if="!canEdit" class="grid">
     <template v-for="col in fields" :key="col.id">
-      <dt>{{ col.name }}</dt>
+      <dt>{{ col.name }}<span v-if="col.required" class="req"> *</span></dt>
       <dd>{{ displayValue(col, values[col.id]) }}</dd>
     </template>
   </dl>
   <div v-else class="edit-grid">
     <template v-for="col in fields" :key="col.id">
-      <label :for="`cf-${col.id}`">{{ col.name }}</label>
+      <label :for="`cf-${col.id}`">{{ col.name }}<span v-if="col.required" class="req"> *</span></label>
       <Checkbox v-if="col.type === 'Checkbox'" :input-id="`cf-${col.id}`" :model-value="!!values[col.id]" binary @update:model-value="(v) => (values[col.id] = v)" />
       <CalendarDateInput v-else-if="col.type === 'Date'" :id="`cf-${col.id}`" :model-value="String(values[col.id] ?? '')" @update:model-value="(v) => (values[col.id] = v)" />
       <select v-else-if="col.type === 'Select'" :id="`cf-${col.id}`" :value="String(values[col.id] ?? '')" @change="(e) => (values[col.id] = (e.target as HTMLSelectElement).value)">
@@ -113,4 +113,5 @@ dt { margin: 0; color: var(--raavi-text-muted); }
 dd { margin: 0; }
 .edit-grid { display: grid; grid-template-columns: minmax(6rem, 12rem) 1fr; gap: var(--raavi-space-2) var(--raavi-space-3); align-items: center; }
 .edit-grid select, .edit-grid input:not([type='checkbox']) { font: inherit; padding: 0.35rem 0.5rem; border: 1px solid var(--raavi-border); border-radius: 4px; background: var(--raavi-surface); color: inherit; }
+.req { color: var(--p-red-500, #dc2626); }
 </style>

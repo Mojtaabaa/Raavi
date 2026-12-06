@@ -6,7 +6,7 @@ import InputText from 'primevue/inputtext'
 import Button from 'primevue/button'
 import ProgressSpinner from 'primevue/progressspinner'
 import Select from 'primevue/select'
-import { contentRoute, wikiApi, type WikiSearchHit } from '@/core/api/wiki'
+import { contentRoute, wikiApi, type PageFieldColumn, type WikiSearchHit } from '@/core/api/wiki'
 import { errorMessage } from '@/core/api/errors'
 
 const { t, te } = useI18n()
@@ -26,6 +26,9 @@ const facetContentType = ref<string>('')
 const facetLabels = ref<string>('')
 const facetUpdatedAfter = ref<string>('')
 const facetUpdatedBefore = ref<string>('')
+const facetCustomFieldId = ref<string>('')
+const facetCustomFieldValue = ref<string>('')
+const spaceFieldSchema = ref<PageFieldColumn[]>([])
 const showFacets = ref(false)
 
 const contentTypeOptions = computed(() => [
@@ -33,6 +36,26 @@ const contentTypeOptions = computed(() => [
   { label: t('search.facets.page'), value: 'page' },
   { label: t('search.facets.blogpost'), value: 'blogpost' },
 ])
+
+const customFieldOptions = computed(() => [
+  { label: t('search.facets.customFieldNone'), value: '' },
+  ...spaceFieldSchema.value.map((f) => ({ label: f.name, value: f.id })),
+])
+
+const customFieldValueOptions = computed(() => {
+  const col = spaceFieldSchema.value.find((f) => f.id === facetCustomFieldId.value)
+  if (!col) return []
+  if (col.type === 'Select') {
+    return col.options.map((o) => ({ label: o.label, value: o.id }))
+  }
+  if (col.type === 'Checkbox') {
+    return [
+      { label: t('common.yes'), value: 'true' },
+      { label: t('common.no'), value: 'false' },
+    ]
+  }
+  return []
+})
 
 const hits = ref<WikiSearchHit[]>([])
 const total = ref(0)
@@ -43,7 +66,11 @@ const error = ref<string | null>(null)
 
 function buildFacets() {
   const labels = facetLabels.value.split(',').map(s => s.trim()).filter(Boolean)
-  if (!facetContentType.value && !labels.length && !facetUpdatedAfter.value && !facetUpdatedBefore.value) {
+  const customFields =
+    facetCustomFieldId.value && facetCustomFieldValue.value
+      ? [{ fieldId: facetCustomFieldId.value, value: facetCustomFieldValue.value }]
+      : undefined
+  if (!facetContentType.value && !labels.length && !facetUpdatedAfter.value && !facetUpdatedBefore.value && !customFields) {
     return undefined
   }
   return {
@@ -51,12 +78,29 @@ function buildFacets() {
     labels: labels.length ? labels : undefined,
     updatedAfter: facetUpdatedAfter.value || undefined,
     updatedBefore: facetUpdatedBefore.value || undefined,
+    customFields,
+  }
+}
+
+function hasSearchCriteria() {
+  return (q.value ?? '').trim().length > 0 || buildFacets() !== undefined
+}
+
+async function loadSpaceFieldSchema() {
+  spaceFieldSchema.value = []
+  facetCustomFieldId.value = ''
+  facetCustomFieldValue.value = ''
+  if (selectedSpaces.value.length !== 1) return
+  try {
+    const r = await wikiApi.spacePageFields(selectedSpaces.value[0]!)
+    spaceFieldSchema.value = r.value.fields ?? []
+  } catch {
+    spaceFieldSchema.value = []
   }
 }
 
 async function doSearch() {
-  const query = (q.value ?? '').trim()
-  if (!query) {
+  if (!hasSearchCriteria()) {
     hits.value = []
     total.value = 0
     return
@@ -64,7 +108,7 @@ async function doSearch() {
   loading.value = true
   error.value = null
   try {
-    const result = await wikiApi.search(query, selectedSpaces.value.length ? selectedSpaces.value : undefined, page.value, pageSize, buildFacets())
+    const result = await wikiApi.search(q.value ?? '', selectedSpaces.value.length ? selectedSpaces.value : undefined, page.value, pageSize, buildFacets())
     hits.value = result.items ?? []
     total.value = result.total
   } catch (e) {
@@ -102,10 +146,14 @@ function nextPage() {
 watch(() => route.query.q, v => {
   q.value = typeof v === 'string' ? v : ''
   page.value = 1
-  if (q.value) doSearch()
+  if (hasSearchCriteria()) doSearch()
 })
 
-if (q.value) doSearch()
+watch(selectedSpaces, () => void loadSpaceFieldSchema())
+watch(facetCustomFieldId, () => { facetCustomFieldValue.value = '' })
+
+if (q.value || buildFacets()) doSearch()
+void loadSpaceFieldSchema()
 </script>
 
 <template>
@@ -133,6 +181,29 @@ if (q.value) doSearch()
       <InputText id="facet-after" v-model="facetUpdatedAfter" type="date" class="facet-field" dir="ltr" />
       <label for="facet-before">{{ t('search.facets.updatedBefore') }}</label>
       <InputText id="facet-before" v-model="facetUpdatedBefore" type="date" class="facet-field" dir="ltr" />
+      <template v-if="selectedSpaces.length === 1 && spaceFieldSchema.length">
+        <label for="facet-cf">{{ t('search.facets.customField') }}</label>
+        <Select id="facet-cf" v-model="facetCustomFieldId" :options="customFieldOptions" option-label="label" option-value="value" class="facet-field" />
+        <label v-if="facetCustomFieldId" for="facet-cfv">{{ t('search.facets.customFieldValue') }}</label>
+        <Select
+          v-if="facetCustomFieldId && customFieldValueOptions.length"
+          id="facet-cfv"
+          v-model="facetCustomFieldValue"
+          :options="customFieldValueOptions"
+          option-label="label"
+          option-value="value"
+          class="facet-field"
+        />
+        <InputText
+          v-else-if="facetCustomFieldId"
+          id="facet-cfv"
+          v-model="facetCustomFieldValue"
+          :placeholder="t('search.facets.customFieldValuePlaceholder')"
+          class="facet-field"
+          dir="auto"
+        />
+      </template>
+      <p v-else-if="selectedSpaces.length !== 1" class="facet-hint muted">{{ t('search.facets.customFieldSpaceHint') }}</p>
     </div>
 
     <div v-if="loading" class="center">
@@ -141,7 +212,7 @@ if (q.value) doSearch()
 
     <p v-else-if="error" class="error" role="alert">{{ error }}</p>
 
-    <p v-else-if="hits.length === 0 && q" class="muted">{{ t('search.noResults') }}</p>
+    <p v-else-if="hits.length === 0 && hasSearchCriteria()" class="muted">{{ t('search.noResults') }}</p>
 
     <template v-else>
       <p v-if="total > 0" class="count muted">{{ t('search.resultsCount', { n: total }) }}</p>
@@ -170,6 +241,7 @@ h1 { margin: 0; font-size: 1.35rem; }
 .grow { flex: 1; min-inline-size: 12rem; }
 .facet-panel { display: grid; grid-template-columns: max-content 1fr; gap: 0.5rem 1rem; align-items: center; padding: var(--raavi-space-3); background: var(--raavi-surface); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-md); }
 .facet-field { inline-size: 100%; }
+.facet-hint { grid-column: 1 / -1; margin: 0; font-size: 0.85rem; }
 .center { display: flex; justify-content: center; padding: var(--raavi-space-4); }
 .hits { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--raavi-space-2); }
 .hit { border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); padding: var(--raavi-space-3); cursor: pointer; display: grid; gap: 0.25rem; }
@@ -178,6 +250,5 @@ h1 { margin: 0; font-size: 1.35rem; }
 .muted { color: var(--raavi-text-muted); font-size: 0.9rem; }
 .count { margin: 0; font-size: 0.9rem; }
 .pager { display: flex; gap: var(--raavi-space-2); align-items: center; justify-content: center; }
-.error { color: var(--raavi-danger); margin: 0; }
-.search-form .on { color: var(--p-primary-color); }
+.error { color: var(--p-red-500, #dc2626); }
 </style>

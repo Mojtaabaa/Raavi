@@ -19,13 +19,17 @@ public sealed record WikiSearchResult(
 
 public sealed record WikiSearchPage(IReadOnlyList<WikiSearchResult> Items, int Total, int Page, int PageSize);
 
+/// <summary>Exact match on a page custom field value (field id → stored value; Select uses option id).</summary>
+public sealed record CustomFieldFilter(string FieldId, string Value);
+
 /// <summary>Faceted filter options for <see cref="WikiSearchService.SearchAsync"/>.</summary>
 public sealed record SearchFacets(
     Guid? AuthorId = null,
     DateTimeOffset? UpdatedAfter = null,
     DateTimeOffset? UpdatedBefore = null,
     string? ContentType = null,
-    IReadOnlyList<string>? Labels = null);
+    IReadOnlyList<string>? Labels = null,
+    IReadOnlyList<CustomFieldFilter>? CustomFields = null);
 
 /// <summary>
 /// Full-text search with ACL enforcement (ADR-013).
@@ -60,7 +64,8 @@ public sealed class WikiSearchService(
         var skip = (page - 1) * pageSize;
         var spaces = spaceKeys ?? [];
 
-        if (index is not null && !string.IsNullOrWhiteSpace(query) && facets is null)
+        var useIndex = index is not null && !string.IsNullOrWhiteSpace(query) && facets is null;
+        if (useIndex)
         {
             return await IndexSearchAsync(query, spaces, skip, pageSize, page, ct).ConfigureAwait(false);
         }
@@ -118,13 +123,25 @@ public sealed class WikiSearchService(
         var q = db.Nodes.AsNoTracking()
             .Where(n => n.Status == ContentStatus.Current && n.ContentType == contentType);
 
+        List<Guid> spaceIds = [];
         if (spaces.Count > 0)
         {
-            var spaceIds = await db.Spaces.AsNoTracking()
+            spaceIds = await db.Spaces.AsNoTracking()
                 .Where(s => spaces.Contains(s.Key))
                 .Select(s => s.Id)
                 .ToListAsync(ct).ConfigureAwait(false);
             q = q.Where(n => spaceIds.Contains(n.SpaceId));
+        }
+
+        if (facets?.CustomFields is { Count: > 0 })
+        {
+            var allowed = await ContentIdsMatchingCustomFieldsAsync(spaceIds, facets.CustomFields, ct).ConfigureAwait(false);
+            if (allowed.Count == 0)
+            {
+                return new WikiSearchPage([], 0, page, pageSize);
+            }
+
+            q = q.Where(n => allowed.Contains(n.Id));
         }
 
         if (titleVariants.Count > 0)
@@ -191,5 +208,54 @@ public sealed class WikiSearchService(
             .ToList();
 
         return new WikiSearchPage(items, total, page, pageSize);
+    }
+
+    private async Task<HashSet<Guid>> ContentIdsMatchingCustomFieldsAsync(
+        List<Guid> spaceIds,
+        IReadOnlyList<CustomFieldFilter> filters,
+        CancellationToken ct)
+    {
+        var schemaQuery = db.SpacePageFieldSchemas.AsNoTracking();
+        if (spaceIds.Count > 0)
+        {
+            schemaQuery = schemaQuery.Where(s => spaceIds.Contains(s.SpaceId));
+        }
+
+        var columns = (await schemaQuery.ToListAsync(ct).ConfigureAwait(false))
+            .SelectMany(s => s.Fields)
+            .ToDictionary(f => f.Id, StringComparer.Ordinal);
+
+        var nodeQuery = db.Nodes.AsNoTracking()
+            .Where(n => n.Status == ContentStatus.Current && n.ContentType == PageContentProvider.Type);
+        if (spaceIds.Count > 0)
+        {
+            nodeQuery = nodeQuery.Where(n => spaceIds.Contains(n.SpaceId));
+        }
+
+        var rows = await (from row in db.ContentPageCustomFields.AsNoTracking()
+                join n in nodeQuery on row.ContentId equals n.Id
+                select row)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        HashSet<Guid>? set = null;
+        foreach (var filter in filters)
+        {
+            if (!columns.TryGetValue(filter.FieldId, out var col))
+            {
+                return [];
+            }
+
+            var match = rows
+                .Where(r => PageCustomFieldRules.MatchesFilter(col, r.Values, filter.Value))
+                .Select(r => r.ContentId)
+                .ToHashSet();
+            set = set is null ? match : [.. set.Intersect(match)];
+            if (set.Count == 0)
+            {
+                return set;
+            }
+        }
+
+        return set ?? [];
     }
 }

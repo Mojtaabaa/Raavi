@@ -6,7 +6,8 @@
 
 - `SpacePageFieldSchema` + `ContentPageCustomFields`; shared `DbColumnSchema` with databases; migration `PageCustomFields`.
 - API: `GET/PUT /spaces/{key}/page-fields`, `GET/PUT /content/{id}/custom-fields` (If-Match).
-- UI: space settings tab, page view (read) + draft editor (edit). Report: `P2_CUSTOM_FIELDS_REPORT.md`; `PageCustomFieldTests`.
+- UI: space settings tab, page view (read) + draft editor (edit).
+- **P2.03b:** `required` on schema fields; publish gate; `GET /search?cf=` filters; wiki search facets. Report: `P2_CUSTOM_FIELDS_REPORT.md`; `PageCustomFieldTests`.
 
 ### P2.02 — Template library (2026-12-05)
 

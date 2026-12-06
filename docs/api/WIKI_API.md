@@ -21,6 +21,8 @@ Paths under `/api/v1`, **tenant host only**, signed-in members (`AuthenticatedUs
 | GET | `/spaces/{key}/recent`, `/spaces/{key}/activity` | |
 | POST | `/spaces/{key}/content` | `{title, parentId?, contentType: page|folder, body?, templateId?}` → `201` |
 | GET/POST | `/spaces/{key}/templates` | Space + global templates / create a space template (ManageTemplates) |
+| GET/PUT | `/spaces/{key}/page-fields` | Page metadata schema (administrator *If-Match*); `fields[]` uses the same shape as database columns plus optional `required` (max 20 fields) |
+| GET/PUT | `/content/{id}/custom-fields` | Per-page values *If-Match* (Edit on the page); `400 page_fields.required_missing` blocks publish when required fields are empty |
 
 ## Content
 
@@ -365,6 +367,7 @@ Occurrence DTO: `{eventId, spaceKey, spaceName, title, location, allDay, startDa
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/quick-find?q=&limit=` | Spaces and current content by title (full text: Phase 7) |
+| GET | `/search?q=&spaces=&page=&pageSize=&authorId=&updatedAfter=&updatedBefore=&contentType=&labels=&cf=` | View-filtered full text (OpenSearch when configured and no facets). Repeat `cf={fieldId}:{value}` for AND filters on page custom fields (exact match; Select values are option ids). Empty `q` is allowed when facets or `cf` are set. |
 | GET | `/labels?prefix=` | Labels used on at least one page the caller can view (legacy string list) |
 | GET | `/labels/{slug}` | Label detail (displayName, children, related, usageCount, aliases) |
 | GET | `/labels/search?tags=&tagMode=any\|all&includeDescendants=&spaceKey=&skip=&take=` | Multi-label page search → `{items,total}` (view-filtered) |

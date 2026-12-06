@@ -1,6 +1,6 @@
 # P2.03 — Custom fields / content types (report)
 
-**Status:** v1 shipped (2026-12-06)  
+**Status:** v1.1 shipped (2026-12-06) — required fields + wiki search filters  
 **Roadmap:** `docs/product/MASTER_ROADMAP_EKOS.md` P2.03
 
 ## Scope
@@ -15,12 +15,17 @@ Shared metadata for wiki **pages** in a space, reusing database field typing (`D
 | UI | Space settings tab **Page fields**; panel on page view (read) and draft editor (edit) |
 | Tests | `PageCustomFieldTests` |
 
+## P2.03b (2026-12-06)
+
+- Schema field flag `required`; publish / scheduled publish / approval publish return `page_fields.required_missing` when empty.
+- `GET /search` accepts repeated `cf=fieldId:value` (AND, SQL path); wiki search UI when one space is selected.
+- i18n + ErrorHelp + `WIKI_API.md`; user guide § page fields.
+
 ## Deferred
 
 - Content-type-specific schemas (only `page` today)
-- Search/filter by custom field values
-- Required-field rules and conditional visibility
-- Import/export of field definitions across spaces
+- Smart search / OpenSearch indexing of custom field values
+- Conditional visibility; import/export of schemas across spaces
 
 ## Verification
 
