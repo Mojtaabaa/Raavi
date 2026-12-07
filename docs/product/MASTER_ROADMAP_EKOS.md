@@ -32,7 +32,7 @@
 | **P3.03** | Collaboration | P3 | Mostly complete | Comments, mentions, notifications | Polls/surveys deferred |
 | **P3.04** | Workflow automation | P3 | **Done** | Designer UX + `schedule.cron` UTC sweeps (webhook actions, 2026-12-06) | New action types (backlog) |
 | **P3.05** | Page request forms | P3 | **Done** | Form, follow-up approval/publish + playbook task (2026-12-06) | Richer approver picker |
-| **P3.06–P3.07** | Playbooks / requests | P3 | Partial | Request playbook → task checklist (2026-12-06) | Full playbook library |
+| **P3.06–P3.07** | Playbooks / requests | P3 | **Done** | Space playbook library + request form link (2026-12-07) | Cross-space templates |
 | **P4–P8** | Platform & governance | P4–P8 | Mixed | See `IMPLEMENTATION_ROADMAP.md` phases 7–16 | Track when P1–P2 daily use is solid |
 
 ## Execution queue (after 2026-11-30)

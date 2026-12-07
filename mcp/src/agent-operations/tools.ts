@@ -254,6 +254,64 @@ export function registerAgentOperationTools(server: McpServer, client: RaaviClie
     )
   }
 
+  if (ok('publish_page')) {
+    server.registerTool(
+      'publish_page',
+      {
+        description: 'Prepare publishing the current draft of a wiki page (wiki.page.publish). Requires CanPublish.',
+        inputSchema: {
+          pageId: z.string().uuid(),
+          changeSummary: z.string().max(500).optional(),
+        },
+      },
+      async ({ pageId, changeSummary }) => {
+        try {
+          const data = await client.request<unknown>('POST', '/api/v1/agent-operations/prepare', {
+            operationType: 'wiki.page.publish',
+            channel: CHANNEL,
+            clientId: config.clientId,
+            arguments: { pageId, changeSummary: changeSummary ?? null },
+          })
+          return { content: [{ type: 'text', text: JSON.stringify({ success: true, data }, null, 2) }] }
+        } catch (e) {
+          return { content: [{ type: 'text', text: toolErrorText(e) }], isError: true }
+        }
+      },
+    )
+  }
+
+  if (ok('set_page_restrictions')) {
+    const subject = z.object({
+      subjectType: z.enum(['User', 'Group']),
+      subjectId: z.string().uuid(),
+    })
+    server.registerTool(
+      'set_page_restrictions',
+      {
+        description:
+          'Prepare replacing page-level view/edit restrictions (wiki.page.restrictions.set). Requires CanRestrict on the page.',
+        inputSchema: {
+          pageId: z.string().uuid(),
+          view: z.array(subject).max(50),
+          edit: z.array(subject).max(50),
+        },
+      },
+      async ({ pageId, view, edit }) => {
+        try {
+          const data = await client.request<unknown>('POST', '/api/v1/agent-operations/prepare', {
+            operationType: 'wiki.page.restrictions.set',
+            channel: CHANNEL,
+            clientId: config.clientId,
+            arguments: { pageId, view, edit },
+          })
+          return { content: [{ type: 'text', text: JSON.stringify({ success: true, data }, null, 2) }] }
+        } catch (e) {
+          return { content: [{ type: 'text', text: toolErrorText(e) }], isError: true }
+        }
+      },
+    )
+  }
+
   if (ok('create_page')) {
     server.registerTool(
       'create_page',

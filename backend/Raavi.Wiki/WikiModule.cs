@@ -70,6 +70,8 @@ public static class WikiModule
         services.AddScoped<IAgentOperationHandler, Application.AgentOperations.WikiPageCustomFieldsSetAgentOperationHandler>();
         services.AddScoped<IAgentOperationHandler, Application.AgentOperations.WikiPageCommentAddAgentOperationHandler>();
         services.AddScoped<IAgentOperationHandler, Application.AgentOperations.WikiPageAppendAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.WikiPagePublishAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, Application.AgentOperations.WikiPageRestrictionsSetAgentOperationHandler>();
         services.AddScoped<IAgentOperationHandler, Application.AgentOperations.TaskCreateAgentOperationHandler>();
         services.AddScoped<IAgentOperationHandler, Application.AgentOperations.TaskUpdateAgentOperationHandler>();
         services.AddScoped<IAgentOperationHandler, Application.AgentOperations.TaskAssignAgentOperationHandler>();
@@ -192,6 +194,7 @@ public static class WikiModule
         services.AddScoped<TaskRecurrenceMaterializeJob>();
         services.AddScoped<DatabaseService>();
         services.AddScoped<PageCustomFieldService>();
+        services.AddScoped<RequestPlaybookService>();
         services.AddScoped<PageRequestFollowUpService>();
         services.AddScoped<CronSweep>();
         services.AddScoped<SlideService>();

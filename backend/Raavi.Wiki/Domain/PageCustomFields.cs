@@ -39,6 +39,9 @@ public sealed class SpacePageFieldSchema : Entity, ITenantOwned
 
     public string RequestFormPlaybookJson { get; private set; } = "[]";
 
+    /// <summary>When set, follow-up uses steps from <see cref="SpaceRequestPlaybook"/> instead of <see cref="RequestFormPlaybookJson"/>.</summary>
+    public Guid? RequestFormPlaybookId { get; private set; }
+
     public const int MaxPlaybookSteps = 15;
 
     public const int MaxPlaybookStepLength = 200;
@@ -77,6 +80,7 @@ public sealed class SpacePageFieldSchema : Entity, ITenantOwned
         IReadOnlyList<Guid>? approvalUserIds,
         IReadOnlyList<Guid>? approvalGroupIds,
         IReadOnlyList<string>? playbookSteps,
+        Guid? playbookId,
         DateTimeOffset now)
     {
         RequestFormRequestApproval = requestApproval;
@@ -116,7 +120,16 @@ public sealed class SpacePageFieldSchema : Entity, ITenantOwned
 
         RequestFormApprovalUserIdsJson = JsonSerializer.Serialize(users, DbJson.Options);
         RequestFormApprovalGroupIdsJson = JsonSerializer.Serialize(groups, DbJson.Options);
-        RequestFormPlaybookJson = JsonSerializer.Serialize(steps, DbJson.Options);
+        RequestFormPlaybookId = playbookId is { } id && id != Guid.Empty ? id : null;
+        if (RequestFormPlaybookId is null)
+        {
+            RequestFormPlaybookJson = JsonSerializer.Serialize(steps, DbJson.Options);
+        }
+        else
+        {
+            RequestFormPlaybookJson = JsonSerializer.Serialize(Array.Empty<string>(), DbJson.Options);
+        }
+
         UpdatedAt = now;
         Revision++;
     }

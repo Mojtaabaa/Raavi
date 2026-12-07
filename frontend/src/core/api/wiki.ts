@@ -471,6 +471,20 @@ export interface PageRequestFormConfig {
   canSubmit: boolean
   approval: PageRequestApprovalConfig
   playbookSteps: string[]
+  playbookId: string | null
+  playbookName: string | null
+}
+
+export interface SpaceRequestPlaybook {
+  id: string
+  name: string
+  steps: string[]
+  revision: number
+}
+
+export interface SpaceRequestPlaybookInput {
+  name: string
+  steps: string[]
 }
 
 export interface SpacePageFieldSchema {
@@ -506,6 +520,7 @@ export interface SpacePageFieldSchemaInput {
     approvalUserIds?: string[]
     approvalGroupIds?: string[]
     playbookSteps?: string[]
+    playbookId?: string | null
   }
 }
 
@@ -676,6 +691,12 @@ export const wikiApi = {
   spacePageFields: (key: string) => versioned(apiRequest<SpacePageFieldSchema>('GET', `/spaces/${enc(key)}/page-fields`)),
   updateSpacePageFields: (key: string, etag: string | null, body: SpacePageFieldSchemaInput) =>
     versioned(apiRequest<SpacePageFieldSchema>('PUT', `/spaces/${enc(key)}/page-fields`, body, { ifMatch: etag })),
+  requestPlaybooks: (key: string) => api<SpaceRequestPlaybook[]>('GET', `/spaces/${enc(key)}/request-playbooks`),
+  createRequestPlaybook: (key: string, body: SpaceRequestPlaybookInput) =>
+    api<SpaceRequestPlaybook>('POST', `/spaces/${enc(key)}/request-playbooks`, body),
+  updateRequestPlaybook: (key: string, id: string, etag: string | null, body: SpaceRequestPlaybookInput) =>
+    versioned(apiRequest<SpaceRequestPlaybook>('PUT', `/spaces/${enc(key)}/request-playbooks/${enc(id)}`, body, { ifMatch: etag })),
+  deleteRequestPlaybook: (key: string, id: string) => api<void>('DELETE', `/spaces/${enc(key)}/request-playbooks/${enc(id)}`),
   submitPageRequest: (key: string, body: SubmitPageRequestBody) =>
     api<SubmitPageRequestResult>('POST', `/spaces/${enc(key)}/page-requests`, body),
   contentCustomFields: (id: string) => versioned(apiRequest<ContentCustomFields>('GET', `/content/${enc(id)}/custom-fields`)),

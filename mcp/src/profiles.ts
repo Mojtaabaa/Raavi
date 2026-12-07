@@ -19,6 +19,8 @@ export const WIKI_WRITE_TOOLS = [
   'set_page_custom_fields',
   'add_page_comment',
   'append_to_page',
+  'publish_page',
+  'set_page_restrictions',
 ] as const
 
 export const AGENT_WRITE_TOOLS = [...AGENT_OPERATION_CORE, ...WIKI_WRITE_TOOLS] as const

@@ -12,6 +12,8 @@ public static class AgentOperationTypes
     public const string WikiPageCustomFieldsSet = "wiki.page.custom_fields.set";
     public const string WikiPageCommentAdd = "wiki.page.comment.add";
     public const string WikiPageAppend = "wiki.page.append";
+    public const string WikiPagePublish = "wiki.page.publish";
+    public const string WikiPageRestrictionsSet = "wiki.page.restrictions.set";
 
     public const string TaskCreate = "task.create";
     public const string TaskUpdate = "task.update";

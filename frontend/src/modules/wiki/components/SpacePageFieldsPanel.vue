@@ -7,12 +7,16 @@ import Checkbox from 'primevue/checkbox'
 import InputText from 'primevue/inputtext'
 import Textarea from 'primevue/textarea'
 import Message from 'primevue/message'
-import { wikiApi, type SpacePageFieldSchema } from '@/core/api/wiki'
+import Select from 'primevue/select'
+import { wikiApi, type SpacePageFieldSchema, type SpaceRequestPlaybook } from '@/core/api/wiki'
 import type { ColumnType } from '@/core/api/databases'
 import { errorMessage } from '@/core/api/errors'
 import { useSpaceContext } from '../spaceContext'
 
 type DraftCol = { id?: string; name: string; type: ColumnType; optionText: string; required: boolean; onRequestForm: boolean }
+type PlaybookMode = 'none' | 'library' | 'custom'
+
+const EMPTY_GUID = '00000000-0000-0000-0000-000000000000'
 
 const { t, te } = useI18n()
 const toast = useToast()
@@ -26,7 +30,13 @@ const requestFormParentId = ref('')
 const requestApproval = ref(false)
 const approvalNote = ref('')
 const approvalUserIds = ref('')
+const playbookMode = ref<PlaybookMode>('none')
+const selectedPlaybookId = ref<string | null>(null)
 const playbookText = ref('')
+const playbooks = ref<SpaceRequestPlaybook[]>([])
+const newPlaybookName = ref('')
+const newPlaybookSteps = ref('')
+const playbookBusy = ref(false)
 const busy = ref(false)
 const types: ColumnType[] = ['Text', 'Number', 'Date', 'Checkbox', 'Select', 'Url']
 
@@ -41,6 +51,22 @@ function toDraft(fields: SpacePageFieldSchema['fields']): DraftCol[] {
     required: !!c.required,
     onRequestForm: !!c.onRequestForm,
   }))
+}
+
+function syncPlaybookFromSchema(rf: SpacePageFieldSchema['requestForm']) {
+  if (rf.playbookId) {
+    playbookMode.value = 'library'
+    selectedPlaybookId.value = rf.playbookId
+    playbookText.value = ''
+  } else if (rf.playbookSteps.length > 0) {
+    playbookMode.value = 'custom'
+    selectedPlaybookId.value = null
+    playbookText.value = rf.playbookSteps.join('\n')
+  } else {
+    playbookMode.value = 'none'
+    selectedPlaybookId.value = null
+    playbookText.value = ''
+  }
 }
 
 function toPayload(cols: DraftCol[]) {
@@ -61,6 +87,15 @@ function toPayload(cols: DraftCol[]) {
   }))
 }
 
+async function loadPlaybooks() {
+  if (!ctx.space.value) return
+  try {
+    playbooks.value = await wikiApi.requestPlaybooks(ctx.space.value.key)
+  } catch (e) {
+    fail(e)
+  }
+}
+
 async function load() {
   busy.value = true
   try {
@@ -73,7 +108,8 @@ async function load() {
     requestApproval.value = r.value.requestForm.approval.enabled
     approvalNote.value = r.value.requestForm.approval.note ?? ''
     approvalUserIds.value = r.value.requestForm.approval.userIds.join('\n')
-    playbookText.value = r.value.requestForm.playbookSteps.join('\n')
+    syncPlaybookFromSchema(r.value.requestForm)
+    await loadPlaybooks()
   } catch (e) {
     fail(e)
   } finally {
@@ -95,6 +131,16 @@ function parsePlaybook(text: string): string[] {
     .filter(Boolean)
 }
 
+function playbookRequestPayload(): { playbookId: string | null; playbookSteps: string[] } {
+  if (playbookMode.value === 'library' && selectedPlaybookId.value) {
+    return { playbookId: selectedPlaybookId.value, playbookSteps: [] }
+  }
+  if (playbookMode.value === 'custom') {
+    return { playbookId: EMPTY_GUID, playbookSteps: parsePlaybook(playbookText.value) }
+  }
+  return { playbookId: EMPTY_GUID, playbookSteps: [] }
+}
+
 onMounted(() => void load())
 
 function addField() {
@@ -105,10 +151,48 @@ function removeField(i: number) {
   draft.value.splice(i, 1)
 }
 
+async function createLibraryPlaybook() {
+  const name = newPlaybookName.value.trim()
+  const steps = parsePlaybook(newPlaybookSteps.value)
+  if (!name || steps.length === 0) return
+  playbookBusy.value = true
+  try {
+    const row = await wikiApi.createRequestPlaybook(ctx.space.value!.key, { name, steps })
+    playbooks.value = [...playbooks.value, row].sort((a, b) => a.name.localeCompare(b.name))
+    selectedPlaybookId.value = row.id
+    playbookMode.value = 'library'
+    newPlaybookName.value = ''
+    newPlaybookSteps.value = ''
+    toast.add({ severity: 'success', summary: t('wiki.pageRequest.playbookSaved'), life: 2500 })
+  } catch (e) {
+    fail(e)
+  } finally {
+    playbookBusy.value = false
+  }
+}
+
+async function deleteLibraryPlaybook(id: string) {
+  playbookBusy.value = true
+  try {
+    await wikiApi.deleteRequestPlaybook(ctx.space.value!.key, id)
+    playbooks.value = playbooks.value.filter((p) => p.id !== id)
+    if (selectedPlaybookId.value === id) {
+      selectedPlaybookId.value = null
+      if (playbookMode.value === 'library') playbookMode.value = 'none'
+    }
+    toast.add({ severity: 'info', summary: t('wiki.pageRequest.playbookDeleted'), life: 2500 })
+  } catch (e) {
+    fail(e)
+  } finally {
+    playbookBusy.value = false
+  }
+}
+
 async function save() {
   busy.value = true
   try {
     const parent = requestFormParentId.value.trim()
+    const pb = playbookRequestPayload()
     const r = await wikiApi.updateSpacePageFields(ctx.space.value!.key, etag.value, {
       fields: toPayload(draft.value),
       requestForm: {
@@ -117,7 +201,8 @@ async function save() {
         requestApproval: requestApproval.value,
         approvalNote: approvalNote.value.trim() || null,
         approvalUserIds: parseGuidLines(approvalUserIds.value),
-        playbookSteps: parsePlaybook(playbookText.value),
+        playbookId: pb.playbookId,
+        playbookSteps: pb.playbookSteps,
       },
     })
     schema.value = r.value
@@ -128,7 +213,7 @@ async function save() {
     requestApproval.value = r.value.requestForm.approval.enabled
     approvalNote.value = r.value.requestForm.approval.note ?? ''
     approvalUserIds.value = r.value.requestForm.approval.userIds.join('\n')
-    playbookText.value = r.value.requestForm.playbookSteps.join('\n')
+    syncPlaybookFromSchema(r.value.requestForm)
     toast.add({ severity: 'success', summary: t('common.saved'), life: 2500 })
   } catch (e) {
     fail(e)
@@ -181,10 +266,55 @@ async function save() {
           <span>{{ t('wiki.pageRequest.settingsApprovers') }}</span>
           <Textarea v-model="approvalUserIds" input-id="request-form-approvers" rows="2" dir="ltr" :placeholder="t('wiki.pageRequest.settingsApproversHint')" />
         </label>
-        <label class="parent-row">
-          <span>{{ t('wiki.pageRequest.settingsPlaybook') }}</span>
-          <Textarea v-model="playbookText" input-id="request-form-playbook" rows="4" dir="auto" :placeholder="t('wiki.pageRequest.settingsPlaybookHint')" />
-        </label>
+        <div class="playbook-block">
+          <label class="parent-row">
+            <span>{{ t('wiki.pageRequest.settingsPlaybook') }}</span>
+            <Select
+              v-model="playbookMode"
+              :options="[
+                { value: 'none', label: t('wiki.pageRequest.playbookModeNone') },
+                { value: 'library', label: t('wiki.pageRequest.playbookModeLibrary') },
+                { value: 'custom', label: t('wiki.pageRequest.playbookModeCustom') },
+              ]"
+              option-label="label"
+              option-value="value"
+              input-id="request-form-playbook-mode"
+            />
+          </label>
+          <label v-if="playbookMode === 'library'" class="parent-row">
+            <span>{{ t('wiki.pageRequest.playbookLibraryPick') }}</span>
+            <Select
+              v-model="selectedPlaybookId"
+              :options="playbooks"
+              option-label="name"
+              option-value="id"
+              :placeholder="t('wiki.pageRequest.playbookLibraryPick')"
+              show-clear
+              input-id="request-form-playbook-library"
+            />
+          </label>
+          <label v-if="playbookMode === 'custom'" class="parent-row">
+            <span>{{ t('wiki.pageRequest.settingsPlaybookHint') }}</span>
+            <Textarea v-model="playbookText" input-id="request-form-playbook" rows="4" dir="auto" :placeholder="t('wiki.pageRequest.settingsPlaybookHint')" />
+          </label>
+          <div class="library-admin">
+            <p class="library-title">{{ t('wiki.pageRequest.playbookLibraryTitle') }}</p>
+            <p class="muted small">{{ t('wiki.pageRequest.playbookLibraryHint') }}</p>
+            <ul v-if="playbooks.length" class="playbook-list">
+              <li v-for="p in playbooks" :key="p.id">
+                <span>{{ p.name }}</span>
+                <span class="muted small">({{ p.steps.length }})</span>
+                <Button type="button" size="small" text severity="danger" icon="pi pi-trash" :aria-label="t('common.delete')" :loading="playbookBusy" @click="deleteLibraryPlaybook(p.id)" />
+              </li>
+            </ul>
+            <p v-else class="muted small">{{ t('wiki.pageRequest.playbookLibraryEmpty') }}</p>
+            <div class="library-add">
+              <InputText v-model="newPlaybookName" maxlength="120" :placeholder="t('wiki.pageRequest.playbookName')" />
+              <Textarea v-model="newPlaybookSteps" rows="3" dir="auto" :placeholder="t('wiki.pageRequest.settingsPlaybookHint')" />
+              <Button type="button" size="small" :label="t('wiki.pageRequest.playbookAdd')" :loading="playbookBusy" :disabled="!newPlaybookName.trim() || !newPlaybookSteps.trim()" @click="createLibraryPlaybook" />
+            </div>
+          </div>
+        </div>
       </fieldset>
       <Button type="button" severity="secondary" outlined icon="pi pi-plus" :label="t('wiki.pageFields.add')" data-testid="add-page-field" @click="addField" />
       <Button type="submit" :label="t('common.save')" :loading="busy" :disabled="draft.some((c) => !c.name.trim())" data-testid="save-page-fields" />
@@ -198,7 +328,14 @@ async function save() {
 .col { display: grid; grid-template-columns: 1fr 9rem auto; gap: var(--raavi-space-2); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); padding: var(--raavi-space-2); align-items: start; }
 .col textarea { grid-column: 1 / -1; font: inherit; }
 .muted { color: var(--raavi-text-muted); margin: 0; }
+.small { font-size: 0.8125rem; }
 .req-row { grid-column: 1 / -1; display: inline-flex; gap: var(--raavi-space-2); align-items: center; font-size: 0.9rem; }
 .request-form { border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); padding: var(--raavi-space-2); display: grid; gap: var(--raavi-space-2); }
 .parent-row { display: grid; gap: 0.35rem; font-size: 0.9rem; }
+.playbook-block { display: grid; gap: var(--raavi-space-2); }
+.library-admin { border-block-start: 1px solid var(--raavi-border); padding-block-start: var(--raavi-space-2); display: grid; gap: var(--raavi-space-2); }
+.library-title { margin: 0; font-size: 0.9rem; font-weight: 600; }
+.playbook-list { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: 0.35rem; }
+.playbook-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--raavi-space-2); }
+.library-add { display: grid; gap: var(--raavi-space-2); }
 </style>

@@ -193,6 +193,26 @@ function isJiraUnlinkPreview(preview: unknown): preview is { action?: string; pa
   return typeof preview === 'object' && preview !== null && (preview as { action?: string }).action === 'unlink'
 }
 
+function restrictionSubjects(list: unknown): string {
+  if (!Array.isArray(list)) return '—'
+  return list
+    .map((s) => {
+      if (typeof s !== 'object' || s === null) return '?'
+      const row = s as { subjectType?: string; name?: string; subjectId?: string }
+      const label = row.name ?? row.subjectId ?? '?'
+      return `${row.subjectType ?? '?'}: ${label}`
+    })
+    .join(', ') || '—'
+}
+
+function isPagePublishPreview(preview: unknown): preview is { pageTitle?: string; spaceKey?: string; expectedDraftRevision?: number; changeSummary?: string | null } {
+  return typeof preview === 'object' && preview !== null && 'expectedDraftRevision' in preview && 'pageTitle' in preview && !('changes' in preview) && !('before' in preview)
+}
+
+function isPageRestrictionsPreview(preview: unknown): preview is { pageTitle?: string; spaceKey?: string; before?: { view?: unknown; edit?: unknown }; after?: { view?: unknown; edit?: unknown } } {
+  return typeof preview === 'object' && preview !== null && 'before' in preview && 'after' in preview && 'pageTitle' in preview
+}
+
 onMounted(refresh)
 </script>
 
@@ -349,6 +369,21 @@ onMounted(refresh)
           <div v-else-if="isJiraUnlinkPreview(data.preview)" class="preview-diff">
             <p><strong>{{ jiraTargetTitle(data.preview) }}</strong></p>
             <p>{{ t('agentApprovals.jiraUnlink', { key: data.preview.issueKey }) }}</p>
+          </div>
+          <div v-else-if="isPagePublishPreview(data.preview)" class="preview-diff">
+            <p class="preview-meta">{{ t('agentApprovals.space') }}: {{ data.preview.spaceKey }} · {{ t('agentApprovals.revision') }} {{ data.preview.expectedDraftRevision }}</p>
+            <p>{{ t('agentApprovals.pagePublish', { title: data.preview.pageTitle ?? '—', revision: data.preview.expectedDraftRevision ?? '—' }) }}</p>
+            <p v-if="data.preview.changeSummary" class="preview-text">{{ t('agentApprovals.pagePublishSummary') }}: {{ data.preview.changeSummary }}</p>
+          </div>
+          <div v-else-if="isPageRestrictionsPreview(data.preview)" class="preview-diff">
+            <p class="preview-meta">{{ t('agentApprovals.space') }}: {{ data.preview.spaceKey }}</p>
+            <p><strong>{{ data.preview.pageTitle }}</strong></p>
+            <p class="preview-label">{{ t('agentApprovals.pageRestrictionsView') }}</p>
+            <p class="muted small">{{ t('agentApprovals.before') }}: {{ restrictionSubjects(data.preview.before?.view) }}</p>
+            <p class="muted small">{{ t('agentApprovals.after') }}: {{ restrictionSubjects(data.preview.after?.view) }}</p>
+            <p class="preview-label">{{ t('agentApprovals.pageRestrictionsEdit') }}</p>
+            <p class="muted small">{{ t('agentApprovals.before') }}: {{ restrictionSubjects(data.preview.before?.edit) }}</p>
+            <p class="muted small">{{ t('agentApprovals.after') }}: {{ restrictionSubjects(data.preview.after?.edit) }}</p>
           </div>
           <pre v-else class="preview-json">{{ JSON.stringify(data.preview, null, 2) }}</pre>
         </template>

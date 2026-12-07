@@ -154,6 +154,8 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
 
     public DbSet<ContentPageCustomFields> ContentPageCustomFields => Set<ContentPageCustomFields>();
 
+    public DbSet<SpaceRequestPlaybook> SpaceRequestPlaybooks => Set<SpaceRequestPlaybook>();
+
     public DbSet<SlideDeck> SlideDecks => Set<SlideDeck>();
 
     public DbSet<Whiteboard> Whiteboards => Set<Whiteboard>();
@@ -1033,6 +1035,18 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.Ignore(x => x.RequestFormApprovalGroupIds);
             b.Ignore(x => x.RequestFormPlaybookSteps);
             b.HasIndex(x => new { x.TenantId, x.SpaceId }).IsUnique();
+            b.HasOne<Space>().WithMany().HasForeignKey(x => new { x.TenantId, x.SpaceId }).HasPrincipalKey(s => new { s.TenantId, s.Id }).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<SpaceRequestPlaybook>(b =>
+        {
+            b.ToTable("SpaceRequestPlaybooks", "content");
+            Keys(b);
+            b.Property(x => x.Name).HasMaxLength(SpaceRequestPlaybook.MaxNameLength);
+            b.Property(x => x.StepsJson).HasColumnType("nvarchar(max)");
+            b.Property(x => x.Revision).IsConcurrencyToken();
+            b.Ignore(x => x.Steps);
+            b.HasIndex(x => new { x.TenantId, x.SpaceId, x.Name }).IsUnique();
             b.HasOne<Space>().WithMany().HasForeignKey(x => new { x.TenantId, x.SpaceId }).HasPrincipalKey(s => new { s.TenantId, s.Id }).OnDelete(DeleteBehavior.Cascade);
         });
 

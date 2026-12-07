@@ -123,6 +123,12 @@ Smart search: collapsible filters, space facet chips, cross-link to classic wiki
 
 `UserNamedListGroupShares` + `groupIds` on `PUT /me/collections/{id}/shares`; members of shared groups see read-only collections.
 
+### P3.06–P3.07 — Space playbook library (2026-12-07)
+
+- `SpaceRequestPlaybooks` (max 30/space) + `GET/POST/PUT/DELETE /spaces/{key}/request-playbooks`.
+- Request form links `RequestFormPlaybookId` or inline steps; migration `SpaceRequestPlaybooks`.
+- Space settings UI: library manager + mode (none / library / custom).
+
 ### P3.06 / P3.05b / P3.04b / P2.03b (2026-12-06)
 
 - **P3.05b:** optional approval or publish-request after page submit; `PageRequestFollowUpService`.
@@ -237,6 +243,10 @@ Home **روز من / My day**: overdue & due-today tasks, upcoming tasks, 7-day 
 ### MCP Phase 9 (2026-12-07)
 
 - Composite read tools `get_my_day_context`, `get_page_ekos_context`, `get_page_prompt_context` — [PHASE_9_IMPLEMENTATION_REPORT.md](mcp/PHASE_9_IMPLEMENTATION_REPORT.md).
+
+### MCP Phase 10 (2026-12-07)
+
+- Agent ops `wiki.page.publish`, `wiki.page.restrictions.set`; MCP `publish_page`, `set_page_restrictions`; Approval Center previews — [PHASE_10_IMPLEMENTATION_REPORT.md](mcp/PHASE_10_IMPLEMENTATION_REPORT.md).
 
 ### MCP Phases 6.5–8 (2026-12-06)
 

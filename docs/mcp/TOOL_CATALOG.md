@@ -26,6 +26,8 @@ Conventions: `read` tools run in Phase 1 when marked **P1**; `write` tools requi
 | `append_to_page` | write | **8b** | prepare `wiki.page.append` (plain text at end) |
 | `set_page_custom_fields` | write | **8** | prepare `wiki.page.custom_fields.set` |
 | `add_page_comment` | write | **8** | prepare `wiki.page.comment.add` |
+| `publish_page` | write | **10** | prepare `wiki.page.publish` |
+| `set_page_restrictions` | write | **10** | prepare `wiki.page.restrictions.set` |
 
 ## Prompt Hub (Phase 7a — read)
 

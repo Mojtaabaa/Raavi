@@ -20,7 +20,14 @@ internal static class DbColumnDtoMapper
 
 public sealed record PageRequestApprovalDto(bool Enabled, string? Note, Guid[] UserIds, Guid[] GroupIds);
 
-public sealed record PageRequestFormDto(bool Enabled, Guid? ParentId, bool CanSubmit, PageRequestApprovalDto Approval, string[] PlaybookSteps);
+public sealed record PageRequestFormDto(
+    bool Enabled,
+    Guid? ParentId,
+    bool CanSubmit,
+    PageRequestApprovalDto Approval,
+    string[] PlaybookSteps,
+    Guid? PlaybookId,
+    string? PlaybookName);
 
 public sealed record SubmitPageRequestResultDto(PageDto Page, string[] FollowUp);
 
@@ -38,7 +45,8 @@ public sealed record PageRequestFormConfigRequest(
     string? ApprovalNote = null,
     Guid[]? ApprovalUserIds = null,
     Guid[]? ApprovalGroupIds = null,
-    string[]? PlaybookSteps = null);
+    string[]? PlaybookSteps = null,
+    Guid? PlaybookId = null);
 
 public sealed record SubmitPageRequestBody(string Title, Guid? ParentId, Dictionary<string, JsonElement>? Values);
 
@@ -100,7 +108,7 @@ public sealed class PageCustomFieldService(WikiDbContext db, SpaceService spaces
         }
 
         var schema = await db.SpacePageFieldSchemas.AsNoTracking().FirstOrDefaultAsync(s => s.SpaceId == space.Space.Id, ct).ConfigureAwait(false);
-        return Result<SpacePageFieldSchemaDto>.Success(ToSchemaDto(space, schema));
+        return Result<SpacePageFieldSchemaDto>.Success(await ToSchemaDtoAsync(space, schema, ct).ConfigureAwait(false));
     }
 
     public async Task<Result<SpacePageFieldSchemaDto>> UpdateSchemaAsync(string spaceKey, int expectedRevision, SpacePageFieldSchemaRequest request, CancellationToken ct)
@@ -169,6 +177,30 @@ public sealed class PageCustomFieldService(WikiDbContext db, SpaceService spaces
             }
 
             schema.SetRequestForm(enabled, rf.ParentId, clock.UtcNow);
+            var playbookId = schema.RequestFormPlaybookId;
+            if (rf.PlaybookId is Guid pid)
+            {
+                playbookId = pid == Guid.Empty ? null : pid;
+            }
+
+            IReadOnlyList<string> steps;
+            if (playbookId is not null)
+            {
+                var exists = await db.SpaceRequestPlaybooks.AsNoTracking()
+                    .AnyAsync(p => p.Id == playbookId && p.SpaceId == space.Space.Id, ct)
+                    .ConfigureAwait(false);
+                if (!exists)
+                {
+                    return Result<SpacePageFieldSchemaDto>.Failure(RequestPlaybookService.NotFound);
+                }
+
+                steps = [];
+            }
+            else
+            {
+                steps = rf.PlaybookSteps ?? schema.RequestFormPlaybookSteps;
+            }
+
             try
             {
                 schema.SetRequestFollowUp(
@@ -176,7 +208,8 @@ public sealed class PageCustomFieldService(WikiDbContext db, SpaceService spaces
                     rf.ApprovalNote ?? schema.RequestFormApprovalNote,
                     rf.ApprovalUserIds,
                     rf.ApprovalGroupIds,
-                    rf.PlaybookSteps,
+                    steps,
+                    playbookId,
                     clock.UtcNow);
             }
             catch (DomainException ex)
@@ -186,7 +219,7 @@ public sealed class PageCustomFieldService(WikiDbContext db, SpaceService spaces
         }
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return Result<SpacePageFieldSchemaDto>.Success(ToSchemaDto(space, schema));
+        return Result<SpacePageFieldSchemaDto>.Success(await ToSchemaDtoAsync(space, schema, ct).ConfigureAwait(false));
     }
 
     public async Task<Result<SubmitPageRequestResultDto>> SubmitPageRequestAsync(string spaceKey, SubmitPageRequestBody request, PageRequestFollowUpService followUp, CancellationToken ct)
@@ -346,12 +379,22 @@ public sealed class PageCustomFieldService(WikiDbContext db, SpaceService spaces
         Guid contentId,
         CancellationToken ct) => LoadPageAsync(contentId, track: false, ct);
 
-    private static SpacePageFieldSchemaDto ToSchemaDto(SpaceRights space, SpacePageFieldSchema? schema)
+    private async Task<SpacePageFieldSchemaDto> ToSchemaDtoAsync(SpaceRights space, SpacePageFieldSchema? schema, CancellationToken ct)
     {
         var fields = schema?.Fields ?? [];
         var enabled = schema?.RequestFormEnabled ?? false;
         var hasFormFields = fields.Any(f => f.OnRequestForm);
         var canSubmit = enabled && hasFormFields && space.CanWrite(PermissionAction.Create);
+        string? playbookName = null;
+        if (schema?.RequestFormPlaybookId is Guid pid)
+        {
+            playbookName = await db.SpaceRequestPlaybooks.AsNoTracking()
+                .Where(p => p.Id == pid && p.SpaceId == space.Space.Id)
+                .Select(p => p.Name)
+                .FirstOrDefaultAsync(ct)
+                .ConfigureAwait(false);
+        }
+
         return new SpacePageFieldSchemaDto(
             space.Space.Key,
             fields.Select(DbColumnDtoMapper.ToDto).ToArray(),
@@ -366,7 +409,9 @@ public sealed class PageCustomFieldService(WikiDbContext db, SpaceService spaces
                     string.IsNullOrWhiteSpace(schema?.RequestFormApprovalNote) ? null : schema.RequestFormApprovalNote,
                     schema?.RequestFormApprovalUserIds.ToArray() ?? [],
                     schema?.RequestFormApprovalGroupIds.ToArray() ?? []),
-                schema?.RequestFormPlaybookSteps.ToArray() ?? []));
+                schema?.RequestFormPlaybookSteps.ToArray() ?? [],
+                schema?.RequestFormPlaybookId,
+                playbookName));
     }
 
     private static ContentCustomFieldsDto ToValuesDto(

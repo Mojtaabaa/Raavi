@@ -124,6 +124,23 @@ public static class WikiEndpoints
         g.MapPost("/spaces/{key}/page-requests", async (string key, SubmitPageRequestBody body, PageCustomFieldService svc, PageRequestFollowUpService followUp, CancellationToken ct) =>
             (await svc.SubmitPageRequestAsync(key, body, followUp, ct).ConfigureAwait(false)).ToHttp(r => Results.Created($"/api/v1/content/{r.Page.Id}", r)));
 
+        g.MapGet("/spaces/{key}/request-playbooks", async (string key, RequestPlaybookService svc, CancellationToken ct) =>
+            (await svc.ListAsync(key, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPost("/spaces/{key}/request-playbooks", async (string key, RequestPlaybookWrite body, RequestPlaybookService svc, CancellationToken ct) =>
+            (await svc.CreateAsync(key, body, ct).ConfigureAwait(false)).ToHttp(p => Results.Created($"/api/v1/spaces/{Uri.EscapeDataString(key)}/request-playbooks/{p.Id:D}", p)));
+
+        g.MapPut("/spaces/{key}/request-playbooks/{id:guid}", async (string key, Guid id, RequestPlaybookWrite body, RequestPlaybookService svc, HttpContext http, CancellationToken ct) =>
+        {
+            var expected = ETags.RequireIfMatch(http.Request);
+            return expected.IsSuccess
+                ? (await svc.UpdateAsync(key, id, expected.Value, body, ct).ConfigureAwait(false)).ToHttp(d => ETags.OkWithETag(http, d, d.Revision))
+                : expected.Error!.ToProblem();
+        });
+
+        g.MapDelete("/spaces/{key}/request-playbooks/{id:guid}", async (string key, Guid id, RequestPlaybookService svc, CancellationToken ct) =>
+            (await svc.DeleteAsync(key, id, ct).ConfigureAwait(false)).ToHttp());
+
         // ── Space Shortcuts ────────────────────────────────────────────────────────────────────
         g.MapGet("/spaces/{key}/shortcuts", async (string key, SpaceShortcutService svc, CancellationToken ct) =>
             (await svc.GetAsync(key, ct).ConfigureAwait(false)).ToHttp(Results.Ok));

@@ -12,7 +12,8 @@ public sealed class PageRequestFollowUpService(
     PublishingService publishing,
     ApprovalService approvals,
     TaskService tasks,
-    TaskChecklistService checklists)
+    TaskChecklistService checklists,
+    RequestPlaybookService playbooks)
 {
     public async Task<IReadOnlyList<string>> RunAsync(string spaceKey, Guid pageId, CancellationToken ct)
     {
@@ -47,7 +48,7 @@ public sealed class PageRequestFollowUpService(
             notes.Add(appr.IsSuccess ? "approval:requested" : appr.Error!.Code);
         }
 
-        var steps = schema.RequestFormPlaybookSteps;
+        var steps = await playbooks.ResolveStepsAsync(schema, ct).ConfigureAwait(false);
         if (steps.Count > 0)
         {
             var page = await db.Nodes.AsNoTracking().FirstOrDefaultAsync(n => n.Id == pageId, ct).ConfigureAwait(false);

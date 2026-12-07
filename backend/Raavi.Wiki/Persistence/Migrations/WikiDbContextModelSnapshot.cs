@@ -2615,6 +2615,9 @@ namespace Raavi.Wiki.Persistence.Migrations
                     b.Property<Guid?>("RequestFormParentId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("RequestFormPlaybookId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("RequestFormPlaybookJson")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -2757,6 +2760,47 @@ namespace Raavi.Wiki.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("SpaceQualityDailySnapshots", "content");
+                });
+
+            modelBuilder.Entity("Raavi.Wiki.Domain.SpaceRequestPlaybook", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("SpaceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("StepsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasAlternateKey("TenantId", "Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasAlternateKey("TenantId", "Id"));
+
+                    b.HasIndex("TenantId", "SpaceId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("SpaceRequestPlaybooks", "content");
                 });
 
             modelBuilder.Entity("Raavi.Wiki.Domain.SpaceShortcut", b =>
@@ -5440,6 +5484,16 @@ namespace Raavi.Wiki.Persistence.Migrations
                     b.HasOne("Raavi.Wiki.Domain.Space", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "Id")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Raavi.Wiki.Domain.SpaceRequestPlaybook", b =>
+                {
+                    b.HasOne("Raavi.Wiki.Domain.Space", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SpaceId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
