@@ -174,7 +174,7 @@ describe('MCP protocol (mock Raavi)', { timeout: 60_000 }, () => {
     try {
       const tools = await client.listTools()
       const count = tools.tools?.length ?? 0
-      assert.equal(count, 41)
+      assert.equal(count, 42)
       const names = new Set((tools.tools ?? []).map((t) => t.name))
       assert.ok(names.has('search_tasks'))
       assert.ok(names.has('create_jira_issue_for_task'))

@@ -126,6 +126,9 @@ Orchestrate multiple REST calls; return `partialErrors` when a slice is forbidde
 | `missing_knowledge_links` | GovernanceAgent | maintenance near-duplicates + relationship lookups → link gaps |
 | `page_knowledge_quality` | GovernanceAgent, KnowledgeEditor | single-page governance + relationship count |
 | `batch_review_due_knowledge_quality` | GovernanceAgent | review-due list + capped `page_knowledge_quality` per page |
+| `get_my_day_context` | KnowledgeReader, KnowledgeEditor, ProjectManager | captures + notifications + recent pages + task mine inbox |
+| `get_page_ekos_context` | KnowledgeReader, KnowledgeEditor, DeveloperAgent, GovernanceAgent | page + fields + relationships + graph + Jira links (+ optional AI summary) |
+| `get_page_prompt_context` | same | page + fields + `render_prompt` for a page-scoped template |
 
 ## Administration (Phase 6)
 

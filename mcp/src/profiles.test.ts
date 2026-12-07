@@ -15,15 +15,23 @@ import {
 import { PROMPT_HUB_TOOLS } from './prompts/tools.js'
 import { EKOS_READ_TOOLS } from './ekos/tools.js'
 import { INBOX_READ_TOOLS } from './inbox/tools.js'
+import { PHASE_9_COMPOSITE_TOOLS } from './composite/phase9-tools.js'
 
-const PROJECT_MANAGER_COMPOSITE_COUNT = 2
+const PROJECT_MANAGER_COMPOSITE_COUNT = 3
 const PM_EKOS_EXTRA = 2
 
 describe('toolsForProfile', () => {
   it('KnowledgeReader includes all read tools', () => {
     const s = toolsForProfile('KnowledgeReader')
     for (const t of KNOWLEDGE_READ_TOOLS) assert.ok(s.has(t))
-    assert.equal(s.size, KNOWLEDGE_READ_TOOLS.length + PROMPT_HUB_TOOLS.length + EKOS_READ_TOOLS.length + INBOX_READ_TOOLS.length)
+    assert.equal(
+      s.size,
+      KNOWLEDGE_READ_TOOLS.length +
+        PROMPT_HUB_TOOLS.length +
+        EKOS_READ_TOOLS.length +
+        INBOX_READ_TOOLS.length +
+        PHASE_9_COMPOSITE_TOOLS.length,
+    )
     assert.ok(s.has('list_prompts'))
     assert.ok(s.has('get_knowledge_graph'))
   })
@@ -60,7 +68,8 @@ describe('toolsForProfile', () => {
         1 +
         PROMPT_HUB_TOOLS.length +
         EKOS_READ_TOOLS.length +
-        INBOX_READ_TOOLS.length,
+        INBOX_READ_TOOLS.length +
+        2,
     )
   })
 })

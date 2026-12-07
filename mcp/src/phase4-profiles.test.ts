@@ -33,7 +33,8 @@ describe('Phase 4 profiles', () => {
         5 +
         PROMPT_HUB_TOOLS.length +
         EKOS_READ_TOOLS.length +
-        INBOX_READ_TOOLS.length,
+        INBOX_READ_TOOLS.length +
+        2,
     )
   })
 
@@ -54,7 +55,8 @@ describe('Phase 4 profiles', () => {
         1 +
         PROMPT_HUB_TOOLS.length +
         EKOS_READ_TOOLS.length +
-        INBOX_READ_TOOLS.length,
+        INBOX_READ_TOOLS.length +
+        2,
     )
   })
 })

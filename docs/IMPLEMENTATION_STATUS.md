@@ -234,6 +234,10 @@ Home **روز من / My day**: overdue & due-today tasks, upcoming tasks, 7-day 
 - **MCP:** `GET /api/v1/admin/mcp/gateway-status` probes `Raavi:Mcp:GatewayHealthUrl` (sandbox default `http://127.0.0.1:7823/health`); **MCP admin** UI section.
 - User guide (fa) + sandbox config synced.
 
+### MCP Phase 9 (2026-12-07)
+
+- Composite read tools `get_my_day_context`, `get_page_ekos_context`, `get_page_prompt_context` — [PHASE_9_IMPLEMENTATION_REPORT.md](mcp/PHASE_9_IMPLEMENTATION_REPORT.md).
+
 ### MCP Phases 6.5–8 (2026-12-06)
 
 - **6.5:** [PHASE_6_5_OPERATOR_RUNBOOK.md](mcp/PHASE_6_5_OPERATOR_RUNBOOK.md), [PHASE_6_5_CLOSURE.md](mcp/PHASE_6_5_CLOSURE.md).

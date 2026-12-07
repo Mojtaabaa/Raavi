@@ -16,12 +16,12 @@ Aligned with the implementation prompt; status as of 2026-11-28.
 | **7b** | EKOS read tools | **Done** (2026-12-06) |
 | **7c** | Captures, notifications, recent pages | **Done** (2026-12-06) |
 | **8** | Wiki custom fields + comment + append agent ops | **Done** (2026-12-06) |
+| **9** | Read composites (My Day, EKOS page, prompt render bundle) | **Done** (2026-12-07) — [PHASE_9_IMPLEMENTATION_REPORT.md](PHASE_9_IMPLEMENTATION_REPORT.md) |
 
 ## Backlog (not scheduled)
 
 | Phase | Scope |
 |-------|--------|
-| **9** | Additional read composites (5c+), Prompt Hub orchestration helpers |
 | **10** | Publish / restrict / ACL-sensitive wiki agent ops |
 | **11** | MCP OAuth for remote clients (ADR-060 addendum) |
 | — | Native MCP `prompts/list`; `get_inbox_states`; task checklist agent writes |

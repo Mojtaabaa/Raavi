@@ -2,6 +2,7 @@ import type { McpProfile } from './config.js'
 import { PROMPT_HUB_TOOLS } from './prompts/tools.js'
 import { EKOS_READ_TOOLS } from './ekos/tools.js'
 import { INBOX_READ_TOOLS } from './inbox/tools.js'
+import { PHASE_9_COMPOSITE_TOOLS } from './composite/phase9-tools.js'
 
 export const AGENT_OPERATION_CORE = [
   'prepare_agent_operation',
@@ -115,6 +116,7 @@ export const COMPOSITE_READ_TOOLS = [
   'missing_knowledge_links',
   'page_knowledge_quality',
   'batch_review_due_knowledge_quality',
+  ...PHASE_9_COMPOSITE_TOOLS,
 ] as const
 
 export type TaskReadTool = (typeof TASK_READ_TOOLS)[number]
@@ -162,12 +164,13 @@ const PROJECT_MANAGER_TOOLS = [
 ] as const
 
 const PROFILE_TOOLS = {
-  KnowledgeReader: [...KNOWLEDGE_READ_TOOLS, ...PROMPT_HUB_TOOLS, ...EKOS_READ_TOOLS, ...INBOX_READ_TOOLS],
+  KnowledgeReader: [...KNOWLEDGE_READ_TOOLS, ...PROMPT_HUB_TOOLS, ...EKOS_READ_TOOLS, ...INBOX_READ_TOOLS, ...PHASE_9_COMPOSITE_TOOLS],
   KnowledgeEditor: [
     ...KNOWLEDGE_READ_TOOLS,
     ...PROMPT_HUB_TOOLS,
     ...EKOS_READ_TOOLS,
     ...INBOX_READ_TOOLS,
+    ...PHASE_9_COMPOSITE_TOOLS,
     ...AGENT_WRITE_TOOLS,
     ...GOVERNANCE_WRITE_TOOLS,
     'page_knowledge_quality',
@@ -181,6 +184,8 @@ const PROFILE_TOOLS = {
     ...AGENT_OPERATION_CORE,
     ...JIRA_WRITE_TOOLS,
     'doc_vs_jira_coverage',
+    'get_page_ekos_context',
+    'get_page_prompt_context',
   ],
   ProjectManager: [
     ...PROJECT_MANAGER_TOOLS,
@@ -188,6 +193,7 @@ const PROFILE_TOOLS = {
     'get_page_custom_fields',
     'list_saved_searches',
     ...INBOX_READ_TOOLS,
+    'get_my_day_context',
   ],
   GovernanceAgent: [
     ...KNOWLEDGE_READ_TOOLS,
@@ -203,6 +209,8 @@ const PROFILE_TOOLS = {
     'missing_knowledge_links',
     'page_knowledge_quality',
     'batch_review_due_knowledge_quality',
+    'get_page_ekos_context',
+    'get_page_prompt_context',
   ],
   AdminAgent: [...KNOWLEDGE_READ_TOOLS, ...GOVERNANCE_READ_TOOLS, ...ADMIN_READ_TOOLS, ...PROMPT_HUB_TOOLS],
 } as const satisfies Record<McpProfile, readonly McpToolName[]>

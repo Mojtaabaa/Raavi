@@ -34,7 +34,8 @@ describe('Phase 3 profiles', () => {
         2 +
         PROMPT_HUB_TOOLS.length +
         2 +
-        INBOX_READ_TOOLS.length,
+        INBOX_READ_TOOLS.length +
+        1,
     )
     assert.ok(!s.has('search_pages'))
     assert.ok(!s.has('create_page'))

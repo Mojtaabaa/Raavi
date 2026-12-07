@@ -13,6 +13,7 @@ import {
   summarizeMaintenance,
 } from './knowledge-quality.js'
 import type { PageQualitySnapshot } from './knowledge-quality.js'
+import { registerPhase9CompositeTools } from './phase9-tools.js'
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'ISO date YYYY-MM-DD')
 
@@ -512,4 +513,6 @@ export function registerCompositeTools(
       },
     )
   }
+
+  registerPhase9CompositeTools(server, client, _config, enabled)
 }
