@@ -45,7 +45,7 @@ Format: Context · Decision · Alternatives considered · Consequences. Status v
 | [057](ADR-057-task-status-workflows.md) | Task status workflows (Stage C1 spine) | Accepted |
 | [058](ADR-058-public-documentation-portal.md) | Public documentation portal (anonymous read-only wiki) | Accepted |
 | [059](ADR-059-task-content-links.md) | Task↔content multi-links (Stage D2) | Accepted |
-| [060](ADR-060-mcp-agent-gateway.md) | MCP agent integration gateway (out-of-process, PAT, approval deferred Phase 2) | Accepted |
+| [060](ADR-060-mcp-agent-gateway.md) | MCP gateway (out-of-process PAT; Phase 11 OAuth addendum for remote HTTP) | Accepted |
 | [061](ADR-061-agent-operation-approval.md) | Agent operation approval (platform-wide Prepare/Approve/Commit; schema `agent`) | Accepted |
 | [054](ADR-054-content-governance-metadata.md) | Content governance side table (owner, review, classification, lifecycle) — EKOS B1 | Accepted |
 | [053](ADR-053-quotes-email-time-display.md) | Comment quotes, e-mail settings in the app, workspace time zone and calendar | Accepted |

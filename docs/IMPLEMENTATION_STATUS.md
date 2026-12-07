@@ -248,6 +248,10 @@ Home **روز من / My day**: overdue & due-today tasks, upcoming tasks, 7-day 
 
 - Agent ops `wiki.page.publish`, `wiki.page.restrictions.set`; MCP `publish_page`, `set_page_restrictions`; Approval Center previews — [PHASE_10_IMPLEMENTATION_REPORT.md](mcp/PHASE_10_IMPLEMENTATION_REPORT.md).
 
+### MCP Phase 11 — design (2026-12-07)
+
+- OAuth 2.1 + PKCE for remote HTTP MCP (OpenIddict in Identity); PAT/STDIO unchanged — ADR-060 addendum; [PHASE_11_IMPLEMENTATION_PLAN.md](mcp/PHASE_11_IMPLEMENTATION_PLAN.md).
+
 ### MCP Phases 6.5–8 (2026-12-06)
 
 - **6.5:** [PHASE_6_5_OPERATOR_RUNBOOK.md](mcp/PHASE_6_5_OPERATOR_RUNBOOK.md), [PHASE_6_5_CLOSURE.md](mcp/PHASE_6_5_CLOSURE.md).

@@ -39,3 +39,54 @@ Raavi already exposes a rich `/api/v1` surface, PAT Bearer auth on the tenant ho
 - Operators deploy `mcp` HTTP host beside API (new port + IIS/ARR rule to `/mcp`).
 - Phase 1 delivers read-only knowledge tools; tasks/calendar/governance tools follow Phases 3–4.
 - `EndpointAuthorizationTests` and tenant isolation tests for MCP-specific routes apply when `Raavi.Mcp` API lands (Phase 2+).
+
+## Addendum — MCP OAuth for remote clients (Phase 11, 2026-12-07)
+
+**Status:** Accepted (design) · **Supersedes** ADR-060 §4 “OAuth deferred” for **remote HTTP MCP only**. STDIO and operator PAT workflows remain unchanged.
+
+### Context
+
+Remote MCP clients (browser-hosted agents, ChatGPT-style connectors) cannot safely distribute long-lived PATs. The [MCP authorization specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) requires OAuth 2.1, PKCE for public clients, and OAuth 2.0 Protected Resource Metadata ([RFC 9728](https://datatracker.ietf.org/doc/html/rfc9728)) on the MCP resource server.
+
+Raavi is otherwise a relying party (ADR-006 cookie sessions). MCP Phase 11 makes each **tenant host** a limited **authorization server** for the `raavi-mcp` audience only — not a general IdP replacement.
+
+### Decision
+
+1. **Scope of OAuth:** Tenant HTTP MCP endpoint only (`/mcp` → Node gateway). The gateway forwards `Authorization: Bearer` to `/api/v1` unchanged. **STDIO** continues to use `RAAVI_PAT` in environment; no OAuth in STDIO.
+
+2. **Token issuance:** **OpenIddict** (Apache-2.0, see `docs/architecture/DEPENDENCY_AND_LICENSING.md`) hosted in **`Raavi.Identity`** on the tenant host. Grants: **authorization code + PKCE** (public clients). Optional **refresh token** with rotation. **No** client credentials grant for user-delegated MCP.
+
+3. **Protected resource metadata:** Tenant host serves RFC 9728 metadata and returns `401` + `WWW-Authenticate` with `resource_metadata` when the MCP HTTP host calls Raavi without a valid bearer. Implementation detail: metadata may be served from **Kestrel** (`Raavi.Api`) even though JSON-RPC MCP stays in Node.
+
+4. **Effective principal:** Access tokens minted for MCP resolve to the **same claims** as PAT auth (`NameIdentifier`, `raavi:pat_id` **absent**; new claim `raavi:mcp_oauth_client_id` for audit). **`IPermissionEvaluator` and membership rules unchanged.** Agent **approve/reject** remains **interactive session only** (ADR-061 / `AgentOperationAuth`); OAuth bearer may **prepare** and **commit** approved ops, not approve.
+
+5. **Logical MCP scopes:** Token `scope` values (e.g. `raavi.mcp.profile.knowledge_editor`) are **additive documentation labels** mapped to existing MCP **profiles** at the gateway; effective permission is still REST 403/404. PAT scope enforcement remains a future optional Identity change.
+
+6. **Client registration:**
+   - **Default:** Tenant administrator registers OAuth clients in admin UI (redirect URIs allow-listed, PKCE required).
+   - **Optional:** `Raavi:Mcp:OAuth:AllowDynamicClientRegistration` enables RFC 7591 DCR; registrations are **pending** until admin approves (on-prem safety).
+
+7. **User consent:** First authorize per `(user, client, tenant)` shows a consent screen (i18n fa + en). Re-consent when client redirect URIs or requested scopes change.
+
+8. **Configuration** (both `sandbox/config` and `sandbox-defaults/config`, no secrets):
+   - `Raavi:Mcp:OAuth:Enabled` (default `false`)
+   - `Raavi:Mcp:OAuth:AllowDynamicClientRegistration`
+   - `Raavi:Mcp:OAuth:AccessTokenLifetimeMinutes` (default 60)
+   - `Raavi:Mcp:OAuth:RefreshTokenLifetimeDays` (default 30)
+
+9. **Security:** HTTPS only in production; redirect URI exact match; block implicit flow; rate-limit `/connect/*` at proxy; never log tokens; generic errors on authorize (no account enumeration). **Origin** allowlist on MCP HTTP host unchanged.
+
+10. **Backward compatibility:** When `OAuth:Enabled` is false, behavior is identical to pre–Phase 11 (PAT only). When enabled, PAT **and** MCP access tokens are accepted on API and MCP HTTP.
+
+### Alternatives considered
+
+- **PAT-only forever** — rejected for remote MCP product fit; documented risk since Phase 1.
+- **Duende IdentityServer** — rejected (commercial).
+- **Token exchange without AS** (browser session → opaque MCP token API) — rejected; does not satisfy MCP client discovery / third-party client libraries expecting RFC 8414.
+- **OAuth inside Node MCP host** — rejected; duplicates Identity, weak audit, violates REST-only boundary.
+
+### Consequences
+
+- New Identity persistence (OpenIddict entities + tenant-owned client registry), migrator work, `EndpointAuthorizationTests` entries, admin UI, consent page, MCP gateway 401 passthrough, Phase 11 test plan in [PHASE_11_IMPLEMENTATION_PLAN.md](../../mcp/PHASE_11_IMPLEMENTATION_PLAN.md).
+- Operators enable OAuth per tenant; default off.
+- Implementation slices **11a–11f**; no single “big bang” release requirement.

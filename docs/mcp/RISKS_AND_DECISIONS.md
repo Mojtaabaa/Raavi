@@ -2,7 +2,7 @@
 
 | Risk | Mitigation |
 |------|------------|
-| OAuth gap for ChatGPT remote MCP | Phase 1 PAT-only; document; Identity OAuth resource server in follow-up |
+| OAuth gap for ChatGPT remote MCP | **Phase 11 planned** — ADR-060 addendum + [PHASE_11_IMPLEMENTATION_PLAN.md](PHASE_11_IMPLEMENTATION_PLAN.md); until shipped, PAT-only |
 | PAT theft | Short expiry; operator guidance; rotate tokens |
 | Prompt injection via page content | Existing AI boundaries; MCP tools don't execute wiki instructions |
 | Scope creep (100+ tools) | Profiles; phased catalog |

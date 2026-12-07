@@ -264,7 +264,7 @@ npm run smoke:governance
 
 - PAT = همان حقوق کاربر در API؛ در ویکی یا تیکت نفرستید.
 - Listener روی `127.0.0.1` نگه دارید؛ TLS را IIS/ARR تمام کند.
-- OAuth برای MCP هنوز نیست (ADR-060) — فقط PAT.
+- **OAuth برای MCP (HTTP دور):** طراحی فاز ۱۱ پذیرفته شده (افزونه ADR-060) — تا پیاده‌سازی، فقط **PAT**؛ پس از فعال‌سازی `Raavi:Mcp:OAuth:Enabled` کلاینت‌های از راه دور با PKCE.
 - جزئیات: `docs/mcp/SECURITY_MODEL.md` در زیپ.
 
 ---

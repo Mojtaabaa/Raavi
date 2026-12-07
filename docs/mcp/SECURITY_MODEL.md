@@ -5,7 +5,7 @@
 | Host | Phase 1 | Future |
 |------|---------|--------|
 | STDIO | `RAAVI_BASE_URL` + `RAAVI_PAT` in env (never in tool args) | Optional OS keychain integration in docs |
-| HTTP | `Authorization: Bearer` on MCP HTTP request; same PAT used for Raavi API | OAuth 2.1 protected resource + token exchange (Identity) |
+| HTTP | `Authorization: Bearer` — **PAT** (Phase 1+) or **MCP OAuth access token** when `Raavi:Mcp:OAuth:Enabled` (Phase 11) | OpenIddict on tenant host; RFC 9728 metadata on API |
 
 PAT validation reuses `PersonalAccessTokenAuthenticationHandler`: active membership, tenant-bound hash, optional expiry.
 
