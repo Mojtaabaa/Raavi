@@ -1,7 +1,8 @@
 # یادداشت‌های انتشار (فارسی)
 
-آخرین نسخه: **[0.30.11.13](RELEASE_0.30.11.13_UPGRADE_fa.md)** (۱۴۰۵/۰۹/۱۴) — EKOS (گراف دانش، ثبت تصمیم، صف دانش، فیلتر وظایف سروری)، **پیوند عمومی کوتاه `/p/...`**، جست‌وجوی فارسی.
+آخرین نسخه: **[0.30.11.14](RELEASE_0.30.11.14_UPGRADE_fa.md)** (۱۴۰۵/۰۹/۱۵) — فیلدهای صفحه، فرم درخواست + follow-up، cron گردش‌کار، فیلدها در جستجوی هوشمند.
 
+| 0.30.11.14 | [RELEASE_0.30.11.14_UPGRADE_fa.md](RELEASE_0.30.11.14_UPGRADE_fa.md) — Page fields، page request، workflow cron، smart-search index |
 | 0.30.11.13 | [RELEASE_0.30.11.13_UPGRADE_fa.md](RELEASE_0.30.11.13_UPGRADE_fa.md) — EKOS + SimplePublicPages + مایگریشن‌های Wiki آذر ۱۴۰۵ |
 
 | نسخه | سند ارتقا |

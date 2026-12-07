@@ -17,7 +17,7 @@ public sealed class WorkflowDomainTests
     private static readonly WfActionInput Label = new(WfActionType.AddLabel, "Needs-Review", null, null, null);
 
     private static Workflow Make(string? trigger = "content.created", WfConditionInput[]? conditions = null, bool conditionsMatchAll = true, WfActionInput[]? elseActions = null, params WfActionInput[] actions) =>
-        Workflow.Create(Guid.NewGuid(), "Intake", true, trigger, null, conditionsMatchAll, conditions ?? [], actions.Length == 0 ? [Label] : actions, elseActions ?? [], Guid.NewGuid(), Now);
+        Workflow.Create(Guid.NewGuid(), "Intake", true, trigger, null, null, conditionsMatchAll, conditions ?? [], actions.Length == 0 ? [Label] : actions, elseActions ?? [], Guid.NewGuid(), Now);
 
     private static string Code(Action a) => Assert.Throws<DomainException>(a).Code;
 
@@ -30,18 +30,28 @@ public sealed class WorkflowDomainTests
         Assert.Equal("needs-review", w.Actions[0].Label);
         Assert.Equal(("Please review", WfRecipients.Watchers), (w.Actions[1].Message, w.Actions[1].Recipients));
 
-        w.Update("Intake 2", false, "content.published", null, true, [], [Label], [], Now);
+        w.Update("Intake 2", false, "content.published", null, null, true, [], [Label], [], Now);
         Assert.Equal((2, false, "content.published"), (w.Revision, w.Enabled, w.Trigger));
+    }
+
+    [Fact]
+    public void Schedule_cron_accepts_webhook_only()
+    {
+        var hook = new WfActionInput(WfActionType.CallWebhook, null, null, null, Guid.NewGuid());
+        var w = Workflow.Create(Guid.NewGuid(), "Daily", true, WorkflowTriggers.ScheduleCron, null, "0 9 * * *", true, [], [hook], [], Guid.NewGuid(), Now);
+        Assert.Equal(WorkflowTriggers.ScheduleCron, w.Trigger);
+        Assert.Equal("0 9 * * *", w.ScheduleCron);
+        Assert.Equal("workflow.cron_invalid", Code(() => Workflow.Create(Guid.NewGuid(), "Bad", true, WorkflowTriggers.ScheduleCron, null, "0 9 * * *", true, [], [Label], [], Guid.NewGuid(), Now)));
     }
 
     [Fact]
     public void Bad_definitions_are_rejected_with_stable_codes()
     {
-        Assert.Equal("workflow.name_invalid", Code(() => Workflow.Create(Guid.NewGuid(), " ", true, "content.created", null, true, [], [Label], [], Guid.NewGuid(), Now)));
+        Assert.Equal("workflow.name_invalid", Code(() => Workflow.Create(Guid.NewGuid(), " ", true, "content.created", null, null, true, [], [Label], [], Guid.NewGuid(), Now)));
         Assert.Equal("workflow.trigger_invalid", Code(() => Make("comment.created")));
         Assert.Equal("workflow.trigger_invalid", Code(() => Make(null)));
-        Assert.Equal("workflow.actions_invalid", Code(() => Workflow.Create(Guid.NewGuid(), "n", true, "content.created", null, true, [], [], [], Guid.NewGuid(), Now)));
-        Assert.Equal("workflow.actions_invalid", Code(() => Workflow.Create(Guid.NewGuid(), "n", true, "content.created", null, true, [], Enumerable.Repeat(Label, 6).ToList(), [], Guid.NewGuid(), Now)));
+        Assert.Equal("workflow.actions_invalid", Code(() => Workflow.Create(Guid.NewGuid(), "n", true, "content.created", null, null, true, [], [], [], Guid.NewGuid(), Now)));
+        Assert.Equal("workflow.actions_invalid", Code(() => Workflow.Create(Guid.NewGuid(), "n", true, "content.created", null, null, true, [], Enumerable.Repeat(Label, 6).ToList(), [], Guid.NewGuid(), Now)));
         Assert.Equal("workflow.too_many_conditions", Code(() => Make(conditions: Enumerable.Repeat(new WfConditionInput(WfField.Title, WfOperator.Contains, "x"), 11).ToArray())));
         Assert.Equal("workflow.condition_invalid", Code(() => Make(conditions: [new(WfField.Title, WfOperator.Has, "x")])));
         Assert.Equal("workflow.condition_invalid", Code(() => Make(conditions: [new(WfField.ContentType, WfOperator.Contains, "page")])));

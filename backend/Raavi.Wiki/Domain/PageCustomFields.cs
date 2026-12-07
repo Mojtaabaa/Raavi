@@ -28,7 +28,28 @@ public sealed class SpacePageFieldSchema : Entity, ITenantOwned
     /// <summary>Optional parent for requests created without an explicit parent.</summary>
     public Guid? RequestFormParentId { get; private set; }
 
+    /// <summary>After submit, open an approval (when the space does not use publish approval).</summary>
+    public bool RequestFormRequestApproval { get; private set; }
+
+    public string RequestFormApprovalNote { get; private set; } = string.Empty;
+
+    public string RequestFormApprovalUserIdsJson { get; private set; } = "[]";
+
+    public string RequestFormApprovalGroupIdsJson { get; private set; } = "[]";
+
+    public string RequestFormPlaybookJson { get; private set; } = "[]";
+
+    public const int MaxPlaybookSteps = 15;
+
+    public const int MaxPlaybookStepLength = 200;
+
     public IReadOnlyList<DbColumn> Fields => JsonSerializer.Deserialize<List<DbColumn>>(FieldsJson, DbJson.Options) ?? [];
+
+    public IReadOnlyList<Guid> RequestFormApprovalUserIds => JsonSerializer.Deserialize<List<Guid>>(RequestFormApprovalUserIdsJson, DbJson.Options) ?? [];
+
+    public IReadOnlyList<Guid> RequestFormApprovalGroupIds => JsonSerializer.Deserialize<List<Guid>>(RequestFormApprovalGroupIdsJson, DbJson.Options) ?? [];
+
+    public IReadOnlyList<string> RequestFormPlaybookSteps => JsonSerializer.Deserialize<List<string>>(RequestFormPlaybookJson, DbJson.Options) ?? [];
 
     public static SpacePageFieldSchema Create(Guid spaceId, DateTimeOffset now) =>
         new() { SpaceId = spaceId, UpdatedAt = now };
@@ -46,6 +67,56 @@ public sealed class SpacePageFieldSchema : Entity, ITenantOwned
     {
         RequestFormEnabled = enabled;
         RequestFormParentId = parentId;
+        UpdatedAt = now;
+        Revision++;
+    }
+
+    public void SetRequestFollowUp(
+        bool requestApproval,
+        string? approvalNote,
+        IReadOnlyList<Guid>? approvalUserIds,
+        IReadOnlyList<Guid>? approvalGroupIds,
+        IReadOnlyList<string>? playbookSteps,
+        DateTimeOffset now)
+    {
+        RequestFormRequestApproval = requestApproval;
+        var note = (approvalNote ?? string.Empty).Trim();
+        if (note.Length > ApprovalRequest.MaxNoteLength)
+        {
+            throw new DomainException("page_fields.approval_note_invalid", $"Approval notes are limited to {ApprovalRequest.MaxNoteLength} characters.");
+        }
+
+        RequestFormApprovalNote = note;
+        var users = approvalUserIds?.Where(id => id != Guid.Empty).Distinct().ToList() ?? [];
+        var groups = approvalGroupIds?.Where(id => id != Guid.Empty).Distinct().ToList() ?? [];
+        if (users.Count + groups.Count > ApprovalRequest.MaxApprovers)
+        {
+            throw new DomainException("page_fields.approval_invalid", $"Choose at most {ApprovalRequest.MaxApprovers} approvers.");
+        }
+
+        if (requestApproval && users.Count + groups.Count == 0)
+        {
+            throw new DomainException("page_fields.approval_invalid", "Choose at least one approver when request approval is enabled.");
+        }
+
+        var steps = (playbookSteps ?? [])
+            .Select(s => (s ?? string.Empty).Trim())
+            .Where(s => s.Length > 0)
+            .Take(MaxPlaybookSteps)
+            .ToList();
+        if (steps.Any(s => s.Length > MaxPlaybookStepLength))
+        {
+            throw new DomainException("page_fields.playbook_invalid", $"Each playbook step is limited to {MaxPlaybookStepLength} characters.");
+        }
+
+        if ((playbookSteps ?? []).Any(s => !string.IsNullOrWhiteSpace(s)) && steps.Count == 0)
+        {
+            throw new DomainException("page_fields.playbook_invalid", "Playbook steps cannot be blank.");
+        }
+
+        RequestFormApprovalUserIdsJson = JsonSerializer.Serialize(users, DbJson.Options);
+        RequestFormApprovalGroupIdsJson = JsonSerializer.Serialize(groups, DbJson.Options);
+        RequestFormPlaybookJson = JsonSerializer.Serialize(steps, DbJson.Options);
         UpdatedAt = now;
         Revision++;
     }

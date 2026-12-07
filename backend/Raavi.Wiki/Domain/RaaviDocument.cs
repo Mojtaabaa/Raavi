@@ -108,6 +108,41 @@ public sealed class RaaviDocument
         return WrapCanonical(EditorSchema.Current.Canonicalize(parsed.RootElement));
     }
 
+    /// <summary>Appends plain-text blocks after existing body content; full document is re-validated.</summary>
+    public static RaaviDocument AppendPlainText(RaaviDocument existing, string text)
+    {
+        ArgumentNullException.ThrowIfNull(existing);
+        var addition = FromPlainText(text);
+        if (addition.PlainText.Length == 0)
+        {
+            return existing;
+        }
+
+        var docNode = existing.Doc.DeepClone().AsObject();
+        var content = docNode["content"] as JsonArray ?? new JsonArray();
+        if (addition.Doc["content"] is JsonArray blocks)
+        {
+            foreach (var block in blocks)
+            {
+                if (block is null)
+                {
+                    continue;
+                }
+
+                content.Add(block.DeepClone());
+            }
+        }
+
+        docNode["content"] = content;
+        using var envelope = JsonDocument.Parse(new JsonObject
+        {
+            ["schema"] = SchemaName,
+            ["schemaVersion"] = CurrentSchemaVersion,
+            ["doc"] = docNode,
+        }.ToJsonString());
+        return Parse(envelope.RootElement);
+    }
+
     public static RaaviDocument Parse(JsonElement element)
     {
         if (element.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)

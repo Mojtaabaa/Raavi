@@ -9,6 +9,9 @@ public static class AgentOperationTypes
     public const string WikiPageUpdate = "wiki.page.update";
     public const string WikiPageMove = "wiki.page.move";
     public const string WikiPageLabelAdd = "wiki.page.label.add";
+    public const string WikiPageCustomFieldsSet = "wiki.page.custom_fields.set";
+    public const string WikiPageCommentAdd = "wiki.page.comment.add";
+    public const string WikiPageAppend = "wiki.page.append";
 
     public const string TaskCreate = "task.create";
     public const string TaskUpdate = "task.update";

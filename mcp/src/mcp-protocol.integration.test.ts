@@ -174,7 +174,7 @@ describe('MCP protocol (mock Raavi)', { timeout: 60_000 }, () => {
     try {
       const tools = await client.listTools()
       const count = tools.tools?.length ?? 0
-      assert.equal(count, 33)
+      assert.equal(count, 41)
       const names = new Set((tools.tools ?? []).map((t) => t.name))
       assert.ok(names.has('search_tasks'))
       assert.ok(names.has('create_jira_issue_for_task'))
@@ -209,16 +209,13 @@ describe('MCP protocol (mock Raavi)', { timeout: 60_000 }, () => {
     }
   })
 
-  it('prompts/list is not advertised', async () => {
+  it('exposes list_prompts tool on KnowledgeReader', async () => {
     const { client, transport } = await stdioClient({ RAAVI_PAT: VALID_PAT })
     try {
-      let failed = false
-      try {
-        await client.listPrompts()
-      } catch {
-        failed = true
-      }
-      assert.ok(failed)
+      const tools = await client.listTools()
+      const names = new Set((tools.tools ?? []).map((t) => t.name))
+      assert.ok(names.has('list_prompts'))
+      assert.ok(names.has('get_page_custom_fields'))
     } finally {
       await client.close()
       await transport.close()

@@ -687,6 +687,7 @@
                            "revision":  "Revision",
                            "titleChange":  "Title",
                            "bodyChange":  "Body",
+                           "appendBlock":  "Text to append",
                            "before":  "Current",
                            "after":  "Proposed",
                            "filterStatus":  "Filter by status",
@@ -1061,7 +1062,14 @@
                                     "settingsTitle":  "Page request form",
                                     "settingsEnable":  "Let members submit new pages through this form",
                                     "settingsParent":  "Default parent page (optional)",
-                                    "settingsParentHint":  "Page ID from the URL; leave empty for the space root"
+                                    "settingsParentHint":  "Page ID from the URL; leave empty for the space root",
+                                    "settingsApproval":  "Request page approval after submit (when publish approval is off)",
+                                    "settingsApprovalNote":  "Approval note",
+                                    "settingsApprovers":  "Approver user IDs",
+                                    "settingsApproversHint":  "One user ID per line (members who can read the page)",
+                                    "settingsPlaybook":  "Playbook checklist",
+                                    "settingsPlaybookHint":  "One step per line — creates a linked task with this checklist",
+                                    "followUp":  "Follow-up actions ran"
                                 },
                  "spacePresentation":  {
                                           "help":  "Set the default text direction for pages in this space. Choosing Right-to-left makes all lists and page text (including migrated content) RTL in this space.",
@@ -3125,6 +3133,7 @@
                                        "approval_requested":  "an approval is requested",
                                        "approval_decided":  "an approval is decided",
                                        "content_stale":  "a page has not been updated for {n} days",
+                                       "schedule_cron":  "on schedule {cron} (UTC)",
                                        "task_created":  "a task is created",
                                        "task_assigned":  "a task is assigned",
                                        "task_completed":  "a task is completed",
@@ -3206,6 +3215,8 @@
                       "always":  "Always",
                       "then":  "Then",
                       "staleDays":  "Days without an update",
+                      "scheduleCron":  "Cron schedule (UTC)",
+                      "scheduleCronHint":  "Five fields: minute hour day month day-of-week. Example: 0 9 * * 1 runs Mondays at 09:00 UTC. Only Call webhook actions are allowed.",
                       "staleHint":  "Checked once a day. A page is handled once per update; editing it starts the count again."
                   },
     "approvals":  {

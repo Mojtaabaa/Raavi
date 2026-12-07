@@ -58,10 +58,13 @@ public static class WorkflowTriggers
     /// <summary>Time-based trigger: a current page has not been updated for <see cref="Workflow.StaleDays"/> days. Fired by a daily sweep, not by an outbox event.</summary>
     public const string Stale = "content.stale";
 
+    /// <summary>Runs on a UTC cron schedule; only webhook actions (no page context).</summary>
+    public const string ScheduleCron = "schedule.cron";
+
     /// <summary>Page and task outbox events a workflow can start from (no action re-emits them).</summary>
     public static readonly IReadOnlyList<string> All =
     [
-        "content.created", "content.updated", "content.moved", "content.archived", "content.trashed", "content.published", "content.publish_requested", "approval.requested", "approval.decided", Stale,
+        "content.created", "content.updated", "content.moved", "content.archived", "content.trashed", "content.published", "content.publish_requested", "approval.requested", "approval.decided", Stale, ScheduleCron,
         "task.created", "task.assigned", "task.completed", "task.reopened", "task.archived", "task.status.changed",
     ];
 
@@ -106,6 +109,9 @@ public sealed class Workflow : Entity, ITenantOwned
     /// <summary>Only for the <c>content.stale</c> trigger: days without an update (1–3650).</summary>
     public int? StaleDays { get; private set; }
 
+    /// <summary>Only for <see cref="WorkflowTriggers.ScheduleCron"/>: UTC five-field cron.</summary>
+    public string? ScheduleCron { get; private set; }
+
     public string Trigger { get; private set; } = string.Empty;
 
     public string ConditionsJson { get; private set; } = "[]";
@@ -131,21 +137,21 @@ public sealed class Workflow : Entity, ITenantOwned
 
     public IReadOnlyList<WfAction> ElseActions => JsonSerializer.Deserialize<List<WfAction>>(ElseActionsJson, WorkflowJson.Options) ?? [];
 
-    public static Workflow Create(Guid spaceId, string? name, bool enabled, string? trigger, int? staleDays, bool conditionsMatchAll, IReadOnlyList<WfConditionInput>? conditions, IReadOnlyList<WfActionInput>? actions, IReadOnlyList<WfActionInput>? elseActions, Guid userId, DateTimeOffset now)
+    public static Workflow Create(Guid spaceId, string? name, bool enabled, string? trigger, int? staleDays, string? scheduleCron, bool conditionsMatchAll, IReadOnlyList<WfConditionInput>? conditions, IReadOnlyList<WfActionInput>? actions, IReadOnlyList<WfActionInput>? elseActions, Guid userId, DateTimeOffset now)
     {
         var w = new Workflow { SpaceId = spaceId, CreatedBy = userId, CreatedAt = now, UpdatedAt = now };
-        w.Set(name, enabled, trigger, staleDays, conditionsMatchAll, conditions ?? [], actions ?? [], elseActions ?? []);
+        w.Set(name, enabled, trigger, staleDays, scheduleCron, conditionsMatchAll, conditions ?? [], actions ?? [], elseActions ?? []);
         return w;
     }
 
-    public void Update(string? name, bool enabled, string? trigger, int? staleDays, bool conditionsMatchAll, IReadOnlyList<WfConditionInput>? conditions, IReadOnlyList<WfActionInput>? actions, IReadOnlyList<WfActionInput>? elseActions, DateTimeOffset now)
+    public void Update(string? name, bool enabled, string? trigger, int? staleDays, string? scheduleCron, bool conditionsMatchAll, IReadOnlyList<WfConditionInput>? conditions, IReadOnlyList<WfActionInput>? actions, IReadOnlyList<WfActionInput>? elseActions, DateTimeOffset now)
     {
-        Set(name, enabled, trigger, staleDays, conditionsMatchAll, conditions ?? [], actions ?? [], elseActions ?? []);
+        Set(name, enabled, trigger, staleDays, scheduleCron, conditionsMatchAll, conditions ?? [], actions ?? [], elseActions ?? []);
         UpdatedAt = now;
         Revision++;
     }
 
-    private void Set(string? name, bool enabled, string? trigger, int? staleDays, bool conditionsMatchAll, IReadOnlyList<WfConditionInput> conditions, IReadOnlyList<WfActionInput> actions, IReadOnlyList<WfActionInput> elseActions)
+    private void Set(string? name, bool enabled, string? trigger, int? staleDays, string? scheduleCron, bool conditionsMatchAll, IReadOnlyList<WfConditionInput> conditions, IReadOnlyList<WfActionInput> actions, IReadOnlyList<WfActionInput> elseActions)
     {
         var n = (name ?? string.Empty).Trim();
         if (n.Length is 0 or > MaxNameLength || n.Any(char.IsControl))
@@ -161,6 +167,26 @@ public sealed class Workflow : Entity, ITenantOwned
         if (trigger == WorkflowTriggers.Stale ? staleDays is not (>= 1 and <= 3650) : staleDays is not null)
         {
             throw new DomainException("workflow.stale_days_invalid", "The stale trigger needs 1–3650 days; other triggers take no day count.");
+        }
+
+        string? cron = null;
+        if (trigger == WorkflowTriggers.ScheduleCron)
+        {
+            cron = (scheduleCron ?? string.Empty).Trim();
+            WorkflowCron.Validate(cron);
+            if (conditions.Count > 0 || elseActions.Count > 0)
+            {
+                throw new DomainException("workflow.cron_invalid", "Scheduled workflows cannot use conditions or else actions.");
+            }
+
+            if (actions.Any(a => ToAction(a, isTaskTrigger: false).Type != WfActionType.CallWebhook))
+            {
+                throw new DomainException("workflow.cron_invalid", "Scheduled workflows only support Call webhook actions.");
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(scheduleCron))
+        {
+            throw new DomainException("workflow.cron_invalid", "Cron expressions apply only to the schedule trigger.");
         }
 
         if (conditions.Count > MaxConditions)
@@ -186,6 +212,7 @@ public sealed class Workflow : Entity, ITenantOwned
         Enabled = enabled;
         Trigger = trigger!;
         StaleDays = staleDays;
+        ScheduleCron = cron;
         ConditionsMatchAll = conditionsMatchAll;
         ConditionsJson = JsonSerializer.Serialize(cs, WorkflowJson.Options);
         ActionsJson = JsonSerializer.Serialize(acts, WorkflowJson.Options);

@@ -33,7 +33,7 @@ public sealed class WorkflowEngine(
     public const int MaxWorkflowsPerEvent = 50;
     public const int MaxRecipients = 200;
 
-    public bool CanHandle(string eventType) => WorkflowTriggers.IsValid(eventType) && eventType != WorkflowTriggers.Stale;
+    public bool CanHandle(string eventType) => WorkflowTriggers.IsValid(eventType) && eventType is not WorkflowTriggers.Stale and not WorkflowTriggers.ScheduleCron;
 
     public async Task HandleAsync(OutboxEvent outboxEvent, CancellationToken cancellationToken)
     {
@@ -197,6 +197,37 @@ public sealed class WorkflowEngine(
     /// <summary>Stale-page sweep entry point (content only).</summary>
     internal Task RunAsync(Workflow w, Guid eventId, string eventType, WikiEvent e, CancellationToken ct) =>
         RunContentAsync(w, eventId, eventType, e, ct);
+
+    /// <summary>UTC cron sweep: webhooks only, no page context.</summary>
+    internal async Task RunScheduleAsync(Workflow w, Guid eventId, DateTimeOffset now, CancellationToken ct)
+    {
+        var run = await BeginRunAsync(w, eventId, WorkflowTriggers.ScheduleCron, null, null, ct).ConfigureAwait(false);
+        if (run is null || !await CheckRateLimitAsync(w, run, ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var e = new WikiEvent(w.SpaceId, null, Guid.Empty, w.Name, null);
+        try
+        {
+            var notes = new List<string>();
+            foreach (var action in w.Actions)
+            {
+                notes.Add(action.Type switch
+                {
+                    WfActionType.CallWebhook => await CallWebhookAsync(w, eventId, WorkflowTriggers.ScheduleCron, w.SpaceId, null, null, action, ct).ConfigureAwait(false),
+                    _ => "skipped: schedule supports webhooks only",
+                });
+            }
+
+            await FinishAsync(run, WorkflowRunStatus.Succeeded, string.Join("; ", notes), ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await FailRunAsync(w, eventId, WorkflowTriggers.ScheduleCron, null, null, run, now, ex, ct).ConfigureAwait(false);
+            throw;
+        }
+    }
 
     private async Task<WorkflowRun?> BeginRunAsync(Workflow w, Guid eventId, string eventType, Guid? contentId, Guid? taskId, CancellationToken ct)
     {

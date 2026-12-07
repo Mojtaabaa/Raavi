@@ -44,6 +44,17 @@ public sealed class RaaviDocumentTests
     private static string D(params string[] blocks) => $$"""{"type":"doc","content":[{{string.Join(",", blocks)}}]}""";
 
     [Fact]
+    public void AppendPlainText_adds_paragraphs_after_existing_content()
+    {
+        var baseDoc = RaaviDocument.FromPlainText("Hello");
+        var merged = RaaviDocument.AppendPlainText(baseDoc, "Line two\nLine three");
+        Assert.Contains("Hello", merged.PlainText);
+        Assert.Contains("Line two", merged.PlainText);
+        Assert.Contains("Line three", merged.PlainText);
+        _ = RaaviDocument.Parse(JsonDocument.Parse(merged.Json).RootElement);
+    }
+
+    [Fact]
     public void Registry_loads_every_manifest_and_every_manifest_has_a_fixture()
     {
         var schema = EditorSchema.Current;

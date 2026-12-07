@@ -17,6 +17,9 @@ describe('agent operations MCP', () => {
     assert.ok(tools.has('create_page'))
     assert.ok(tools.has('move_page'))
     assert.ok(tools.has('add_page_label'))
+    assert.ok(tools.has('set_page_custom_fields'))
+    assert.ok(tools.has('add_page_comment'))
+    assert.ok(tools.has('append_to_page'))
   })
 
   it('update_page input schema accepts a valid payload', () => {

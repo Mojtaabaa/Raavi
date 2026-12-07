@@ -30,9 +30,9 @@
 | **P3.01** | Task management stage C | P3 | Mostly complete | Kanban, timeline, analytics, server saved filters (2026-12-05) | Minor polish |
 | **P3.02** | Calendar & meetings | P3 | Mostly complete | Phase 9b, recurrence, ICS, meeting tasks + minutes (`EKOS-4.1`, 2026-12-05) | External calendar OAuth + Jira live verify (ops) |
 | **P3.03** | Collaboration | P3 | Mostly complete | Comments, mentions, notifications | Polls/surveys deferred |
-| **P3.04** | Workflow automation | P3 | **Done** (designer UX) | Engine 10a; canvas preview, action catalog, run/save diagnostics (2026-12-06) | Cron schedules; new action types (backlog) |
-| **P3.05** | Page request forms | P3 | **Done (v1)** | Custom-field request form per space, `POST /page-requests`, draft page + values (2026-12-06) | Tie-in to approvals playbook |
-| **P3.06–P3.07** | Playbooks / requests | P3 | Not Started / Partial | Approvals, checklists on tasks | — |
+| **P3.04** | Workflow automation | P3 | **Done** | Designer UX + `schedule.cron` UTC sweeps (webhook actions, 2026-12-06) | New action types (backlog) |
+| **P3.05** | Page request forms | P3 | **Done** | Form, follow-up approval/publish + playbook task (2026-12-06) | Richer approver picker |
+| **P3.06–P3.07** | Playbooks / requests | P3 | Partial | Request playbook → task checklist (2026-12-06) | Full playbook library |
 | **P4–P8** | Platform & governance | P4–P8 | Mixed | See `IMPLEMENTATION_ROADMAP.md` phases 7–16 | Track when P1–P2 daily use is solid |
 
 ## Execution queue (after 2026-11-30)

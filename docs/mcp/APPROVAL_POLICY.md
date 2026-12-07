@@ -12,6 +12,8 @@
 
 Approval never grants permissions the requester did not already have. Delegated approval is **not** implemented.
 
+**Operator runbook (expiry, rollback expectations, live checklist):** [PHASE_6_5_OPERATOR_RUNBOOK.md](PHASE_6_5_OPERATOR_RUNBOOK.md).
+
 ## Failed commits (cross-system)
 
 Some handlers call **external systems** (e.g. Jira issue create) then persist in Raavi. These are **not** two-phase commits. If upstream succeeds and Raavi persist fails, the operation is **`Failed`**; the external artifact may exist without a Raavi link. **Re-commit** the same `operationId` after success is idempotent; after failure the requester must **prepare a new operation** (or fix via UI, e.g. link existing Jira issue). Operators should document pilot Jira orphan cleanup in runbooks — see [PHASE_4B_2_IMPLEMENTATION_REPORT.md](PHASE_4B_2_IMPLEMENTATION_REPORT.md).

@@ -1024,7 +1024,14 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             Keys(b);
             b.Property(x => x.FieldsJson).HasColumnType("nvarchar(max)");
             b.Property(x => x.Revision).IsConcurrencyToken();
+            b.Property(x => x.RequestFormApprovalNote).HasMaxLength(ApprovalRequest.MaxNoteLength);
+            b.Property(x => x.RequestFormApprovalUserIdsJson).HasColumnType("nvarchar(max)");
+            b.Property(x => x.RequestFormApprovalGroupIdsJson).HasColumnType("nvarchar(max)");
+            b.Property(x => x.RequestFormPlaybookJson).HasColumnType("nvarchar(max)");
             b.Ignore(x => x.Fields);
+            b.Ignore(x => x.RequestFormApprovalUserIds);
+            b.Ignore(x => x.RequestFormApprovalGroupIds);
+            b.Ignore(x => x.RequestFormPlaybookSteps);
             b.HasIndex(x => new { x.TenantId, x.SpaceId }).IsUnique();
             b.HasOne<Space>().WithMany().HasForeignKey(x => new { x.TenantId, x.SpaceId }).HasPrincipalKey(s => new { s.TenantId, s.Id }).OnDelete(DeleteBehavior.Cascade);
         });
@@ -1132,6 +1139,7 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             Keys(b);
             b.Property(x => x.Name).HasMaxLength(Workflow.MaxNameLength);
             b.Property(x => x.Trigger).HasMaxLength(64).IsUnicode(false);
+            b.Property(x => x.ScheduleCron).HasMaxLength(WorkflowCron.MaxLength).IsUnicode(false);
             b.Property(x => x.ConditionsJson).HasColumnType("nvarchar(max)");
             b.Property(x => x.ActionsJson).HasColumnType("nvarchar(max)");
             b.Property(x => x.ConditionsMatchAll).HasDefaultValue(true);

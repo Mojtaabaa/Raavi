@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 
 namespace Raavi.Wiki.Domain;
@@ -40,6 +41,46 @@ public static class PageCustomFieldRules
     {
         var map = values ?? new Dictionary<string, JsonElement>();
         return RequestFormFields(fields).Where(f => f.Required && !HasValue(f, map)).Select(f => f.Name).ToList();
+    }
+
+    /// <summary>Plain text appended to smart-search index chunks (P2.03b).</summary>
+    public static string FormatSearchText(IReadOnlyList<DbColumn> fields, IReadOnlyDictionary<string, JsonElement>? values)
+    {
+        if (fields.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var map = values ?? new Dictionary<string, JsonElement>();
+        var sb = new StringBuilder();
+        foreach (var col in fields)
+        {
+            if (!HasValue(col, map))
+            {
+                continue;
+            }
+
+            sb.Append(col.Name).Append(": ");
+            sb.Append(DisplaySearchValue(col, map)).Append('\n');
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+
+    private static string DisplaySearchValue(DbColumn col, IReadOnlyDictionary<string, JsonElement> values)
+    {
+        if (!values.TryGetValue(col.Id, out var v))
+        {
+            return string.Empty;
+        }
+
+        return col.Type switch
+        {
+            DbColumnType.Select => col.Options.FirstOrDefault(o => o.Id == v.GetString())?.Label ?? v.GetString() ?? string.Empty,
+            DbColumnType.Checkbox => v.ValueKind == JsonValueKind.True ? "true" : "false",
+            DbColumnType.Number => v.ValueKind == JsonValueKind.Number ? v.GetRawText() : string.Empty,
+            _ => v.ValueKind == JsonValueKind.String ? v.GetString() ?? string.Empty : v.GetRawText(),
+        };
     }
 
     /// <summary>Exact filter match (Select: option id; Checkbox: true/false; others: string form).</summary>

@@ -130,7 +130,19 @@ function isTaskTransitionPreview(preview: unknown): preview is { title?: string;
 }
 
 function isTaskCommentPreview(preview: unknown): preview is { title?: string; commentPlainText?: string } {
-  return typeof preview === 'object' && preview !== null && 'commentPlainText' in preview
+  return typeof preview === 'object' && preview !== null && 'commentPlainText' in preview && 'title' in preview && !('pageTitle' in preview)
+}
+
+function isPageCommentPreview(preview: unknown): preview is { pageTitle?: string; commentPlainText?: string; spaceKey?: string } {
+  return typeof preview === 'object' && preview !== null && 'commentPlainText' in preview && 'pageTitle' in preview
+}
+
+function isPageCustomFieldsPreview(preview: unknown): preview is { pageTitle?: string; spaceKey?: string; expectedRevision?: number; changes?: Record<string, { before?: unknown; after?: unknown }> } {
+  return typeof preview === 'object' && preview !== null && 'changes' in preview && 'pageTitle' in preview
+}
+
+function isPageAppendPreview(preview: unknown): preview is { pageTitle?: string; spaceKey?: string; expectedRevision?: number; appendedPlainText?: string; bodyPlainText?: { before?: string; after?: string } } {
+  return typeof preview === 'object' && preview !== null && 'appendedPlainText' in preview && 'pageTitle' in preview
 }
 
 function isTaskTimePreview(preview: unknown): preview is { title?: string; durationMinutes?: number; workDate?: string; description?: string } {
@@ -250,6 +262,33 @@ onMounted(refresh)
           <div v-else-if="isTaskTransitionPreview(data.preview)" class="preview-diff">
             <p><strong>{{ data.preview.title }}</strong></p>
             <p>{{ data.preview.fromStatus }} → {{ data.preview.toStatus }}</p>
+          </div>
+          <div v-else-if="isPageAppendPreview(data.preview)" class="preview-diff">
+            <p class="preview-meta">{{ t('agentApprovals.space') }}: {{ data.preview.spaceKey }} · {{ t('agentApprovals.revision') }} {{ data.preview.expectedRevision }}</p>
+            <p><strong>{{ data.preview.pageTitle }}</strong></p>
+            <p class="preview-label">{{ t('agentApprovals.appendBlock') }}</p>
+            <pre class="preview-text">{{ data.preview.appendedPlainText }}</pre>
+            <details v-if="data.preview.bodyPlainText">
+              <summary>{{ t('agentApprovals.bodyChange') }}</summary>
+              <p class="preview-label">{{ t('agentApprovals.before') }}</p>
+              <pre class="preview-text">{{ data.preview.bodyPlainText.before }}</pre>
+              <p class="preview-label">{{ t('agentApprovals.after') }}</p>
+              <pre class="preview-text">{{ data.preview.bodyPlainText.after }}</pre>
+            </details>
+          </div>
+          <div v-else-if="isPageCommentPreview(data.preview)" class="preview-diff">
+            <p v-if="data.preview.spaceKey" class="preview-meta">{{ t('agentApprovals.space') }}: {{ data.preview.spaceKey }}</p>
+            <p><strong>{{ data.preview.pageTitle }}</strong></p>
+            <pre class="preview-text">{{ data.preview.commentPlainText }}</pre>
+          </div>
+          <div v-else-if="isPageCustomFieldsPreview(data.preview)" class="preview-diff">
+            <p class="preview-meta">{{ t('agentApprovals.space') }}: {{ data.preview.spaceKey }} · {{ t('agentApprovals.revision') }} {{ data.preview.expectedRevision }}</p>
+            <p><strong>{{ data.preview.pageTitle }}</strong></p>
+            <ul class="gov-changes">
+              <li v-for="(chg, field) in data.preview.changes" :key="field">
+                {{ field }}: {{ chg.before ?? '—' }} → {{ chg.after ?? '—' }}
+              </li>
+            </ul>
           </div>
           <div v-else-if="isTaskCommentPreview(data.preview)" class="preview-diff">
             <p><strong>{{ data.preview.title }}</strong></p>

@@ -17,7 +17,7 @@ const space = (canAdminister: boolean) => ({ id: 's1', key: 'ENG', name: 'Engine
 const withEtag = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"r1"' } })
 
 const workflow = (over: Record<string, unknown> = {}) => ({
-  id: 'w1', spaceKey: 'ENG', spaceName: 'Engineering', name: 'RFC intake', enabled: true, trigger: 'content.created', staleDays: null,
+  id: 'w1', spaceKey: 'ENG', spaceName: 'Engineering', name: 'RFC intake', enabled: true, trigger: 'content.created', staleDays: null, scheduleCron: null,
   conditionsMatchAll: true,
   conditions: [{ field: 'Title', operator: 'StartsWith', value: 'rfc:' }],
   actions: [
@@ -145,6 +145,7 @@ describe('workflows', () => {
       enabled: true,
       trigger: 'content.created',
       staleDays: null,
+      scheduleCron: null,
       conditionsMatchAll: true,
       conditions: [{ field: 'Title', operator: 'Contains', value: 'RFC:' }],
       actions: [{ type: 'AddLabel', label: 'rfc', recipients: null, message: null, webhookId: null, approvalNote: null, approvalMode: null, approvalUserIds: null, approvalGroupIds: null }],

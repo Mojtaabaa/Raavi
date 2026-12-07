@@ -9,6 +9,9 @@ import {
   AGENT_OPERATION_CORE,
   toolsForProfile,
 } from './profiles.js'
+import { PROMPT_HUB_TOOLS } from './prompts/tools.js'
+import { EKOS_READ_TOOLS } from './ekos/tools.js'
+import { INBOX_READ_TOOLS } from './inbox/tools.js'
 
 describe('Phase 4 profiles', () => {
   it('GovernanceAgent includes governance and integration reads', () => {
@@ -27,7 +30,10 @@ describe('Phase 4 profiles', () => {
         INTEGRATION_READ_TOOLS.length +
         AGENT_OPERATION_CORE.length +
         GOVERNANCE_WRITE_TOOLS.length +
-        5,
+        5 +
+        PROMPT_HUB_TOOLS.length +
+        EKOS_READ_TOOLS.length +
+        INBOX_READ_TOOLS.length,
     )
   })
 
@@ -41,7 +47,14 @@ describe('Phase 4 profiles', () => {
     assert.ok(s.has('doc_vs_jira_coverage'))
     assert.equal(
       s.size,
-      KNOWLEDGE_READ_TOOLS.length + INTEGRATION_READ_TOOLS.length + AGENT_OPERATION_CORE.length + JIRA_WRITE_TOOLS.length + 1,
+      KNOWLEDGE_READ_TOOLS.length +
+        INTEGRATION_READ_TOOLS.length +
+        AGENT_OPERATION_CORE.length +
+        JIRA_WRITE_TOOLS.length +
+        1 +
+        PROMPT_HUB_TOOLS.length +
+        EKOS_READ_TOOLS.length +
+        INBOX_READ_TOOLS.length,
     )
   })
 })

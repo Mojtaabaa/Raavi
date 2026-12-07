@@ -11,6 +11,20 @@ Aligned with the implementation prompt; status as of 2026-11-28.
 | **4** | Governance + issue connectors | **4a** reads; **4b** page Jira; **4c** task Jira ([PHASE_4C_IMPLEMENTATION_REPORT.md](PHASE_4C_IMPLEMENTATION_REPORT.md)); live MCP E2E pre-production |
 | **5** | Composite workflows | **5a–5b done** — [PHASE_5_IMPLEMENTATION_REPORT.md](PHASE_5_IMPLEMENTATION_REPORT.md) (read + knowledge quality) |
 | **6** | MCP admin UI, analytics | **Done** (2026-11-29) — [PHASE_6_IMPLEMENTATION_REPORT.md](PHASE_6_IMPLEMENTATION_REPORT.md) |
+| **6.5** | Operator runbook, pre-production checklist | **Done** (2026-12-06) — [PHASE_6_5_CLOSURE.md](PHASE_6_5_CLOSURE.md) |
+| **7a** | Prompt Hub MCP tools | **Done** (2026-12-06) |
+| **7b** | EKOS read tools | **Done** (2026-12-06) |
+| **7c** | Captures, notifications, recent pages | **Done** (2026-12-06) |
+| **8** | Wiki custom fields + comment + append agent ops | **Done** (2026-12-06) |
+
+## Backlog (not scheduled)
+
+| Phase | Scope |
+|-------|--------|
+| **9** | Additional read composites (5c+), Prompt Hub orchestration helpers |
+| **10** | Publish / restrict / ACL-sensitive wiki agent ops |
+| **11** | MCP OAuth for remote clients (ADR-060 addendum) |
+| — | Native MCP `prompts/list`; `get_inbox_states`; task checklist agent writes |
 
 ## Phase 1 exit criteria
 

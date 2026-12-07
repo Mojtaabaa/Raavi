@@ -1,4 +1,7 @@
 import type { McpProfile } from './config.js'
+import { PROMPT_HUB_TOOLS } from './prompts/tools.js'
+import { EKOS_READ_TOOLS } from './ekos/tools.js'
+import { INBOX_READ_TOOLS } from './inbox/tools.js'
 
 export const AGENT_OPERATION_CORE = [
   'prepare_agent_operation',
@@ -7,7 +10,15 @@ export const AGENT_OPERATION_CORE = [
   'cancel_agent_operation',
 ] as const
 
-export const WIKI_WRITE_TOOLS = ['create_page', 'update_page', 'move_page', 'add_page_label'] as const
+export const WIKI_WRITE_TOOLS = [
+  'create_page',
+  'update_page',
+  'move_page',
+  'add_page_label',
+  'set_page_custom_fields',
+  'add_page_comment',
+  'append_to_page',
+] as const
 
 export const AGENT_WRITE_TOOLS = [...AGENT_OPERATION_CORE, ...WIKI_WRITE_TOOLS] as const
 
@@ -131,6 +142,9 @@ type McpToolName =
   | TaskJiraWriteTool
   | CompositeReadTool
   | AdminReadTool
+  | (typeof PROMPT_HUB_TOOLS)[number]
+  | (typeof EKOS_READ_TOOLS)[number]
+  | (typeof INBOX_READ_TOOLS)[number]
   | (typeof AGENT_OPERATION_CORE)[number]
   | (typeof WIKI_WRITE_TOOLS)[number]
 
@@ -147,21 +161,41 @@ const PROJECT_MANAGER_TOOLS = [
   ...PROJECT_MANAGER_COMPOSITES,
 ] as const
 
-const PROFILE_TOOLS: Record<McpProfile, readonly McpToolName[]> = {
-  KnowledgeReader: KNOWLEDGE_READ_TOOLS,
-  KnowledgeEditor: [...KNOWLEDGE_READ_TOOLS, ...AGENT_WRITE_TOOLS, ...GOVERNANCE_WRITE_TOOLS, 'page_knowledge_quality'],
+const PROFILE_TOOLS = {
+  KnowledgeReader: [...KNOWLEDGE_READ_TOOLS, ...PROMPT_HUB_TOOLS, ...EKOS_READ_TOOLS, ...INBOX_READ_TOOLS],
+  KnowledgeEditor: [
+    ...KNOWLEDGE_READ_TOOLS,
+    ...PROMPT_HUB_TOOLS,
+    ...EKOS_READ_TOOLS,
+    ...INBOX_READ_TOOLS,
+    ...AGENT_WRITE_TOOLS,
+    ...GOVERNANCE_WRITE_TOOLS,
+    'page_knowledge_quality',
+  ],
   DeveloperAgent: [
     ...KNOWLEDGE_READ_TOOLS,
+    ...PROMPT_HUB_TOOLS,
+    ...EKOS_READ_TOOLS,
+    ...INBOX_READ_TOOLS,
     ...INTEGRATION_READ_TOOLS,
     ...AGENT_OPERATION_CORE,
     ...JIRA_WRITE_TOOLS,
     'doc_vs_jira_coverage',
   ],
-  ProjectManager: PROJECT_MANAGER_TOOLS,
+  ProjectManager: [
+    ...PROJECT_MANAGER_TOOLS,
+    ...PROMPT_HUB_TOOLS,
+    'get_page_custom_fields',
+    'list_saved_searches',
+    ...INBOX_READ_TOOLS,
+  ],
   GovernanceAgent: [
     ...KNOWLEDGE_READ_TOOLS,
     ...GOVERNANCE_READ_TOOLS,
     ...INTEGRATION_READ_TOOLS,
+    ...PROMPT_HUB_TOOLS,
+    ...EKOS_READ_TOOLS,
+    ...INBOX_READ_TOOLS,
     ...AGENT_OPERATION_CORE,
     ...GOVERNANCE_WRITE_TOOLS,
     'review_knowledge_quality',
@@ -170,9 +204,10 @@ const PROFILE_TOOLS: Record<McpProfile, readonly McpToolName[]> = {
     'page_knowledge_quality',
     'batch_review_due_knowledge_quality',
   ],
-  AdminAgent: [...KNOWLEDGE_READ_TOOLS, ...GOVERNANCE_READ_TOOLS, ...ADMIN_READ_TOOLS],
-}
+  AdminAgent: [...KNOWLEDGE_READ_TOOLS, ...GOVERNANCE_READ_TOOLS, ...ADMIN_READ_TOOLS, ...PROMPT_HUB_TOOLS],
+} as const satisfies Record<McpProfile, readonly McpToolName[]>
 
 export function toolsForProfile(profile: McpProfile): Set<string> {
-  return new Set(PROFILE_TOOLS[profile] ?? KNOWLEDGE_READ_TOOLS)
+  const tools = PROFILE_TOOLS[profile as keyof typeof PROFILE_TOOLS] ?? KNOWLEDGE_READ_TOOLS
+  return new Set(tools as readonly string[])
 }

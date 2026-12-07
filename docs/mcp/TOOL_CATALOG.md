@@ -23,7 +23,34 @@ Conventions: `read` tools run in Phase 1 when marked **P1**; `write` tools requi
 | `update_page` | write | P2 | prepare `wiki.page.update` |
 | `move_page` | write | P2 | prepare `wiki.page.move` |
 | `add_page_label` | write | P2 | prepare `wiki.page.label.add` |
-| `append_to_page` | write | — | deferred (compose) |
+| `append_to_page` | write | **8b** | prepare `wiki.page.append` (plain text at end) |
+| `set_page_custom_fields` | write | **8** | prepare `wiki.page.custom_fields.set` |
+| `add_page_comment` | write | **8** | prepare `wiki.page.comment.add` |
+
+## Prompt Hub (Phase 7a — read)
+
+| Tool | Class | REST |
+|------|-------|------|
+| `list_prompts` | read | `GET /prompts?scope=&status=Published` |
+| `get_prompt` | read | `GET /prompts/{id}` |
+| `render_prompt` | read | `POST /prompts/{id}/render` (preview text; no AI execute) |
+
+## EKOS reads (Phase 7b)
+
+| Tool | Class | REST |
+|------|-------|------|
+| `list_knowledge_records` | read | `GET /knowledge-records?kind=` |
+| `get_knowledge_graph` | read | `GET /content/{id}/graph` |
+| `get_page_custom_fields` | read | `GET /content/{id}/custom-fields` |
+| `list_saved_searches` | read | `GET /me/saved-searches` |
+
+## Inbox / My Day (Phase 7c — read)
+
+| Tool | REST |
+|------|------|
+| `get_my_captures` | `GET /me/captures` |
+| `list_notifications` | `GET /notifications` |
+| `get_recent_pages` | `GET /me/recent-pages` |
 
 ## Tasks (Phase 3a — read)
 

@@ -12,14 +12,20 @@ import {
   TASK_WRITE_TOOLS,
   toolsForProfile,
 } from './profiles.js'
+import { PROMPT_HUB_TOOLS } from './prompts/tools.js'
+import { EKOS_READ_TOOLS } from './ekos/tools.js'
+import { INBOX_READ_TOOLS } from './inbox/tools.js'
 
 const PROJECT_MANAGER_COMPOSITE_COUNT = 2
+const PM_EKOS_EXTRA = 2
 
 describe('toolsForProfile', () => {
   it('KnowledgeReader includes all read tools', () => {
     const s = toolsForProfile('KnowledgeReader')
     for (const t of KNOWLEDGE_READ_TOOLS) assert.ok(s.has(t))
-    assert.equal(s.size, KNOWLEDGE_READ_TOOLS.length)
+    assert.equal(s.size, KNOWLEDGE_READ_TOOLS.length + PROMPT_HUB_TOOLS.length + EKOS_READ_TOOLS.length + INBOX_READ_TOOLS.length)
+    assert.ok(s.has('list_prompts'))
+    assert.ok(s.has('get_knowledge_graph'))
   })
 
   it('ProjectManager has task, calendar, integration reads and task Jira writes', () => {
@@ -35,7 +41,10 @@ describe('toolsForProfile', () => {
         CALENDAR_WRITE_TOOLS.length +
         INTEGRATION_READ_TOOLS.length +
         TASK_JIRA_WRITE_TOOLS.length +
-        PROJECT_MANAGER_COMPOSITE_COUNT,
+        PROJECT_MANAGER_COMPOSITE_COUNT +
+        PROMPT_HUB_TOOLS.length +
+        PM_EKOS_EXTRA +
+        INBOX_READ_TOOLS.length,
     )
   })
 
@@ -44,7 +53,14 @@ describe('toolsForProfile', () => {
     assert.ok(s.has('doc_vs_jira_coverage'))
     assert.equal(
       s.size,
-      KNOWLEDGE_READ_TOOLS.length + INTEGRATION_READ_TOOLS.length + AGENT_OPERATION_CORE.length + JIRA_WRITE_TOOLS.length + 1,
+      KNOWLEDGE_READ_TOOLS.length +
+        INTEGRATION_READ_TOOLS.length +
+        AGENT_OPERATION_CORE.length +
+        JIRA_WRITE_TOOLS.length +
+        1 +
+        PROMPT_HUB_TOOLS.length +
+        EKOS_READ_TOOLS.length +
+        INBOX_READ_TOOLS.length,
     )
   })
 })

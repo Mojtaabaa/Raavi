@@ -123,6 +123,13 @@ Smart search: collapsible filters, space facet chips, cross-link to classic wiki
 
 `UserNamedListGroupShares` + `groupIds` on `PUT /me/collections/{id}/shares`; members of shared groups see read-only collections.
 
+### P3.06 / P3.05b / P3.04b / P2.03b (2026-12-06)
+
+- **P3.05b:** optional approval or publish-request after page submit; `PageRequestFollowUpService`.
+- **P3.06:** playbook lines → linked task + checklist.
+- **P3.04b:** workflow trigger `schedule.cron` (UTC) + `CronSweepJob` every 15m (webhooks only).
+- **P2.03b:** custom field values appended to smart-search index text in `ContentIndexSource`.
+
 ### P3.05 — Page request forms on custom fields (2026-12-06)
 
 Space settings → Page fields: mark fields **on request form**, enable submissions. Members use **Submit request** in the space menu; `POST /spaces/{key}/page-requests` creates a **draft** page with validated custom values. Migration `PageRequestForm` on `SpacePageFieldSchemas`.
@@ -226,6 +233,20 @@ Home **روز من / My day**: overdue & due-today tasks, upcoming tasks, 7-day 
 - **Errors:** API `detail` surfaced when present; i18n for `feature.disabled`, `task.workflow.not_found`; **ErrorHelp** on task workflow tab.
 - **MCP:** `GET /api/v1/admin/mcp/gateway-status` probes `Raavi:Mcp:GatewayHealthUrl` (sandbox default `http://127.0.0.1:7823/health`); **MCP admin** UI section.
 - User guide (fa) + sandbox config synced.
+
+### MCP Phases 6.5–8 (2026-12-06)
+
+- **6.5:** [PHASE_6_5_OPERATOR_RUNBOOK.md](mcp/PHASE_6_5_OPERATOR_RUNBOOK.md), [PHASE_6_5_CLOSURE.md](mcp/PHASE_6_5_CLOSURE.md).
+- **7a:** MCP tools `list_prompts`, `get_prompt`, `render_prompt` → Prompt Hub REST.
+- **7b:** `list_knowledge_records`, `get_knowledge_graph`, `get_page_custom_fields`, `list_saved_searches`.
+- **7c:** `get_my_captures`, `list_notifications`, `get_recent_pages`.
+- **8:** Agent ops `wiki.page.custom_fields.set`, `wiki.page.comment.add`, `wiki.page.append` + MCP tools; `RaaviDocument.AppendPlainText`; Approval Center previews.
+
+### Release 0.30.11.14 — package (2026-12-06)
+
+Includes **0.30.11.13**. EKOS stage: **page custom fields**, **page request form** + **follow-up** (publish request, approval, playbook tasks), **workflow `schedule.cron`** (15‑minute sweep, webhook-only), **smart-search index** includes custom field text, knowledge-queue filters/sync, template library revisions, systems knowledge hub. Wiki migrations: `TemplateLibraryCategoryRevisions`, `PageCustomFields`, `PageRequestForm`, `PageRequestFollowUpAndWorkflowCron`, `PageRequestFollowUpSync`. Operator: `docs/deployment/RELEASE_0.30.11.14_UPGRADE_fa.md`; user guide footer **0.30.11.14**. Package built **2026-12-06**: `artifacts\raavi-0.30.11.14.zip` (~128 MB, 1202 files; `release.json` commit `cc017cf` — may include local uncommitted sources at build time). Backend: `dotnet build` OK; targeted PageRequest + Workflow domain tests green. Frontend: `npm run build` OK; Vitest 331+ passed (workflows + knowledge-records harness fix).
+
+**Last updated:** 2026-12-06 (release **0.30.11.14** — page fields, request form, cron workflows)
 
 ### Release 0.30.11.13 — package (2026-12-05)
 

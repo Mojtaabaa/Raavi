@@ -2596,11 +2596,31 @@ namespace Raavi.Wiki.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("RequestFormApprovalGroupIdsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("RequestFormApprovalNote")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("RequestFormApprovalUserIdsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<bool>("RequestFormEnabled")
                         .HasColumnType("bit");
 
                     b.Property<Guid?>("RequestFormParentId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RequestFormPlaybookJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("RequestFormRequestApproval")
+                        .HasColumnType("bit");
 
                     b.Property<int>("Revision")
                         .IsConcurrencyToken()
@@ -4929,6 +4949,11 @@ namespace Raavi.Wiki.Persistence.Migrations
                     b.Property<int>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("int");
+
+                    b.Property<string>("ScheduleCron")
+                        .HasMaxLength(100)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(100)");
 
                     b.Property<Guid>("SpaceId")
                         .HasColumnType("uniqueidentifier");

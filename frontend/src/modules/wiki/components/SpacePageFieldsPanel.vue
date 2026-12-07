@@ -5,6 +5,7 @@ import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import InputText from 'primevue/inputtext'
+import Textarea from 'primevue/textarea'
 import Message from 'primevue/message'
 import { wikiApi, type SpacePageFieldSchema } from '@/core/api/wiki'
 import type { ColumnType } from '@/core/api/databases'
@@ -22,6 +23,10 @@ const etag = ref<string | null>(null)
 const draft = ref<DraftCol[]>([])
 const requestFormEnabled = ref(false)
 const requestFormParentId = ref('')
+const requestApproval = ref(false)
+const approvalNote = ref('')
+const approvalUserIds = ref('')
+const playbookText = ref('')
 const busy = ref(false)
 const types: ColumnType[] = ['Text', 'Number', 'Date', 'Checkbox', 'Select', 'Url']
 
@@ -65,11 +70,29 @@ async function load() {
     draft.value = toDraft(r.value.fields)
     requestFormEnabled.value = r.value.requestForm.enabled
     requestFormParentId.value = r.value.requestForm.parentId ?? ''
+    requestApproval.value = r.value.requestForm.approval.enabled
+    approvalNote.value = r.value.requestForm.approval.note ?? ''
+    approvalUserIds.value = r.value.requestForm.approval.userIds.join('\n')
+    playbookText.value = r.value.requestForm.playbookSteps.join('\n')
   } catch (e) {
     fail(e)
   } finally {
     busy.value = false
   }
+}
+
+function parseGuidLines(text: string): string[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+}
+
+function parsePlaybook(text: string): string[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
 }
 
 onMounted(() => void load())
@@ -91,6 +114,10 @@ async function save() {
       requestForm: {
         enabled: requestFormEnabled.value,
         parentId: parent ? parent : null,
+        requestApproval: requestApproval.value,
+        approvalNote: approvalNote.value.trim() || null,
+        approvalUserIds: parseGuidLines(approvalUserIds.value),
+        playbookSteps: parsePlaybook(playbookText.value),
       },
     })
     schema.value = r.value
@@ -98,6 +125,10 @@ async function save() {
     draft.value = toDraft(r.value.fields)
     requestFormEnabled.value = r.value.requestForm.enabled
     requestFormParentId.value = r.value.requestForm.parentId ?? ''
+    requestApproval.value = r.value.requestForm.approval.enabled
+    approvalNote.value = r.value.requestForm.approval.note ?? ''
+    approvalUserIds.value = r.value.requestForm.approval.userIds.join('\n')
+    playbookText.value = r.value.requestForm.playbookSteps.join('\n')
     toast.add({ severity: 'success', summary: t('common.saved'), life: 2500 })
   } catch (e) {
     fail(e)
@@ -137,6 +168,22 @@ async function save() {
         <label class="parent-row">
           <span>{{ t('wiki.pageRequest.settingsParent') }}</span>
           <InputText v-model="requestFormParentId" input-id="request-form-parent" dir="ltr" :placeholder="t('wiki.pageRequest.settingsParentHint')" />
+        </label>
+        <label class="req-row">
+          <Checkbox v-model="requestApproval" binary input-id="request-form-approval" />
+          {{ t('wiki.pageRequest.settingsApproval') }}
+        </label>
+        <label class="parent-row">
+          <span>{{ t('wiki.pageRequest.settingsApprovalNote') }}</span>
+          <InputText v-model="approvalNote" input-id="request-form-approval-note" dir="auto" />
+        </label>
+        <label class="parent-row">
+          <span>{{ t('wiki.pageRequest.settingsApprovers') }}</span>
+          <Textarea v-model="approvalUserIds" input-id="request-form-approvers" rows="2" dir="ltr" :placeholder="t('wiki.pageRequest.settingsApproversHint')" />
+        </label>
+        <label class="parent-row">
+          <span>{{ t('wiki.pageRequest.settingsPlaybook') }}</span>
+          <Textarea v-model="playbookText" input-id="request-form-playbook" rows="4" dir="auto" :placeholder="t('wiki.pageRequest.settingsPlaybookHint')" />
         </label>
       </fieldset>
       <Button type="button" severity="secondary" outlined icon="pi pi-plus" :label="t('wiki.pageFields.add')" data-testid="add-page-field" @click="addField" />

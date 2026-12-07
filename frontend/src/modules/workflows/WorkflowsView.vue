@@ -55,6 +55,7 @@ const form = ref({
   enabled: true,
   trigger: 'content.created',
   staleDays: null as number | null,
+  scheduleCron: null as string | null,
   conditionsMatchAll: true,
   conditions: [] as WfCondition[],
   actions: [] as WfAction[],
@@ -73,7 +74,11 @@ let dragFrom: { kind: ReorderKind; index: number } | null = null
 
 const fail = (e: unknown) => toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 6000 })
 const isAdmin = computed(() => !!space.value?.rights.canAdminister)
-const triggerLabel = (tr: string, days: number | null = null) => (tr === 'content.stale' ? t('workflows.triggers.content_stale', { n: days ?? '…' }) : t(`workflows.triggers.${tr.replace('.', '_')}`))
+const triggerLabel = (tr: string, days: number | null = null, cron: string | null = null) => {
+  if (tr === 'content.stale') return t('workflows.triggers.content_stale', { n: days ?? '…' })
+  if (tr === 'schedule.cron') return t('workflows.triggers.schedule_cron', { cron: cron ?? '…' })
+  return t(`workflows.triggers.${tr.replace('.', '_')}`)
+}
 const showFlow = ref<string | null>(null)
 const when = (iso: string) => formatDate(iso, locale.locale, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -115,12 +120,13 @@ function openEditor(w: Workflow | null) {
       enabled: w.enabled,
       trigger: w.trigger,
       staleDays: w.staleDays,
+      scheduleCron: w.scheduleCron,
       conditionsMatchAll: w.conditionsMatchAll,
       conditions: w.conditions.map((c) => ({ ...c })),
       actions: w.actions.map((a) => ({ ...a })),
       elseActions: w.elseActions.map((a) => ({ ...a })),
     }
-    : { name: '', enabled: true, trigger: 'content.created', staleDays: null, conditionsMatchAll: true, conditions: [], actions: [emptyAction()], elseActions: [] }
+    : { name: '', enabled: true, trigger: 'content.created', staleDays: null, scheduleCron: null, conditionsMatchAll: true, conditions: [], actions: [emptyAction()], elseActions: [] }
   editing.value = true
   void loadWebhooks()
   void loadPageFields()
@@ -136,6 +142,13 @@ async function loadPageFields() {
 
 function triggerChanged() {
   form.value.staleDays = form.value.trigger === 'content.stale' ? (form.value.staleDays ?? 90) : null
+  form.value.scheduleCron = form.value.trigger === 'schedule.cron' ? (form.value.scheduleCron ?? '0 9 * * *') : null
+  if (form.value.trigger === 'schedule.cron') {
+    form.value.conditions = []
+    form.value.elseActions = []
+    form.value.actions = form.value.actions.filter((a) => a.type === 'CallWebhook')
+    if (form.value.actions.length === 0) form.value.actions = [{ ...emptyAction(), type: 'CallWebhook', label: null }]
+  }
   const allowed = new Set(fieldsForTrigger(form.value.trigger))
   form.value.conditions = form.value.conditions.filter((c) => allowed.has(c.field))
   for (const a of form.value.actions) {
@@ -273,6 +286,7 @@ const valid = computed(
   () =>
     form.value.name.trim() !== '' &&
     (form.value.trigger !== 'content.stale' || (!!form.value.staleDays && form.value.staleDays >= 1 && form.value.staleDays <= 3650)) &&
+    (form.value.trigger !== 'schedule.cron' || !!form.value.scheduleCron?.trim()) &&
     form.value.actions.length > 0 &&
     form.value.conditions.every((c) => conditionValueValid(c)) &&
     form.value.actions.every(actionValid) &&
@@ -288,6 +302,7 @@ async function save() {
     enabled: form.value.enabled,
     trigger: form.value.trigger,
     staleDays: form.value.trigger === 'content.stale' ? form.value.staleDays : null,
+    scheduleCron: form.value.trigger === 'schedule.cron' ? (form.value.scheduleCron?.trim() || null) : null,
     conditionsMatchAll: form.value.conditionsMatchAll,
     conditions: form.value.conditions.map((c) => ({ ...c, value: c.value.trim() })),
     actions: form.value.actions.map(serializeAction),
@@ -313,6 +328,7 @@ async function toggle(w: Workflow) {
       enabled: !w.enabled,
       trigger: w.trigger,
       staleDays: w.staleDays,
+      scheduleCron: w.scheduleCron,
       conditionsMatchAll: w.conditionsMatchAll,
       conditions: w.conditions,
       actions: w.actions,
@@ -380,7 +396,7 @@ function runHelpSteps(helpCode: string | null) {
         <div class="main">
           <strong dir="auto">{{ w.name }}</strong>
           <span class="state" :class="{ on: w.enabled }">{{ w.enabled ? t('workflows.enabled') : t('workflows.disabled') }}</span>
-          <span class="muted">{{ t('workflows.when') }} {{ triggerLabel(w.trigger, w.staleDays) }} · {{ t('workflows.summary', { conditions: w.conditions.length, actions: w.actions.length }) }}</span>
+          <span class="muted">{{ t('workflows.when') }} {{ triggerLabel(w.trigger, w.staleDays, w.scheduleCron) }} · {{ t('workflows.summary', { conditions: w.conditions.length, actions: w.actions.length }) }}</span>
         </div>
         <div class="buttons">
           <Button size="small" text :label="w.enabled ? t('workflows.turnOff') : t('workflows.turnOn')" data-testid="toggle-workflow" @click="toggle(w)" />
@@ -422,8 +438,13 @@ function runHelpSteps(helpCode: string | null) {
           <input id="wf-days" v-model.number="form.staleDays" type="number" min="1" max="3650" data-testid="wf-stale-days" />
           <p class="muted">{{ t('workflows.staleHint') }}</p>
         </template>
+        <template v-else-if="form.trigger === 'schedule.cron'">
+          <label for="wf-cron">{{ t('workflows.scheduleCron') }}</label>
+          <InputText id="wf-cron" v-model="form.scheduleCron" dir="ltr" maxlength="100" data-testid="wf-schedule-cron" />
+          <p class="muted">{{ t('workflows.scheduleCronHint') }}</p>
+        </template>
 
-        <fieldset>
+        <fieldset v-if="form.trigger !== 'schedule.cron'">
           <legend>{{ t('workflows.conditions') }}</legend>
           <div class="cond-mode">
             <label class="check"><input v-model="form.conditionsMatchAll" type="radio" :value="true" data-testid="wf-cond-all" /> {{ t('workflows.conditionsAll') }}</label>

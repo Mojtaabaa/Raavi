@@ -44,6 +44,17 @@ public sealed class ContentIndexSource(WikiDbContext db) : IContentIndexSource
             body = string.IsNullOrEmpty(body) ? comments : body + "\n\n" + comments;
         }
 
+        var schema = await db.SpacePageFieldSchemas.AsNoTracking().FirstOrDefaultAsync(s => s.SpaceId == node.SpaceId, cancellationToken).ConfigureAwait(false);
+        if (schema is not null)
+        {
+            var custom = await db.ContentPageCustomFields.AsNoTracking().FirstOrDefaultAsync(v => v.ContentId == contentId, cancellationToken).ConfigureAwait(false);
+            var cfText = PageCustomFieldRules.FormatSearchText(schema.Fields, custom?.Values);
+            if (!string.IsNullOrEmpty(cfText))
+            {
+                body = string.IsNullOrEmpty(body) ? cfText : body + "\n\n" + cfText;
+            }
+        }
+
         return new IndexablePage(node.Id, node.SpaceId, node.CurrentVersionId!.Value, node.Title, key, body, commentActivity);
     }
 

@@ -43,6 +43,7 @@ describe('knowledge records hub', () => {
       routes: [
         { path: '/decisions', name: 'decisions-hub', component: KnowledgeRecordsHubView, props: { recordKind: 'Decision' } },
         { path: '/incidents', name: 'incidents-hub', component: KnowledgeRecordsHubView, props: { recordKind: 'Incident' } },
+        { path: '/systems', name: 'systems-hub', component: KnowledgeRecordsHubView, props: { recordKind: 'System' } },
         { path: '/spaces/:key/pages/new', name: 'page-create', component: { template: '<div/>' } },
       ],
     })

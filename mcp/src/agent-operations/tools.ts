@@ -174,6 +174,86 @@ export function registerAgentOperationTools(server: McpServer, client: RaaviClie
     )
   }
 
+  if (ok('set_page_custom_fields')) {
+    server.registerTool(
+      'set_page_custom_fields',
+      {
+        description: 'Prepare updating custom page field values (wiki.page.custom_fields.set).',
+        inputSchema: {
+          pageId: z.string().uuid(),
+          values: z.record(z.unknown()).describe('Field key → JSON value'),
+        },
+      },
+      async ({ pageId, values }) => {
+        try {
+          const data = await client.request<unknown>('POST', '/api/v1/agent-operations/prepare', {
+            operationType: 'wiki.page.custom_fields.set',
+            channel: CHANNEL,
+            clientId: config.clientId,
+            arguments: { pageId, values },
+          })
+          return { content: [{ type: 'text', text: JSON.stringify({ success: true, data }, null, 2) }] }
+        } catch (e) {
+          return { content: [{ type: 'text', text: toolErrorText(e) }], isError: true }
+        }
+      },
+    )
+  }
+
+  if (ok('add_page_comment')) {
+    server.registerTool(
+      'add_page_comment',
+      {
+        description: 'Prepare adding a plain-text comment on a wiki page (wiki.page.comment.add).',
+        inputSchema: {
+          pageId: z.string().uuid(),
+          text: z.string().min(1).max(8000),
+        },
+      },
+      async ({ pageId, text }) => {
+        try {
+          const data = await client.request<unknown>('POST', '/api/v1/agent-operations/prepare', {
+            operationType: 'wiki.page.comment.add',
+            channel: CHANNEL,
+            clientId: config.clientId,
+            arguments: { pageId, text },
+          })
+          return { content: [{ type: 'text', text: JSON.stringify({ success: true, data }, null, 2) }] }
+        } catch (e) {
+          return { content: [{ type: 'text', text: toolErrorText(e) }], isError: true }
+        }
+      },
+    )
+  }
+
+  if (ok('append_to_page')) {
+    server.registerTool(
+      'append_to_page',
+      {
+        description:
+          'Prepare appending plain text to the end of a wiki page body (wiki.page.append). Title unchanged; approve then commit.',
+        inputSchema: {
+          pageId: z.string().uuid(),
+          text: z.string().min(1).max(8000),
+          changeSummary: z.string().max(500).optional(),
+        },
+      },
+      async ({ pageId, text, changeSummary }) => {
+        try {
+          const data = await client.request<unknown>('POST', '/api/v1/agent-operations/prepare', {
+            operationType: 'wiki.page.append',
+            channel: CHANNEL,
+            clientId: config.clientId,
+            arguments: { pageId, text, changeSummary: changeSummary ?? null },
+          })
+          return { content: [{ type: 'text', text: JSON.stringify({ success: true, data }, null, 2) }] }
+        } catch (e) {
+          return { content: [{ type: 'text', text: toolErrorText(e) }], isError: true }
+        }
+      },
+    )
+  }
+
   if (ok('create_page')) {
     server.registerTool(
       'create_page',

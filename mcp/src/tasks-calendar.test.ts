@@ -11,6 +11,8 @@ import {
   TASK_WRITE_TOOLS,
   toolsForProfile,
 } from './profiles.js'
+import { PROMPT_HUB_TOOLS } from './prompts/tools.js'
+import { INBOX_READ_TOOLS } from './inbox/tools.js'
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 
@@ -29,7 +31,10 @@ describe('Phase 3 profiles', () => {
         CALENDAR_WRITE_TOOLS.length +
         INTEGRATION_READ_TOOLS.length +
         TASK_JIRA_WRITE_TOOLS.length +
-        2,
+        2 +
+        PROMPT_HUB_TOOLS.length +
+        2 +
+        INBOX_READ_TOOLS.length,
     )
     assert.ok(!s.has('search_pages'))
     assert.ok(!s.has('create_page'))

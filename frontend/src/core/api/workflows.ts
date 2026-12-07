@@ -39,6 +39,8 @@ export interface Workflow {
   trigger: string
   /** Only for the `content.stale` trigger. */
   staleDays: number | null
+  /** UTC cron (five fields) for `schedule.cron`. */
+  scheduleCron: string | null
   conditionsMatchAll: boolean
   conditions: WfCondition[]
   actions: WfAction[]
@@ -54,6 +56,7 @@ export interface WorkflowInput {
   enabled: boolean
   trigger: string
   staleDays: number | null
+  scheduleCron: string | null
   conditionsMatchAll: boolean
   conditions: WfCondition[]
   actions: WfAction[]

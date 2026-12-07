@@ -36,9 +36,9 @@ public sealed class PageRequestTests(SqlServerFixture fx)
             values = new Dictionary<string, string> { [fieldId] = option! },
         }, withXsrf: true);
         Assert.Equal(HttpStatusCode.Created, submit.StatusCode);
-        var page = await ReadAsync(submit);
-        var pageId = page.GetProperty("id").GetGuid();
-        Assert.Equal("Access fix", page.GetProperty("title").GetString());
+        var body = await ReadAsync(submit);
+        var pageId = body.GetProperty("page").GetProperty("id").GetGuid();
+        Assert.Equal("Access fix", body.GetProperty("page").GetProperty("title").GetString());
 
         var values = await member.GetJsonAsync($"api/v1/content/{pageId}/custom-fields");
         Assert.Equal(option, values.GetProperty("values").GetProperty(fieldId).GetString());

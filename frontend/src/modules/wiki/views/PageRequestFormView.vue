@@ -45,12 +45,15 @@ async function submit() {
   if (!canSubmit.value || !title.value.trim()) return
   busy.value = true
   try {
-    const page = await wikiApi.submitPageRequest(ctx.space.value!.key, {
+    const res = await wikiApi.submitPageRequest(ctx.space.value!.key, {
       title: title.value.trim(),
       values: values.value,
     })
     toast.add({ severity: 'success', summary: t('wiki.pageRequest.submitted'), life: 3500 })
-    await router.push({ name: 'page-edit', params: { key: ctx.space.value!.key, id: page.id } })
+    if (res.followUp?.length) {
+      toast.add({ severity: 'info', summary: t('wiki.pageRequest.followUp'), detail: res.followUp.join(', '), life: 6000 })
+    }
+    await router.push({ name: 'page-edit', params: { key: ctx.space.value!.key, id: res.page.id } })
   } catch (e) {
     fail(e)
   } finally {

@@ -18,7 +18,11 @@ internal static class DbColumnDtoMapper
         new(c.Id, c.Name, c.Type.ToString(), c.Options.Select(o => new DbOptionDto(o.Id, o.Label)).ToArray(), c.Required, c.OnRequestForm);
 }
 
-public sealed record PageRequestFormDto(bool Enabled, Guid? ParentId, bool CanSubmit);
+public sealed record PageRequestApprovalDto(bool Enabled, string? Note, Guid[] UserIds, Guid[] GroupIds);
+
+public sealed record PageRequestFormDto(bool Enabled, Guid? ParentId, bool CanSubmit, PageRequestApprovalDto Approval, string[] PlaybookSteps);
+
+public sealed record SubmitPageRequestResultDto(PageDto Page, string[] FollowUp);
 
 public sealed record SpacePageFieldSchemaDto(
     string SpaceKey,
@@ -27,7 +31,14 @@ public sealed record SpacePageFieldSchemaDto(
     bool CanManage,
     PageRequestFormDto RequestForm);
 
-public sealed record PageRequestFormConfigRequest(bool? Enabled, Guid? ParentId);
+public sealed record PageRequestFormConfigRequest(
+    bool? Enabled,
+    Guid? ParentId,
+    bool? RequestApproval = null,
+    string? ApprovalNote = null,
+    Guid[]? ApprovalUserIds = null,
+    Guid[]? ApprovalGroupIds = null,
+    string[]? PlaybookSteps = null);
 
 public sealed record SubmitPageRequestBody(string Title, Guid? ParentId, Dictionary<string, JsonElement>? Values);
 
@@ -158,43 +169,57 @@ public sealed class PageCustomFieldService(WikiDbContext db, SpaceService spaces
             }
 
             schema.SetRequestForm(enabled, rf.ParentId, clock.UtcNow);
+            try
+            {
+                schema.SetRequestFollowUp(
+                    rf.RequestApproval ?? schema.RequestFormRequestApproval,
+                    rf.ApprovalNote ?? schema.RequestFormApprovalNote,
+                    rf.ApprovalUserIds,
+                    rf.ApprovalGroupIds,
+                    rf.PlaybookSteps,
+                    clock.UtcNow);
+            }
+            catch (DomainException ex)
+            {
+                return Result<SpacePageFieldSchemaDto>.Failure(MapDomain(ex));
+            }
         }
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Result<SpacePageFieldSchemaDto>.Success(ToSchemaDto(space, schema));
     }
 
-    public async Task<Result<PageDto>> SubmitPageRequestAsync(string spaceKey, SubmitPageRequestBody request, CancellationToken ct)
+    public async Task<Result<SubmitPageRequestResultDto>> SubmitPageRequestAsync(string spaceKey, SubmitPageRequestBody request, PageRequestFollowUpService followUp, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         var title = ContentNode.NormalizeTitle(request.Title);
         if (title.Length == 0)
         {
-            return Result<PageDto>.Failure(new Error("page_fields.request_title", "Enter a title for the request.", ErrorKind.Validation));
+            return Result<SubmitPageRequestResultDto>.Failure(new Error("page_fields.request_title", "Enter a title for the request.", ErrorKind.Validation));
         }
 
         var space = await spaces.LoadAsync(spaceKey, requireView: true, ct).ConfigureAwait(false);
         if (space is null)
         {
-            return Result<PageDto>.Failure(WikiErrors.SpaceNotFound);
+            return Result<SubmitPageRequestResultDto>.Failure(WikiErrors.SpaceNotFound);
         }
 
         if (!space.CanWrite(PermissionAction.Create))
         {
-            return Result<PageDto>.Failure(WikiErrors.Forbidden);
+            return Result<SubmitPageRequestResultDto>.Failure(WikiErrors.Forbidden);
         }
 
         var schema = await db.SpacePageFieldSchemas.AsNoTracking().FirstOrDefaultAsync(s => s.SpaceId == space.Space.Id, ct).ConfigureAwait(false);
         if (schema is null || !schema.RequestFormEnabled || PageCustomFieldRules.RequestFormFields(schema.Fields).Count == 0)
         {
-            return Result<PageDto>.Failure(RequestDisabled);
+            return Result<SubmitPageRequestResultDto>.Failure(RequestDisabled);
         }
 
         var values = request.Values ?? new Dictionary<string, JsonElement>();
         var missing = PageCustomFieldRules.MissingRequestFormNames(schema.Fields, values);
         if (missing.Count > 0)
         {
-            return Result<PageDto>.Failure(new Error(RequiredMissing.Code, $"{RequiredMissing.Message} ({string.Join(", ", missing)})", ErrorKind.Validation));
+            return Result<SubmitPageRequestResultDto>.Failure(new Error(RequiredMissing.Code, $"{RequiredMissing.Message} ({string.Join(", ", missing)})", ErrorKind.Validation));
         }
 
         var parentId = request.ParentId ?? schema.RequestFormParentId;
@@ -205,7 +230,7 @@ public sealed class PageCustomFieldService(WikiDbContext db, SpaceService spaces
             .ConfigureAwait(false);
         if (!created.IsSuccess)
         {
-            return created;
+            return Result<SubmitPageRequestResultDto>.Failure(created.Error!);
         }
 
         try
@@ -215,10 +240,11 @@ public sealed class PageCustomFieldService(WikiDbContext db, SpaceService spaces
         }
         catch (DomainException ex)
         {
-            return Result<PageDto>.Failure(MapDomain(ex));
+            return Result<SubmitPageRequestResultDto>.Failure(MapDomain(ex));
         }
 
-        return created;
+        var notes = await followUp.RunAsync(spaceKey, created.Value.Id, ct).ConfigureAwait(false);
+        return Result<SubmitPageRequestResultDto>.Success(new SubmitPageRequestResultDto(created.Value, notes.ToArray()));
     }
 
     public async Task<Result<ContentCustomFieldsDto>> GetValuesAsync(Guid contentId, CancellationToken ct)
@@ -331,7 +357,16 @@ public sealed class PageCustomFieldService(WikiDbContext db, SpaceService spaces
             fields.Select(DbColumnDtoMapper.ToDto).ToArray(),
             schema?.Revision ?? 0,
             space.CanAdminister,
-            new PageRequestFormDto(enabled, schema?.RequestFormParentId, canSubmit));
+            new PageRequestFormDto(
+                enabled,
+                schema?.RequestFormParentId,
+                canSubmit,
+                new PageRequestApprovalDto(
+                    schema?.RequestFormRequestApproval ?? false,
+                    string.IsNullOrWhiteSpace(schema?.RequestFormApprovalNote) ? null : schema.RequestFormApprovalNote,
+                    schema?.RequestFormApprovalUserIds.ToArray() ?? [],
+                    schema?.RequestFormApprovalGroupIds.ToArray() ?? []),
+                schema?.RequestFormPlaybookSteps.ToArray() ?? []));
     }
 
     private static ContentCustomFieldsDto ToValuesDto(

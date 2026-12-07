@@ -458,10 +458,19 @@ export interface PageFieldColumn extends DbColumn {
   onRequestForm?: boolean
 }
 
+export interface PageRequestApprovalConfig {
+  enabled: boolean
+  note: string | null
+  userIds: string[]
+  groupIds: string[]
+}
+
 export interface PageRequestFormConfig {
   enabled: boolean
   parentId: string | null
   canSubmit: boolean
+  approval: PageRequestApprovalConfig
+  playbookSteps: string[]
 }
 
 export interface SpacePageFieldSchema {
@@ -489,13 +498,26 @@ export interface SpacePageFieldSchemaInput {
     onRequestForm?: boolean
     options?: { id?: string; label: string }[]
   }[]
-  requestForm?: { enabled?: boolean; parentId?: string | null }
+  requestForm?: {
+    enabled?: boolean
+    parentId?: string | null
+    requestApproval?: boolean
+    approvalNote?: string | null
+    approvalUserIds?: string[]
+    approvalGroupIds?: string[]
+    playbookSteps?: string[]
+  }
 }
 
 export interface SubmitPageRequestBody {
   title: string
   parentId?: string | null
   values?: Record<string, CellValue>
+}
+
+export interface SubmitPageRequestResult {
+  page: Page
+  followUp: string[]
 }
 
 async function versioned<T>(p: Promise<{ data: T; etag: string | null }>): Promise<Versioned<T>> {
@@ -655,7 +677,7 @@ export const wikiApi = {
   updateSpacePageFields: (key: string, etag: string | null, body: SpacePageFieldSchemaInput) =>
     versioned(apiRequest<SpacePageFieldSchema>('PUT', `/spaces/${enc(key)}/page-fields`, body, { ifMatch: etag })),
   submitPageRequest: (key: string, body: SubmitPageRequestBody) =>
-    api<Page>('POST', `/spaces/${enc(key)}/page-requests`, body),
+    api<SubmitPageRequestResult>('POST', `/spaces/${enc(key)}/page-requests`, body),
   contentCustomFields: (id: string) => versioned(apiRequest<ContentCustomFields>('GET', `/content/${enc(id)}/custom-fields`)),
   updateContentCustomFields: (id: string, etag: string | null, body: { values: Record<string, CellValue> }) =>
     versioned(apiRequest<ContentCustomFields>('PUT', `/content/${enc(id)}/custom-fields`, body, { ifMatch: etag })),

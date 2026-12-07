@@ -73,3 +73,55 @@ public sealed class StaleSweep(WikiDbContext db, WorkflowEngine engine, IClock c
     internal static Guid EventId(Guid workflowId, Guid contentId, DateTimeOffset updatedAt) =>
         new(SHA256.HashData(Encoding.UTF8.GetBytes($"stale|{workflowId:N}|{contentId:N}|{updatedAt.UtcTicks}"))[..16]);
 }
+
+public sealed record CronSweepArgs(int Version = 1);
+
+public sealed class CronSweepJob(CronSweep sweep) : ITenantJob<CronSweepArgs>
+{
+    public const string RecurringJobId = "system:cron-workflow-sweep";
+
+    public Task ExecuteAsync(CronSweepArgs args, CancellationToken cancellationToken) => sweep.RunAsync(cancellationToken);
+}
+
+/// <summary>Evaluates enabled <c>schedule.cron</c> workflows every 15 minutes (UTC).</summary>
+public sealed class CronSweep(WikiDbContext db, WorkflowEngine engine, IClock clock)
+{
+    public const int MaxWorkflows = 100;
+
+    public async Task<int> RunAsync(CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+        var minute = new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, TimeSpan.Zero);
+        var workflows = await db.Workflows.Where(w => w.Enabled && w.Trigger == WorkflowTriggers.ScheduleCron && w.ScheduleCron != null)
+            .OrderBy(w => w.CreatedAt).Take(MaxWorkflows).ToListAsync(ct).ConfigureAwait(false);
+        var executed = 0;
+        foreach (var w in workflows)
+        {
+            if (w.ScheduleCron is null || !WorkflowCron.IsDue(w.ScheduleCron, minute))
+            {
+                continue;
+            }
+
+            var eventId = ScheduleEventId(w.Id, minute);
+            if (await db.WorkflowRuns.AsNoTracking().AnyAsync(r => r.WorkflowId == w.Id && r.EventId == eventId, ct).ConfigureAwait(false))
+            {
+                continue;
+            }
+
+            try
+            {
+                await engine.RunScheduleAsync(w, eventId, now, ct).ConfigureAwait(false);
+                executed++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                db.ChangeTracker.Clear();
+            }
+        }
+
+        return executed;
+    }
+
+    internal static Guid ScheduleEventId(Guid workflowId, DateTimeOffset minuteUtc) =>
+        new(SHA256.HashData(Encoding.UTF8.GetBytes($"cron|{workflowId:N}|{minuteUtc:yyyyMMddHHmm}"))[..16]);
+}

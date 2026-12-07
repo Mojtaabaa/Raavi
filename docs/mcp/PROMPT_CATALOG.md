@@ -1,10 +1,9 @@
 # Prompt catalog
 
-## Phase 1.1 status
+## Phase 7a status (2026-12-06)
 
-- **MCP prompts capability is not advertised** — `prompts/list` and `prompts/get` are **not implemented** on the server.
-- **No placeholder prompts** are registered.
-- Future work: map Prompt Hub REST (`GET /api/v1/prompt-hub/...`, ADR-052) to MCP `prompts/list` + `prompts/get` with the same permission model as the Raavi Prompt Library.
+- **MCP tools** `list_prompts`, `get_prompt`, `render_prompt` call Prompt Hub REST (`/api/v1/prompts`, ADR-052). `render_prompt` returns template text only; it does **not** call AI or record a use.
+- Native MCP `prompts/list` + `prompts/get` (protocol prompts) remain optional follow-up — tools are the supported path for agents today.
 
 MCP **prompts** (when implemented) are thin aliases over **Prompt Hub** (ADR-052). No standalone prompt database.
 
