@@ -260,7 +260,7 @@ Home **روز من / My day**: overdue & due-today tasks, upcoming tasks, 7-day 
 
 Includes **0.30.11.13**. EKOS stage: **page custom fields**, **page request form** + **follow-up** (publish request, approval, playbook tasks), **workflow `schedule.cron`** (15‑minute sweep, webhook-only), **smart-search index** includes custom field text, knowledge-queue filters/sync, template library revisions, systems knowledge hub. Wiki migrations: `TemplateLibraryCategoryRevisions`, `PageCustomFields`, `PageRequestForm`, `PageRequestFollowUpAndWorkflowCron`, `PageRequestFollowUpSync`. Operator: `docs/deployment/RELEASE_0.30.11.14_UPGRADE_fa.md`; user guide footer **0.30.11.14**. Package rebuilt **2026-12-07**: `artifacts\raavi-0.30.11.14.zip` (~128 MB, 1215 files; `release.json` commit `9d87b8b` — MCP phases 6.5–10, space playbook library, migration `SpaceRequestPlaybooks`). Backend: `dotnet build` OK; targeted PageRequest + Workflow domain tests green. Frontend: `npm run build` OK; Vitest 331+ passed (workflows + knowledge-records harness fix).
 
-**Last updated:** 2026-12-06 (release **0.30.11.14** — page fields, request form, cron workflows)
+**Last updated:** 2026-12-07 (release **0.30.11.14** — playbook library, MCP phase 10)
 
 ### Release 0.30.11.13 — package (2026-12-05)
 
