@@ -422,7 +422,13 @@ public static class TaskEndpoints
                 : expected.Error!.ToProblem();
         });
 
-        g.MapPost("/tasks/{id:guid}/complete", async (Guid id, TaskService svc, CancellationToken ct) => (await svc.SetDoneAsync(id, true, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        g.MapPost("/tasks/{id:guid}/complete", async (Guid id, TaskCommentBodyRequest body, TaskCollaborationService collab, TaskService svc, CancellationToken ct) =>
+        {
+            var comment = await collab.CreateCommentAsync(id, body, parentId: null, ct).ConfigureAwait(false);
+            return !comment.IsSuccess
+                ? comment.ToHttp()
+                : (await svc.SetDoneAsync(id, true, ct).ConfigureAwait(false)).ToHttp(Results.Ok);
+        });
         g.MapPost("/tasks/{id:guid}/reopen", async (Guid id, TaskService svc, CancellationToken ct) => (await svc.SetDoneAsync(id, false, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
         g.MapPost("/tasks/{id:guid}/archive", async (Guid id, TaskService svc, CancellationToken ct) =>
             (await svc.ArchiveAsync(id, restore: false, ct).ConfigureAwait(false)).ToHttp(Results.Ok));

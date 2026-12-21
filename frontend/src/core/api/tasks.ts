@@ -687,7 +687,7 @@ export const tasksApi = {
   bulk: (spaceKey: string, body: { operation: string; taskIds: string[]; priority?: string; toStatusId?: string; transitionKey?: string }) =>
     api<TaskBulkResult>('POST', `/spaces/${enc(spaceKey)}/tasks/bulk`, body),
   update: (task: Task, body: TaskInput) => apiRequest<Task>('PUT', `/tasks/${enc(task.id)}`, body, { ifMatch: `"r${task.revision}"` }).then((r) => r.data),
-  complete: (id: string) => api<Task>('POST', `/tasks/${enc(id)}/complete`),
+  complete: (id: string, body: RaaviDoc) => api<Task>('POST', `/tasks/${enc(id)}/complete`, { body }),
   reopen: (id: string) => api<Task>('POST', `/tasks/${enc(id)}/reopen`),
   archive: (id: string) => api<Task>('POST', `/tasks/${enc(id)}/archive`),
   restore: (id: string) => api<Task>('POST', `/tasks/${enc(id)}/restore`),

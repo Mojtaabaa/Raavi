@@ -29,7 +29,21 @@ public sealed class TaskGTests(SqlServerFixture fx)
         using (var c = await admin.PostAsync($"api/v1/spaces/{key}/tasks", new { title = "Done", priority = "Low" }))
         {
             var done = await ReadAsync(c);
-            using var complete = await admin.PostAsync($"api/v1/tasks/{done.GetProperty("id").GetGuid()}/complete", new { });
+            using var complete = await admin.PostAsync(
+                $"api/v1/tasks/{done.GetProperty("id").GetGuid()}/complete",
+                new
+                {
+                    body = new
+                    {
+                        schema = "raavi.doc",
+                        schemaVersion = 2,
+                        doc = new
+                        {
+                            type = "doc",
+                            content = new[] { new { type = "paragraph", content = new[] { new { type = "text", text = "Done" } } } },
+                        },
+                    },
+                });
             Assert.True(complete.IsSuccessStatusCode);
         }
 

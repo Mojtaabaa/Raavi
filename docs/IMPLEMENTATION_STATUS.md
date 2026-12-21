@@ -1,6 +1,10 @@
 # Implementation Status
 
-**Last updated:** 2026-12-21 (release 0.30.11.31)
+**Last updated:** 2026-12-21 (release 0.30.11.32)
+
+### 2026-12-21 — Release 0.30.11.32 (task complete comment + history tab)
+- Remove grid complete checkbox; mandatory completion comment API; assignees panel; History tab (activity/time).
+- Package `artifacts/raavi-0.30.11.32.zip`.
 
 ### 2026-12-21 — Release 0.30.11.31 (task modal UX + attachment count)
 - Task number badge in detail/grid; attachmentCount excludes soft-deleted; «تکمیل وظیفه»; modal footer layout.

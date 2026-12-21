@@ -19,6 +19,8 @@ import TaskLinkedJiraPanel from '@/modules/tasks/TaskLinkedJiraPanel.vue'
 import TaskAllocationEditor from '@/modules/tasks/TaskAllocationEditor.vue'
 import TaskTimePanel from '@/modules/tasks/TaskTimePanel.vue'
 import TaskAttachmentsPanel from '@/modules/tasks/TaskAttachmentsPanel.vue'
+import TaskHistoryPanel from '@/modules/tasks/TaskHistoryPanel.vue'
+import TaskPeoplePanel from '@/modules/tasks/TaskPeoplePanel.vue'
 import TaskCollaborationPanel from '@/modules/tasks/TaskCollaborationPanel.vue'
 import TaskWorkflowPanel from '@/modules/tasks/TaskWorkflowPanel.vue'
 import type {
@@ -114,20 +116,7 @@ const tab = ref(0)
     </TabPanel>
 
     <TabPanel value="people" :header="t('tasks.tabPeople')">
-      <ul v-if="form.assignees.length" class="assignees">
-        <li v-for="a in form.assignees" :key="a.userId" data-testid="task-assignee-row">
-          <span>{{ a.name }}</span>
-          <Select
-            :model-value="a.role"
-            :options="roleOptions"
-            option-label="label"
-            option-value="value"
-            @update:model-value="(v: TaskAssigneeRole) => emit('setAssigneeRole', a.userId, v)"
-          />
-          <Button text size="small" type="button" :label="t('tasks.unassign')" data-testid="task-unassign" @click="emit('dropAssignee', a.userId)" />
-        </li>
-      </ul>
-      <PrincipalPicker input-id="tab-assignee" users-only @pick="(p) => emit('pickAssignee', { userId: p.subjectId!, name: p.name })" />
+      <TaskPeoplePanel :task="task" @refreshed="(t) => emit('refreshed', t)" />
     </TabPanel>
 
     <TabPanel value="work" :header="t('tasks.tabWork')">
@@ -178,6 +167,10 @@ const tab = ref(0)
       :header="task.attachmentCount > 0 ? t('tasks.tabAttachmentsCount', { n: task.attachmentCount }) : t('tasks.tabAttachments')"
     >
       <TaskAttachmentsPanel :task-id="task.id" :can-edit="task.rights.canEdit" @refreshed="(t) => emit('refreshed', t)" />
+    </TabPanel>
+
+    <TabPanel value="history" :header="t('tasks.tabHistory')">
+      <TaskHistoryPanel :task-id="task.id" />
     </TabPanel>
 
     <TabPanel value="more" :header="t('tasks.tabMore')">

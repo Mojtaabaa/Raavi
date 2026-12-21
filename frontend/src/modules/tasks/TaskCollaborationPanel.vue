@@ -5,7 +5,6 @@ import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
 import {
   tasksApi,
-  type TaskActivity,
   type TaskComment,
   type TaskWatcher,
 } from '@/core/api/tasks'
@@ -26,7 +25,6 @@ const canComment = ref(false)
 const watching = ref(false)
 const watchers = ref<TaskWatcher[]>([])
 const canManageWatchers = ref(false)
-const activity = ref<TaskActivity[]>([])
 const loading = ref(true)
 const handoffOpen = ref(false)
 const handoffBody = ref('')
@@ -46,10 +44,9 @@ const fail = (e: unknown) => toast.add({ severity: 'error', summary: errorMessag
 async function load() {
   loading.value = true
   try {
-    const [c, w, act] = await Promise.all([
+    const [c, w] = await Promise.all([
       tasksApi.comments(props.taskId, { take: 30, sort: sortAsc.value ? 'asc' : 'desc' }),
       tasksApi.watchers(props.taskId),
-      tasksApi.activity(props.taskId, 30),
     ])
     comments.value = c.items
     total.value = c.total
@@ -58,7 +55,6 @@ async function load() {
     watchers.value = w.items
     canManageWatchers.value = w.canManage
     watching.value = w.watching
-    activity.value = act
   } catch (e) {
     fail(e)
   } finally {
@@ -177,14 +173,6 @@ function plain(c: TaskComment): string {
       </ul>
       <PrincipalPicker v-if="canManageWatchers" input-id="task-watcher" users-only data-testid="task-watcher-picker" @pick="onPickWatcher" />
 
-      <h4>{{ t('tasks.activity') }}</h4>
-      <p v-if="!activity.length" class="muted">{{ t('tasks.noActivity') }}</p>
-      <ul class="list" data-testid="task-activity">
-        <li v-for="e in activity" :key="e.id" class="item">
-          <span>{{ e.actorName ?? e.actorId }} · {{ e.kind }}</span>
-          <time class="muted">{{ d(e.occurredAt, 'short') }}</time>
-        </li>
-      </ul>
     </template>
 
     <AiHandoffDialog

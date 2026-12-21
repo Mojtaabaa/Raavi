@@ -307,6 +307,27 @@ function syncViewingTask(updated: Task) {
   tasks.value = tasks.value.map((x) => (x.id === updated.id ? updated : x))
 }
 
+function applyTaskRefresh(updated: Task) {
+  syncViewingTask(updated)
+  if (filter.value !== 'All' && updated.status !== filter.value) {
+    detailVisible.value = false
+    viewingTask.value = null
+    tasks.value = tasks.value.filter((x) => x.status === filter.value)
+  }
+}
+
+function onEditTaskRefreshed(t: Task) {
+  editing.value = t
+  tasks.value = tasks.value.map((x) => (x.id === t.id ? t : x))
+  const assignees = people(t).map((a) => ({
+    userId: a.userId,
+    name: a.name ?? '',
+    role: a.role as TaskAssigneeRole,
+    isPrimary: a.isPrimary,
+  }))
+  form.value.assignees = assignees
+}
+
 async function openTaskDetail(task: Task) {
   viewingTask.value = task
   detailVisible.value = true
@@ -323,17 +344,10 @@ function openEditFromDetail() {
 
 async function detailToggleComplete(done: boolean) {
   const task = viewingTask.value
-  if (!task) return
+  if (!task || done) return
   try {
-    const updated = await (done ? tasksApi.complete(task.id) : tasksApi.reopen(task.id))
-    tasks.value = tasks.value.map((x) => (x.id === updated.id ? updated : x))
-    if (filter.value !== 'All' && updated.status !== filter.value) {
-      detailVisible.value = false
-      viewingTask.value = null
-      tasks.value = tasks.value.filter((x) => x.status === filter.value)
-    } else {
-      syncViewingTask(updated)
-    }
+    const updated = await tasksApi.reopen(task.id)
+    applyTaskRefresh(updated)
   } catch (e) {
     fail(e)
     await load()
@@ -344,11 +358,6 @@ const moveOpen = ref(false)
 const moveTarget = ref<Task | null>(null)
 const moveCategoryId = ref<string | null>(null)
 const moveBusy = ref(false)
-
-function canToggleDone(task: Task) {
-  if (task.archivedAt) return false
-  return task.status === 'Open' ? task.rights.canComplete : (task.rights.canReopen ?? task.rights.canComplete)
-}
 
 function openMoveBoard(task: Task) {
   moveTarget.value = task
@@ -743,17 +752,6 @@ async function openInboxNativeTask(taskId: string) {
     void openTaskDetail(local ?? (await tasksApi.one(taskId)))
   } catch (e) {
     fail(e)
-  }
-}
-
-async function toggle(task: Task) {
-  try {
-    const updated = await (task.status === 'Open' ? tasksApi.complete(task.id) : tasksApi.reopen(task.id))
-    tasks.value = tasks.value.map((x) => (x.id === updated.id ? updated : x))
-    if (filter.value !== 'All') tasks.value = tasks.value.filter((x) => x.status === filter.value)
-  } catch (e) {
-    fail(e)
-    await load()
   }
 }
 
@@ -1206,7 +1204,6 @@ async function removeItem(itemId: string) {
             @click="bulkMode = !bulkMode; bulkIds = []"
           />
           <Button v-if="bulkMode && bulkIds.length" type="button" severity="secondary" :loading="bulkBusy" icon="pi pi-box" :label="t('tasks.bulkArchive')" data-testid="task-bulk-archive" @click="runBulk('archive')" />
-          <Button v-if="bulkMode && bulkIds.length" type="button" :loading="bulkBusy" icon="pi pi-check" :label="t('tasks.bulkComplete')" data-testid="task-bulk-complete" @click="runBulk('complete')" />
         </template>
       </div>
     </header>
@@ -1275,12 +1272,10 @@ async function removeItem(itemId: string) {
         :variant="spaceKey ? 'space' : 'inbox'"
         :bulk-mode="!!(spaceKey && bulkMode)"
         :bulk-ids="bulkIds"
-        :can-toggle-done="canToggleDone"
         :due-label="dueLabel"
         :primary-name="primaryName"
         @row-click="(task) => openTaskDetail(task)"
         @open="openTaskDetail"
-        @toggle="toggle"
         @handoff="openTaskHandoff"
         @move-board="openMoveBoard"
         @add-child="openAsChild"
@@ -1303,14 +1298,6 @@ async function removeItem(itemId: string) {
           data-testid="task-inbox-row"
         >
           <template v-if="item.task">
-            <Checkbox
-              :model-value="item.task.status === 'Done'"
-              binary
-              :disabled="!canToggleDone(item.task)"
-              :input-id="`t-${item.task.id}`"
-              v-tooltip.bottom="item.task.status === 'Open' ? t('tasks.tipComplete') : t('tasks.tipReopen')"
-              @update:model-value="toggle(item.task)"
-            />
             <div class="body">
               <button type="button" class="title title-open" dir="auto" :aria-label="t('tasks.openTask', { title: item.task.title })" @click="openTaskDetail(item.task)">
                 {{ item.task.title }}
@@ -1377,7 +1364,7 @@ async function removeItem(itemId: string) {
       @edit="openEditFromDetail"
       @handoff="viewingTask && openTaskHandoff(viewingTask)"
       @complete="detailToggleComplete"
-      @refreshed="syncViewingTask"
+      @refreshed="applyTaskRefresh"
     />
 
     <Dialog
@@ -1429,7 +1416,7 @@ async function removeItem(itemId: string) {
           @toggle-item="toggleItem"
           @toggle-required="toggleRequired"
           @remove-item="removeItem"
-          @refreshed="(t) => { editing = t; tasks = tasks.map((x) => (x.id === t.id ? t : x)) }"
+          @refreshed="onEditTaskRefreshed"
           @fail="fail"
         />
 

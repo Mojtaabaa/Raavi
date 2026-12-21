@@ -66,11 +66,10 @@ describe('tasks', () => {
     return wrapper
   }
 
-  it('"My tasks" lists assigned tasks across spaces, flags overdue ones and completes a task', async () => {
+  it('"My tasks" inbox grid lists tasks without a quick-complete checkbox', async () => {
     const f = fakeFetch({
       ...base,
       'GET /api/v1/tasks/mine/inbox': () => json(inbox([task('t1', 'Ship it', { dueDate: '2020-01-01', isOverdue: true }), task('t2', 'Write docs', { dueDate: '2099-05-06', spaceKey: 'OPS', spaceName: 'Operations' })])),
-      'POST /api/v1/tasks/t1/complete': () => json(task('t1', 'Ship it', { status: 'Done', completedAt: '2026-11-08T08:00:00Z' })),
     })
     const w = await open('/tasks', f)
 
@@ -80,14 +79,10 @@ describe('tasks', () => {
     const gridText = w.find('[data-testid="task-inbox-grid"]').text()
     expect(gridText).toContain('Ship it')
     expect(gridText).toContain('Overdue')
-    expect(gridText).toContain('Operations') // other spaces are named and linked
-    expect(w.find('[data-testid="new-task"]').exists()).toBe(false) // tasks are created inside a space
+    expect(gridText).toContain('Operations')
+    expect(w.find('[data-testid="new-task"]').exists()).toBe(false)
     expect(f.calls.find((c) => c.url.startsWith('/api/v1/tasks/mine/inbox'))!.url).toContain('status=Open')
-
-    await rows[0]!.find('input[type="checkbox"]').setValue(true)
-    await flushPromises()
-    expect(f.calls.some((c) => c.method === 'POST' && c.url === '/api/v1/tasks/t1/complete')).toBe(true)
-    expect(w.findAll('[data-testid="task-inbox-grid"] tbody tr')).toHaveLength(1) // the Open filter drops it
+    expect(w.findAll('[data-testid="task-inbox-grid"] tbody input[type="checkbox"]')).toHaveLength(0)
   })
 
   it('board view loads columns from the board API', async () => {
@@ -239,7 +234,7 @@ describe('tasks', () => {
     const peopleTab = [...document.body.querySelectorAll<HTMLElement>('[role="tab"]')].find((el) => el.textContent?.includes('People'))!
     peopleTab.click()
     await flushPromises()
-    expect(document.body.querySelectorAll('[data-testid="task-assignee-row"]')).toHaveLength(2)
+    expect(document.body.querySelectorAll('[data-testid="task-detail-assignee"]')).toHaveLength(2)
     const moreTab = [...document.body.querySelectorAll<HTMLElement>('[role="tab"]')].find((el) => el.textContent?.includes('More'))!
     moreTab.click()
     await flushPromises()
@@ -251,7 +246,7 @@ describe('tasks', () => {
     await flushPromises()
     document.body.querySelectorAll<HTMLButtonElement>('[data-testid="task-unassign"]')[0]!.click()
     await flushPromises()
-    document.body.querySelector<HTMLButtonElement>('[data-testid="save-task"]')!.click()
+    document.body.querySelector<HTMLButtonElement>('[data-testid="task-save-assignees"]')!.click()
     for (let i = 0; i < 3; i++) await flushPromises()
     const put = f.calls.find((c) => c.method === 'PUT' && c.url === '/api/v1/tasks/t2')!
     const body = put.body as { assignees: unknown; assigneeId: string | null }
@@ -268,8 +263,8 @@ describe('tasks', () => {
     const w = await open('/spaces/ENG/tasks', f)
     expect(w.find('[data-testid="new-task"]').exists()).toBe(false)
     const grid = w.get('[data-testid="task-inbox-grid"]')
-    const row = grid.find('tbody tr')
-    expect(row.find('input[type="checkbox"]').attributes('disabled')).toBeDefined()
+    expect(grid.find('tbody tr').exists()).toBe(true)
+    expect(grid.findAll('tbody input[type="checkbox"]')).toHaveLength(0)
     expect(grid.find('[data-testid="add-child"]').exists()).toBe(false)
     expect(grid.find('[data-testid="archive-task"]').exists()).toBe(false)
     expect(grid.find('button .pi-pencil').exists()).toBe(false)

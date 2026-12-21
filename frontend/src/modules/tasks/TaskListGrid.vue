@@ -14,7 +14,6 @@ defineProps<{
   variant: 'inbox' | 'space'
   bulkMode?: boolean
   bulkIds?: string[]
-  canToggleDone: (task: Task) => boolean
   dueLabel: (d: string | null) => string
   primaryName: (task: Task) => string | null
 }>()
@@ -22,7 +21,6 @@ defineProps<{
 const emit = defineEmits<{
   rowClick: [task: Task, event: Event]
   open: [task: Task]
-  toggle: [task: Task]
   handoff: [task: Task]
   moveBoard: [task: Task]
   addChild: [task: Task]
@@ -66,20 +64,6 @@ function onRowClick(event: { data: Task; originalEvent: Event }) {
           :aria-label="t('tasks.bulkSelect')"
           data-testid="task-bulk-pick"
           @update:model-value="emit('toggleBulk', data.id)"
-          @click.stop
-        />
-      </template>
-    </Column>
-    <Column :header="t('tasks.columnDone')" style="width: 3rem" :sortable="false">
-      <template #body="{ data }">
-        <Checkbox
-          :model-value="data.status === 'Done'"
-          binary
-          :disabled="!canToggleDone(data)"
-          :input-id="`t-${data.id}`"
-          :aria-label="t(data.status === 'Done' ? 'tasks.reopen' : 'tasks.complete', { title: data.title })"
-          v-tooltip.bottom="data.status === 'Open' ? t('tasks.tipComplete') : t('tasks.tipReopen')"
-          @update:model-value="emit('toggle', data)"
           @click.stop
         />
       </template>

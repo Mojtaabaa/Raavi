@@ -6,12 +6,14 @@ import Button from 'primevue/button'
 import Tag from 'primevue/tag'
 import TabView from 'primevue/tabview'
 import TabPanel from 'primevue/tabpanel'
-import UserAvatar from '@/app/UserAvatar.vue'
 import TaskRemindersPanel from '@/modules/tasks/TaskRemindersPanel.vue'
 import TaskRecurrencePanel from '@/modules/tasks/TaskRecurrencePanel.vue'
 import TaskRelatedPagesPanel from '@/modules/tasks/TaskRelatedPagesPanel.vue'
 import TaskLinkedJiraPanel from '@/modules/tasks/TaskLinkedJiraPanel.vue'
 import TaskAttachmentsPanel from '@/modules/tasks/TaskAttachmentsPanel.vue'
+import TaskHistoryPanel from '@/modules/tasks/TaskHistoryPanel.vue'
+import TaskPeoplePanel from '@/modules/tasks/TaskPeoplePanel.vue'
+import TaskCompleteDialog from '@/modules/tasks/TaskCompleteDialog.vue'
 import TaskCollaborationPanel from '@/modules/tasks/TaskCollaborationPanel.vue'
 import TaskWorkflowPanel from '@/modules/tasks/TaskWorkflowPanel.vue'
 import TaskTimePanel from '@/modules/tasks/TaskTimePanel.vue'
@@ -42,14 +44,17 @@ const { t, te } = useI18n()
 const locale = useLocaleStore()
 const tab = ref(0)
 const attachMounted = ref(false)
+const historyMounted = ref(false)
 const moreMounted = ref(false)
+const completeOpen = ref(false)
 const liveAttachmentCount = ref<number | null>(null)
 
 watch(
   () => [visible.value, props.task?.id, tab.value] as const,
   ([open, id, idx]) => {
     if (open && id && idx === 4) attachMounted.value = true
-    if (open && id && idx === 5) moreMounted.value = true
+    if (open && id && idx === 5) historyMounted.value = true
+    if (open && id && idx === 6) moreMounted.value = true
   },
 )
 
@@ -57,10 +62,16 @@ watch(visible, (open) => {
   if (!open) {
     tab.value = 0
     attachMounted.value = false
+    historyMounted.value = false
     moreMounted.value = false
+    completeOpen.value = false
     liveAttachmentCount.value = null
   }
 })
+
+function onCompleted(task: Task) {
+  emit('refreshed', task)
+}
 
 function attachmentCountDisplay(task: Task) {
   return liveAttachmentCount.value ?? task.attachmentCount
@@ -78,13 +89,6 @@ function dueLabel(d: string | null) {
   return d ? formatDate(`${d}T00:00:00Z`, locale.locale, { dateStyle: 'medium', timeZone: 'UTC' }) : '—'
 }
 
-function people(task: Task) {
-  return task.assignees?.length
-    ? task.assignees
-    : task.assigneeId
-      ? [{ userId: task.assigneeId, name: task.assigneeName, role: 'Responsible', isPrimary: true }]
-      : []
-}
 </script>
 
 <template>
@@ -182,14 +186,7 @@ function people(task: Task) {
         </TabPanel>
 
         <TabPanel value="people" :header="t('tasks.tabPeople')">
-          <ul v-if="people(task).length" class="people">
-            <li v-for="a in people(task)" :key="`${a.userId}-${a.role}`" data-testid="task-detail-assignee">
-              <UserAvatar :user-id="a.userId" :name="a.name" :size="28" />
-              <span>{{ a.name }}</span>
-              <Tag severity="secondary" :value="te(`tasks.role${a.role}`) ? t(`tasks.role${a.role}`) : a.role" />
-            </li>
-          </ul>
-          <p v-else class="muted">{{ t('tasks.detailUnassigned') }}</p>
+          <TaskPeoplePanel :task="task" @refreshed="(t) => emit('refreshed', t)" />
         </TabPanel>
 
         <TabPanel value="work" :header="t('tasks.tabWork')">
@@ -228,8 +225,13 @@ function people(task: Task) {
           <p v-else class="muted">{{ t('common.loading') }}</p>
         </TabPanel>
 
+        <TabPanel value="history" :header="t('tasks.tabHistory')">
+          <TaskHistoryPanel v-if="historyMounted || tab === 5" :task-id="task.id" />
+          <p v-else class="muted">{{ t('common.loading') }}</p>
+        </TabPanel>
+
         <TabPanel value="more" :header="t('tasks.tabMore')">
-          <template v-if="moreMounted || tab === 5">
+          <template v-if="moreMounted || tab === 6">
             <TaskRelatedPagesPanel
               v-if="spaceKey || task.spaceKey"
               :task="task"
@@ -244,6 +246,8 @@ function people(task: Task) {
         </TabPanel>
       </TabView>
     </div>
+
+    <TaskCompleteDialog v-model:visible="completeOpen" :task="task" @completed="onCompleted" @fail="() => undefined" />
 
     <template #footer>
       <div v-if="task" class="foot">
@@ -274,7 +278,7 @@ function people(task: Task) {
             icon="pi pi-check"
             :label="t('tasks.markDone')"
             data-testid="task-detail-complete"
-            @click="emit('complete', true)"
+            @click="completeOpen = true"
           />
           <Button
             v-else-if="task.rights.canReopen && task.status === 'Done'"
@@ -383,19 +387,6 @@ function people(task: Task) {
 }
 .pre {
   white-space: pre-wrap;
-}
-.people {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--raavi-space-2);
-}
-.people li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--raavi-space-2);
 }
 .simple-list {
   margin: 0 0 var(--raavi-space-2);

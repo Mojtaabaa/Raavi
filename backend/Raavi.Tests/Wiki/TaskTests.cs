@@ -75,7 +75,7 @@ public sealed class TaskTests(SqlServerFixture fx)
         }
 
         // Done tasks sort after open ones and can be filtered.
-        using (var done = await admin.PostAsync($"api/v1/tasks/{Id(soon)}/complete"))
+        using (var done = await admin.PostAsync($"api/v1/tasks/{Id(soon)}/complete", CompleteRequest()))
         {
             Assert.Equal("Done", (await ReadAsync(done)).GetProperty("status").GetString());
         }
@@ -116,12 +116,12 @@ public sealed class TaskTests(SqlServerFixture fx)
             Assert.Equal(HttpStatusCode.Forbidden, create.StatusCode);
         }
 
-        using (var done = await viewer.PostAsync($"api/v1/tasks/{Id(mine)}/complete"))
+        using (var done = await viewer.PostAsync($"api/v1/tasks/{Id(mine)}/complete", CompleteRequest()))
         {
             Assert.Equal("Done", (await ReadAsync(done)).GetProperty("status").GetString());
         }
 
-        using (var other = await viewer.PostAsync($"api/v1/tasks/{Id(notMine)}/complete"))
+        using (var other = await viewer.PostAsync($"api/v1/tasks/{Id(notMine)}/complete", CompleteRequest()))
         {
             Assert.Equal(HttpStatusCode.Forbidden, other.StatusCode);
         }
@@ -284,7 +284,7 @@ public sealed class TaskTests(SqlServerFixture fx)
         Assert.Equal(JsonValueKind.Null, parent.GetProperty("actualSpentMinutes").ValueKind);
 
         await CreateTaskAsync(admin, key, new { title = "Child", parentTaskId = Id(parent) });
-        using (var blocked = await admin.PostAsync($"api/v1/tasks/{Id(parent)}/complete"))
+        using (var blocked = await admin.PostAsync($"api/v1/tasks/{Id(parent)}/complete", CompleteRequest()))
         {
             await Browser.AssertStatusAsync(blocked, HttpStatusCode.Conflict, "task.open_children");
         }
@@ -307,7 +307,7 @@ public sealed class TaskTests(SqlServerFixture fx)
             Assert.False(body.GetProperty("blockCompleteWhenOpenChildren").GetBoolean());
         }
 
-        using (var done = await admin.PostAsync($"api/v1/tasks/{Id(parent)}/complete"))
+        using (var done = await admin.PostAsync($"api/v1/tasks/{Id(parent)}/complete", CompleteRequest()))
         {
             Assert.Equal("Done", (await ReadAsync(done)).GetProperty("status").GetString());
         }
@@ -431,7 +431,7 @@ public sealed class TaskTests(SqlServerFixture fx)
         Assert.Equal(1, (await admin.GetJsonAsync($"api/v1/tasks/{Id(parent)}")).GetProperty("childCount").GetInt32());
         Assert.Equal(1, (await admin.GetJsonAsync($"api/v1/tasks/{Id(parent)}")).GetProperty("openChildCount").GetInt32());
 
-        using (var blockedKids = await admin.PostAsync($"api/v1/tasks/{Id(parent)}/complete"))
+        using (var blockedKids = await admin.PostAsync($"api/v1/tasks/{Id(parent)}/complete", CompleteRequest()))
         {
             await Browser.AssertStatusAsync(blockedKids, HttpStatusCode.Conflict, "task.open_children");
         }
@@ -452,7 +452,7 @@ public sealed class TaskTests(SqlServerFixture fx)
         var item = await ReadAsync(await admin.PostAsync($"api/v1/task-checklists/{list.GetProperty("id").GetGuid()}/items", new { title = "Sign-off", isRequired = true }));
         Assert.True(item.GetProperty("isRequired").GetBoolean());
 
-        using (var blockedMandatory = await admin.PostAsync($"api/v1/tasks/{Id(parent)}/complete"))
+        using (var blockedMandatory = await admin.PostAsync($"api/v1/tasks/{Id(parent)}/complete", CompleteRequest()))
         {
             await Browser.AssertStatusAsync(blockedMandatory, HttpStatusCode.Conflict, "task.mandatory_incomplete");
         }
@@ -462,11 +462,13 @@ public sealed class TaskTests(SqlServerFixture fx)
             Assert.True((await ReadAsync(doneItem)).GetProperty("isDone").GetBoolean());
         }
 
-        using (var done = await admin.PostAsync($"api/v1/tasks/{Id(parent)}/complete"))
+        using (var done = await admin.PostAsync($"api/v1/tasks/{Id(parent)}/complete", CompleteRequest()))
         {
             Assert.Equal("Done", (await ReadAsync(done)).GetProperty("status").GetString());
         }
     }
+
+    private static object CompleteRequest(string text = "Completed.") => new { body = CommentBody(text) };
 
     private static object CommentBody(string text, params (Guid Id, string Label)[] mentions) => new
     {
@@ -879,7 +881,7 @@ public sealed class TaskTests(SqlServerFixture fx)
         Assert.True(created.TryGetProperty("workflowStatus", out var openWs));
         Assert.Equal("open", openWs.GetProperty("key").GetString());
 
-        using var done = await admin.PostAsync($"api/v1/tasks/{Id(created)}/complete");
+        using var done = await admin.PostAsync($"api/v1/tasks/{Id(created)}/complete", CompleteRequest());
         var body = await ReadAsync(done);
         Assert.Equal("Done", body.GetProperty("status").GetString());
         Assert.Equal("done", body.GetProperty("workflowStatus").GetProperty("key").GetString());
@@ -1012,7 +1014,7 @@ public sealed class TaskTests(SqlServerFixture fx)
         var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
         var openTask = await CreateTaskAsync(admin, key, new { title = "On the board" });
         var doneTask = await CreateTaskAsync(admin, key, new { title = "Already done" });
-        using (var complete = await admin.PostAsync($"api/v1/tasks/{Id(doneTask)}/complete"))
+        using (var complete = await admin.PostAsync($"api/v1/tasks/{Id(doneTask)}/complete", CompleteRequest()))
         {
             await ReadAsync(complete);
         }

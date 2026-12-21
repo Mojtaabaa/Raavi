@@ -1,9 +1,10 @@
 # یادداشت‌های انتشار (فارسی)
 
-آخرین نسخه: **[0.30.11.31](RELEASE_0.30.11.31_UPGRADE_fa.md)** (۱۴۰۴/۰۹/۳۰) — شماره وظیفه، شمارش ضمیمه، تکمیل وظیفه.
+آخرین نسخه: **[0.30.11.32](RELEASE_0.30.11.32_UPGRADE_fa.md)** (۱۴۰۴/۰۹/۳۰) — تکمیل با کامنت، سوابق، انتساب.
 
 **مایگریشن TM2:** [TM2_DATABASE_UPGRADE_fa.md](TM2_DATABASE_UPGRADE_fa.md)
 
+| 0.30.11.32 | [RELEASE_0.30.11.32_UPGRADE_fa.md](RELEASE_0.30.11.32_UPGRADE_fa.md) — کامنت اجباری، تب سوابق، انتساب |
 | 0.30.11.31 | [RELEASE_0.30.11.31_UPGRADE_fa.md](RELEASE_0.30.11.31_UPGRADE_fa.md) — TASK-n، ضمیمه، footer مدال |
 | 0.30.11.30 | [RELEASE_0.30.11.30_UPGRADE_fa.md](RELEASE_0.30.11.30_UPGRADE_fa.md) — تب ضمایم، پیش‌نمایش/دانلود |
 | 0.30.11.29 | [RELEASE_0.30.11.29_UPGRADE_fa.md](RELEASE_0.30.11.29_UPGRADE_fa.md) — پاک‌سازی فیلتر، نمودار وضعیت، polish |
