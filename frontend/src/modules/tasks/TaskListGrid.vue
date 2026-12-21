@@ -93,9 +93,9 @@ function onRowClick(event: { data: Task; originalEvent: Event }) {
         <span v-else class="muted">—</span>
       </template>
     </Column>
-    <Column field="displayNumber" :header="t('tasks.number')" sortable style="width: 6.5rem">
+    <Column field="displayNumber" :header="t('tasks.number')" sortable style="width: 7.25rem">
       <template #body="{ data }">
-        <span class="task-key muted" dir="ltr">{{ data.displayNumber }}</span>
+        <span class="task-key" dir="ltr" :title="data.displayNumber">{{ data.displayNumber }}</span>
       </template>
     </Column>
     <Column field="title" :header="t('tasks.title')" sortable>
@@ -264,5 +264,21 @@ function onRowClick(event: { data: Task; originalEvent: Event }) {
 .attach-n {
   font-size: 0.8rem;
   font-weight: 600;
+}
+.task-key {
+  display: inline-block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  padding: 0.15rem 0.4rem;
+  border-radius: var(--raavi-radius-sm);
+  border: 1px solid var(--raavi-border);
+  background: var(--raavi-hover);
+  color: var(--raavi-text);
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

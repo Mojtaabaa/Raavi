@@ -1468,7 +1468,7 @@ public sealed class TaskService(
             });
 
         var attachmentCounts = await db.TaskAttachments.AsNoTracking()
-            .Where(a => ids.Contains(a.TaskId))
+            .Where(a => ids.Contains(a.TaskId) && a.DeletedAt == null)
             .GroupBy(a => a.TaskId)
             .Select(g => new { TaskId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.TaskId, x => x.Count, ct).ConfigureAwait(false);

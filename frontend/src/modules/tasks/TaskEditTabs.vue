@@ -18,6 +18,7 @@ import TaskRelatedPagesPanel from '@/modules/tasks/TaskRelatedPagesPanel.vue'
 import TaskLinkedJiraPanel from '@/modules/tasks/TaskLinkedJiraPanel.vue'
 import TaskAllocationEditor from '@/modules/tasks/TaskAllocationEditor.vue'
 import TaskTimePanel from '@/modules/tasks/TaskTimePanel.vue'
+import TaskAttachmentsPanel from '@/modules/tasks/TaskAttachmentsPanel.vue'
 import TaskCollaborationPanel from '@/modules/tasks/TaskCollaborationPanel.vue'
 import TaskWorkflowPanel from '@/modules/tasks/TaskWorkflowPanel.vue'
 import type {
@@ -170,6 +171,13 @@ const tab = ref(0)
         <InputText v-model="newChecklistTitle" :placeholder="t('tasks.checklistTitle')" />
         <Button type="button" :label="t('tasks.addChecklist')" @click="emit('addChecklist')" />
       </div>
+    </TabPanel>
+
+    <TabPanel
+      value="attachments"
+      :header="task.attachmentCount > 0 ? t('tasks.tabAttachmentsCount', { n: task.attachmentCount }) : t('tasks.tabAttachments')"
+    >
+      <TaskAttachmentsPanel :task-id="task.id" :can-edit="task.rights.canEdit" @refreshed="(t) => emit('refreshed', t)" />
     </TabPanel>
 
     <TabPanel value="more" :header="t('tasks.tabMore')">

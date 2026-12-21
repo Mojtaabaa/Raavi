@@ -645,6 +645,10 @@ public sealed class TaskTests(SqlServerFixture fx)
             Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
         }
 
+        Assert.Equal(2, (await admin.GetJsonAsync($"api/v1/tasks/{taskId}/attachments")).GetArrayLength());
+        var taskRow = await admin.GetJsonAsync($"api/v1/tasks/{taskId}");
+        Assert.Equal(2, taskRow.GetProperty("attachmentCount").GetInt32());
+
         // Tenant isolation: foreign tenant cannot see the task or attachment.
         var (_, otherAdmin, _) = await _kit.Identity.TenantWithAdminAsync();
         using (var hide = await otherAdmin.GetAsync($"api/v1/tasks/{taskId}/comments"))

@@ -1,9 +1,11 @@
 # یادداشت‌های انتشار (فارسی)
 
-آخرین نسخه: **[0.30.11.29](RELEASE_0.30.11.29_UPGRADE_fa.md)** (۱۴۰۴/۰۹/۳۰) — فیلترها، نمودار باز/انجام، UX فهرست وظایف.
+آخرین نسخه: **[0.30.11.31](RELEASE_0.30.11.31_UPGRADE_fa.md)** (۱۴۰۴/۰۹/۳۰) — شماره وظیفه، شمارش ضمیمه، تکمیل وظیفه.
 
 **مایگریشن TM2:** [TM2_DATABASE_UPGRADE_fa.md](TM2_DATABASE_UPGRADE_fa.md)
 
+| 0.30.11.31 | [RELEASE_0.30.11.31_UPGRADE_fa.md](RELEASE_0.30.11.31_UPGRADE_fa.md) — TASK-n، ضمیمه، footer مدال |
+| 0.30.11.30 | [RELEASE_0.30.11.30_UPGRADE_fa.md](RELEASE_0.30.11.30_UPGRADE_fa.md) — تب ضمایم، پیش‌نمایش/دانلود |
 | 0.30.11.29 | [RELEASE_0.30.11.29_UPGRADE_fa.md](RELEASE_0.30.11.29_UPGRADE_fa.md) — پاک‌سازی فیلتر، نمودار وضعیت، polish |
 | 0.30.11.28 | [RELEASE_0.30.11.28_UPGRADE_fa.md](RELEASE_0.30.11.28_UPGRADE_fa.md) — ضمیمه، گردش‌کار، داشبورد، sentinel |
 | 0.30.11.27 | [RELEASE_0.30.11.27_UPGRADE_fa.md](RELEASE_0.30.11.27_UPGRADE_fa.md) — KPI کلیک‌پذیر، grid فضا+کارتابل، debounce |

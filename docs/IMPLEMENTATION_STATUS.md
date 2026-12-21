@@ -1,6 +1,14 @@
 # Implementation Status
 
-**Last updated:** 2026-12-21 (release 0.30.11.29)
+**Last updated:** 2026-12-21 (release 0.30.11.31)
+
+### 2026-12-21 — Release 0.30.11.31 (task modal UX + attachment count)
+- Task number badge in detail/grid; attachmentCount excludes soft-deleted; «تکمیل وظیفه»; modal footer layout.
+- Package `artifacts/raavi-0.30.11.31.zip`.
+
+### 2026-12-21 — Release 0.30.11.30 (task attachments tab)
+- Dedicated attachments tab in task detail/edit; preview by type; download-only for non-previewable files.
+- Package `artifacts/raavi-0.30.11.30.zip`.
 
 ### 2026-12-21 — Release 0.30.11.29 (tasks KPI polish)
 - Clear list filters; open/done split on KPI bar; grid loading state; attachment KPI jumps to More tab in detail modal.

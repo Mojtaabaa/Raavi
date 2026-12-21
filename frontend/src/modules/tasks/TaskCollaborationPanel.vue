@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
 import {
   tasksApi,
   type TaskActivity,
-  type TaskAttachment,
   type TaskComment,
   type TaskWatcher,
 } from '@/core/api/tasks'
@@ -15,8 +14,6 @@ import { errorMessage } from '@/core/api/errors'
 import CommentComposer from '@/modules/wiki/comments/CommentComposer.vue'
 import PrincipalPicker from '@/modules/wiki/components/PrincipalPicker.vue'
 import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
-import AttachmentInlinePreview from '@/core/components/AttachmentInlinePreview.vue'
-import { attachmentPreviewKind } from '@/core/media/attachmentPreview'
 import { docToPlainText } from '@/modules/handoff/services/contentPrep'
 
 const props = defineProps<{ taskId: string; taskTitle?: string | null; spaceKey?: string | null; canEdit?: boolean }>()
@@ -27,7 +24,6 @@ const comments = ref<TaskComment[]>([])
 const total = ref(0)
 const canComment = ref(false)
 const watching = ref(false)
-const attachments = ref<TaskAttachment[]>([])
 const watchers = ref<TaskWatcher[]>([])
 const canManageWatchers = ref(false)
 const activity = ref<TaskActivity[]>([])
@@ -42,20 +38,16 @@ function openCommentHandoff(c: TaskComment) {
   handoffOpen.value = true
 }
 const busy = ref(false)
-const uploading = ref(false)
-const canUpload = computed(() => canComment.value || !!props.canEdit)
 const sortAsc = ref(false)
 const composer = ref<InstanceType<typeof CommentComposer> | null>(null)
-const fileInput = ref<HTMLInputElement | null>(null)
 
 const fail = (e: unknown) => toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 6000 })
 
 async function load() {
   loading.value = true
   try {
-    const [c, a, w, act] = await Promise.all([
+    const [c, w, act] = await Promise.all([
       tasksApi.comments(props.taskId, { take: 30, sort: sortAsc.value ? 'asc' : 'desc' }),
-      tasksApi.attachments(props.taskId),
       tasksApi.watchers(props.taskId),
       tasksApi.activity(props.taskId, 30),
     ])
@@ -63,7 +55,6 @@ async function load() {
     total.value = c.total
     canComment.value = c.canComment
     watching.value = c.watching
-    attachments.value = a
     watchers.value = w.items
     canManageWatchers.value = w.canManage
     watching.value = w.watching
@@ -111,50 +102,12 @@ async function toggleWatch() {
   }
 }
 
-function formatSize(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`
-}
-
 async function onPickWatcher(p: { subjectType: string; subjectId: string | null; name: string }) {
   if (!p.subjectId) return
   try {
     const r = await tasksApi.addWatcher(props.taskId, p.subjectId)
     watchers.value = r.items
     watching.value = r.watching
-  } catch (e) {
-    fail(e)
-  }
-}
-
-function hasPreview(a: TaskAttachment) {
-  return attachmentPreviewKind(a.mediaType, a.fileName) != null
-}
-
-async function onFiles(ev: Event) {
-  const input = ev.target as HTMLInputElement
-  const files = [...(input.files ?? [])]
-  input.value = ''
-  if (!files.length) return
-  uploading.value = true
-  try {
-    for (const file of files) {
-      await tasksApi.uploadAttachment(props.taskId, file)
-    }
-    attachments.value = await tasksApi.attachments(props.taskId)
-    activity.value = await tasksApi.activity(props.taskId, 30)
-  } catch (e) {
-    fail(e)
-  } finally {
-    uploading.value = false
-  }
-}
-
-async function removeAttachment(id: string) {
-  try {
-    await tasksApi.deleteAttachment(id)
-    attachments.value = await tasksApi.attachments(props.taskId)
   } catch (e) {
     fail(e)
   }
@@ -218,38 +171,6 @@ function plain(c: TaskComment): string {
       </ul>
       <CommentComposer v-if="canComment" ref="composer" :busy="busy" @submit="postComment" />
 
-      <h4>{{ t('tasks.attachments') }}</h4>
-      <p v-if="!attachments.length" class="muted">{{ t('tasks.noAttachments') }}</p>
-      <ul class="list attach-list" data-testid="task-attachments">
-        <li v-for="a in attachments" :key="a.id" class="item attach-item">
-          <AttachmentInlinePreview
-            v-if="hasPreview(a)"
-            :preview-url="tasksApi.attachmentPreviewUrl(a.id)"
-            :office-preview-url="tasksApi.attachmentOfficePreviewUrl(a.id)"
-            :file-name="a.fileName"
-            :media-type="a.mediaType"
-          />
-          <div class="attach-meta row">
-            <a :href="tasksApi.attachmentUrl(a.id)" target="_blank" rel="noopener noreferrer">{{ a.fileName }}</a>
-            <span class="muted">{{ formatSize(a.size) }} · {{ a.mediaType }}</span>
-            <Button
-              v-if="canUpload"
-              type="button"
-              size="small"
-              text
-              severity="danger"
-              :label="t('common.delete')"
-              @click="removeAttachment(a.id)"
-            />
-          </div>
-        </li>
-      </ul>
-      <div v-if="canUpload" class="row">
-        <input ref="fileInput" type="file" multiple class="sr" data-testid="task-attach-input" @change="onFiles" />
-        <Button type="button" size="small" :label="t('tasks.upload')" :loading="uploading" @click="fileInput?.click()" />
-        <span class="muted small">{{ t('tasks.uploadMultipleHint') }}</span>
-      </div>
-
       <h4>{{ t('tasks.watchers') }}</h4>
       <ul class="list" data-testid="task-watchers">
         <li v-for="w in watchers" :key="w.userId">{{ w.name ?? w.userId }}</li>
@@ -287,8 +208,4 @@ function plain(c: TaskComment): string {
 .muted { color: var(--raavi-text-muted); margin: 0; }
 h3, h4 { margin: var(--raavi-space-2) 0 0; font-size: 1rem; }
 .sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-.attach-list { gap: var(--raavi-space-3); }
-.attach-item { gap: var(--raavi-space-2); }
-.attach-meta { flex-wrap: wrap; }
-.small { font-size: 0.85rem; }
 </style>

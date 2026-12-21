@@ -11,6 +11,7 @@ import TaskRemindersPanel from '@/modules/tasks/TaskRemindersPanel.vue'
 import TaskRecurrencePanel from '@/modules/tasks/TaskRecurrencePanel.vue'
 import TaskRelatedPagesPanel from '@/modules/tasks/TaskRelatedPagesPanel.vue'
 import TaskLinkedJiraPanel from '@/modules/tasks/TaskLinkedJiraPanel.vue'
+import TaskAttachmentsPanel from '@/modules/tasks/TaskAttachmentsPanel.vue'
 import TaskCollaborationPanel from '@/modules/tasks/TaskCollaborationPanel.vue'
 import TaskWorkflowPanel from '@/modules/tasks/TaskWorkflowPanel.vue'
 import TaskTimePanel from '@/modules/tasks/TaskTimePanel.vue'
@@ -40,21 +41,36 @@ const visible = defineModel<boolean>('visible', { required: true })
 const { t, te } = useI18n()
 const locale = useLocaleStore()
 const tab = ref(0)
+const attachMounted = ref(false)
 const moreMounted = ref(false)
+const liveAttachmentCount = ref<number | null>(null)
 
 watch(
   () => [visible.value, props.task?.id, tab.value] as const,
   ([open, id, idx]) => {
-    if (open && id && idx === 4) moreMounted.value = true
+    if (open && id && idx === 4) attachMounted.value = true
+    if (open && id && idx === 5) moreMounted.value = true
   },
 )
 
 watch(visible, (open) => {
   if (!open) {
     tab.value = 0
+    attachMounted.value = false
     moreMounted.value = false
+    liveAttachmentCount.value = null
   }
 })
+
+function attachmentCountDisplay(task: Task) {
+  return liveAttachmentCount.value ?? task.attachmentCount
+}
+
+function attachmentTabHeader(task: Task) {
+  const n = attachmentCountDisplay(task)
+  if (n > 0) return t('tasks.tabAttachmentsCount', { n })
+  return t('tasks.tabAttachments')
+}
 
 const headerTitle = computed(() => (props.task ? props.task.title : ''))
 
@@ -82,8 +98,10 @@ function people(task: Task) {
   >
     <template #header>
       <div v-if="task" class="hdr">
-        <p class="hdr-key muted" dir="ltr">{{ task.displayNumber }}</p>
-        <h2 class="hdr-title" dir="auto">{{ headerTitle }}</h2>
+        <div class="hdr-identity">
+          <span class="hdr-number" dir="ltr" :title="t('tasks.number')">{{ task.displayNumber }}</span>
+          <h2 class="hdr-title" dir="auto">{{ headerTitle }}</h2>
+        </div>
         <div class="hdr-tags">
           <Tag
             v-if="task.workflowStatus"
@@ -121,9 +139,9 @@ function people(task: Task) {
           <span class="n">{{ formatDuration(task.actualSpentMinutes, t) }}</span>
           <span class="l">{{ t('tasks.kpiTimeSpent') }}</span>
         </li>
-        <li v-if="task.attachmentCount > 0">
+        <li v-if="attachmentCountDisplay(task) > 0">
           <button type="button" class="kpi-link" @click="tab = 4">
-            <span class="n"><i class="pi pi-paperclip" aria-hidden="true" /> {{ task.attachmentCount }}</span>
+            <span class="n"><i class="pi pi-paperclip" aria-hidden="true" /> {{ attachmentCountDisplay(task) }}</span>
             <span class="l">{{ t('tasks.columnAttachments') }}</span>
           </button>
         </li>
@@ -199,8 +217,19 @@ function people(task: Task) {
           </template>
         </TabPanel>
 
+        <TabPanel value="attachments" :header="attachmentTabHeader(task)">
+          <TaskAttachmentsPanel
+            v-if="attachMounted || tab === 4"
+            :task-id="task.id"
+            :can-edit="false"
+            @refreshed="(t) => emit('refreshed', t)"
+            @loaded="(n) => (liveAttachmentCount = n)"
+          />
+          <p v-else class="muted">{{ t('common.loading') }}</p>
+        </TabPanel>
+
         <TabPanel value="more" :header="t('tasks.tabMore')">
-          <template v-if="moreMounted || tab === 4">
+          <template v-if="moreMounted || tab === 5">
             <TaskRelatedPagesPanel
               v-if="spaceKey || task.spaceKey"
               :task="task"
@@ -218,33 +247,43 @@ function people(task: Task) {
 
     <template #footer>
       <div v-if="task" class="foot">
-        <Button
-          v-if="task.rights.canComplete && task.status === 'Open'"
-          type="button"
-          severity="success"
-          icon="pi pi-check"
-          :label="t('tasks.markDone')"
-          data-testid="task-detail-complete"
-          @click="emit('complete', true)"
-        />
-        <Button
-          v-else-if="task.rights.canReopen && task.status === 'Done'"
-          type="button"
-          icon="pi pi-replay"
-          :label="t('tasks.reopenShort')"
-          @click="emit('complete', false)"
-        />
-        <Button type="button" text icon="pi pi-external-link" :label="t('handoff.taskAria')" @click="emit('handoff')" />
-        <span class="grow" />
-        <Button type="button" text :label="t('common.close')" @click="visible = false" />
-        <Button
-          v-if="task.rights.canEdit"
-          type="button"
-          icon="pi pi-pencil"
-          :label="t('common.edit')"
-          data-testid="task-detail-edit"
-          @click="emit('edit')"
-        />
+        <div class="foot-start">
+          <Button type="button" text :label="t('common.close')" @click="visible = false" />
+          <Button
+            type="button"
+            text
+            icon="pi pi-external-link"
+            :label="t('handoff.button')"
+            :aria-label="t('handoff.taskAria')"
+            @click="emit('handoff')"
+          />
+        </div>
+        <div class="foot-end">
+          <Button
+            v-if="task.rights.canEdit"
+            type="button"
+            icon="pi pi-pencil"
+            :label="t('common.edit')"
+            data-testid="task-detail-edit"
+            @click="emit('edit')"
+          />
+          <Button
+            v-if="task.rights.canComplete && task.status === 'Open'"
+            type="button"
+            severity="success"
+            icon="pi pi-check"
+            :label="t('tasks.markDone')"
+            data-testid="task-detail-complete"
+            @click="emit('complete', true)"
+          />
+          <Button
+            v-else-if="task.rights.canReopen && task.status === 'Done'"
+            type="button"
+            icon="pi pi-replay"
+            :label="t('tasks.reopenShort')"
+            @click="emit('complete', false)"
+          />
+        </div>
       </div>
     </template>
   </Dialog>
@@ -253,17 +292,34 @@ function people(task: Task) {
 <style scoped>
 .hdr {
   display: grid;
-  gap: 0.25rem;
+  gap: 0.5rem;
   min-inline-size: 0;
 }
-.hdr-key {
-  margin: 0;
-  font-size: 0.85rem;
+.hdr-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 0.65rem;
+}
+.hdr-number {
+  flex-shrink: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  padding: 0.2rem 0.55rem;
+  border-radius: var(--raavi-radius-sm);
+  border: 1px solid var(--p-primary-200, var(--raavi-border));
+  background: var(--p-primary-50, var(--raavi-hover));
+  color: var(--p-primary-700, var(--raavi-text));
 }
 .hdr-title {
   margin: 0;
   font-size: 1.15rem;
+  font-weight: 600;
   overflow-wrap: anywhere;
+  flex: 1;
+  min-inline-size: 8rem;
 }
 .hdr-tags {
   display: flex;
@@ -375,10 +431,18 @@ h3 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--raavi-space-2);
+  justify-content: space-between;
+  gap: var(--raavi-space-2) var(--raavi-space-3);
   inline-size: 100%;
 }
-.grow {
-  flex: 1;
+.foot-start,
+.foot-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--raavi-space-2);
+}
+.foot-end {
+  margin-inline-start: auto;
 }
 </style>
