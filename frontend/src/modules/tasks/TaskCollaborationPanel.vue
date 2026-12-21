@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
@@ -15,9 +15,11 @@ import { errorMessage } from '@/core/api/errors'
 import CommentComposer from '@/modules/wiki/comments/CommentComposer.vue'
 import PrincipalPicker from '@/modules/wiki/components/PrincipalPicker.vue'
 import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
+import AttachmentInlinePreview from '@/core/components/AttachmentInlinePreview.vue'
+import { attachmentPreviewKind } from '@/core/media/attachmentPreview'
 import { docToPlainText } from '@/modules/handoff/services/contentPrep'
 
-const props = defineProps<{ taskId: string; taskTitle?: string | null; spaceKey?: string | null }>()
+const props = defineProps<{ taskId: string; taskTitle?: string | null; spaceKey?: string | null; canEdit?: boolean }>()
 const { t, te, d } = useI18n()
 const toast = useToast()
 
@@ -40,6 +42,8 @@ function openCommentHandoff(c: TaskComment) {
   handoffOpen.value = true
 }
 const busy = ref(false)
+const uploading = ref(false)
+const canUpload = computed(() => canComment.value || !!props.canEdit)
 const sortAsc = ref(false)
 const composer = ref<InstanceType<typeof CommentComposer> | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -124,17 +128,26 @@ async function onPickWatcher(p: { subjectType: string; subjectId: string | null;
   }
 }
 
-async function onFile(ev: Event) {
+function hasPreview(a: TaskAttachment) {
+  return attachmentPreviewKind(a.mediaType, a.fileName) != null
+}
+
+async function onFiles(ev: Event) {
   const input = ev.target as HTMLInputElement
-  const file = input.files?.[0]
+  const files = [...(input.files ?? [])]
   input.value = ''
-  if (!file) return
+  if (!files.length) return
+  uploading.value = true
   try {
-    await tasksApi.uploadAttachment(props.taskId, file)
+    for (const file of files) {
+      await tasksApi.uploadAttachment(props.taskId, file)
+    }
     attachments.value = await tasksApi.attachments(props.taskId)
     activity.value = await tasksApi.activity(props.taskId, 30)
   } catch (e) {
     fail(e)
+  } finally {
+    uploading.value = false
   }
 }
 
@@ -207,16 +220,34 @@ function plain(c: TaskComment): string {
 
       <h4>{{ t('tasks.attachments') }}</h4>
       <p v-if="!attachments.length" class="muted">{{ t('tasks.noAttachments') }}</p>
-      <ul class="list" data-testid="task-attachments">
-        <li v-for="a in attachments" :key="a.id" class="item row">
-          <a :href="tasksApi.attachmentUrl(a.id)" target="_blank" rel="noopener">{{ a.fileName }}</a>
-          <span class="muted">{{ formatSize(a.size) }} · {{ a.mediaType }}</span>
-          <Button type="button" size="small" text severity="danger" :label="t('common.delete')" @click="removeAttachment(a.id)" />
+      <ul class="list attach-list" data-testid="task-attachments">
+        <li v-for="a in attachments" :key="a.id" class="item attach-item">
+          <AttachmentInlinePreview
+            v-if="hasPreview(a)"
+            :preview-url="tasksApi.attachmentPreviewUrl(a.id)"
+            :office-preview-url="tasksApi.attachmentOfficePreviewUrl(a.id)"
+            :file-name="a.fileName"
+            :media-type="a.mediaType"
+          />
+          <div class="attach-meta row">
+            <a :href="tasksApi.attachmentUrl(a.id)" target="_blank" rel="noopener noreferrer">{{ a.fileName }}</a>
+            <span class="muted">{{ formatSize(a.size) }} · {{ a.mediaType }}</span>
+            <Button
+              v-if="canUpload"
+              type="button"
+              size="small"
+              text
+              severity="danger"
+              :label="t('common.delete')"
+              @click="removeAttachment(a.id)"
+            />
+          </div>
         </li>
       </ul>
-      <div v-if="canComment" class="row">
-        <input ref="fileInput" type="file" class="sr" data-testid="task-attach-input" @change="onFile" />
-        <Button type="button" size="small" :label="t('tasks.upload')" @click="fileInput?.click()" />
+      <div v-if="canUpload" class="row">
+        <input ref="fileInput" type="file" multiple class="sr" data-testid="task-attach-input" @change="onFiles" />
+        <Button type="button" size="small" :label="t('tasks.upload')" :loading="uploading" @click="fileInput?.click()" />
+        <span class="muted small">{{ t('tasks.uploadMultipleHint') }}</span>
       </div>
 
       <h4>{{ t('tasks.watchers') }}</h4>
@@ -256,4 +287,8 @@ function plain(c: TaskComment): string {
 .muted { color: var(--raavi-text-muted); margin: 0; }
 h3, h4 { margin: var(--raavi-space-2) 0 0; font-size: 1rem; }
 .sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.attach-list { gap: var(--raavi-space-3); }
+.attach-item { gap: var(--raavi-space-2); }
+.attach-meta { flex-wrap: wrap; }
+.small { font-size: 0.85rem; }
 </style>

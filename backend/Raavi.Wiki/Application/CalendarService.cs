@@ -88,7 +88,8 @@ public sealed class CalendarService(
     ICurrentUser current,
     IClock clock,
     IEnumerable<ICalendarOverlaySource> overlays,
-    ITemplarCalendarProvider templar)
+    ITemplarCalendarProvider templar,
+    GoogleCalendarPushService googlePush)
 {
     public const int MaxWindowDays = 400;
     public const int MaxOccurrences = 2000;
@@ -183,7 +184,7 @@ public sealed class CalendarService(
 
         foreach (var source in overlays)
         {
-            foreach (var o in await source.GetOccurrencesAsync(from, to, ct).ConfigureAwait(false))
+            foreach (var o in await OverlayOccurrencesAsync(source, from, to, ct).ConfigureAwait(false))
             {
                 list.Add(FromOverlay(o));
                 if (list.Count >= MaxOccurrences)
@@ -385,6 +386,7 @@ public sealed class CalendarService(
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             await ReplaceAttendeesAsync(ev, request.Attendees, ct).ConfigureAwait(false);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await googlePush.TryPushAfterSaveAsync(ev.Id, current.UserId, ct).ConfigureAwait(false);
             return Result<CalendarEventDto>.Success(await ToDtoAsync(ev, calendar, grant: CalendarGrant.Manage, ct).ConfigureAwait(false));
         }
         catch (DomainException ex)
@@ -476,6 +478,7 @@ public sealed class CalendarService(
                 ReplaceReminders(ev.Id, request.Reminders, isNew: false);
                 await ReplaceAttendeesAsync(ev, request.Attendees, ct).ConfigureAwait(false);
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                await googlePush.TryPushAfterSaveAsync(ev.Id, current.UserId, ct).ConfigureAwait(false);
                 return Result<CalendarEventDto>.Success(await ToDtoAsync(ev, calendar, grant, ct).ConfigureAwait(false));
             }
 
@@ -509,6 +512,7 @@ public sealed class CalendarService(
                 ev.Update(details.Value, current.UserId, clock.UtcNow);
                 ReplaceReminders(ev.Id, request.Reminders, isNew: false);
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                await googlePush.TryPushAfterSaveAsync(ev.Id, current.UserId, ct).ConfigureAwait(false);
                 return Result<CalendarEventDto>.Success(await ToDtoAsync(ev, calendar, grant, ct).ConfigureAwait(false));
             }
 
@@ -571,6 +575,7 @@ public sealed class CalendarService(
             return Result.Failure(WikiErrors.Forbidden);
         }
 
+        await googlePush.TryRemoveBeforeDeleteAsync(id, current.UserId, ct).ConfigureAwait(false);
         var reminders = await db.CalendarEventReminders.Where(r => r.EventId == id).ToListAsync(ct).ConfigureAwait(false);
         db.CalendarEventReminders.RemoveRange(reminders);
         db.CalendarEvents.Remove(loaded.Value.Event);
@@ -1164,6 +1169,25 @@ public sealed class CalendarService(
             freeBusyOnly ? null : e.Location,
             e.IsAllDay, Date(start), Time(e.StartTime), Date(end), Time(e.EndTime), e.TimeZone, startUtc, endUtc,
             e.Rule.IsRecurring, Date(start), canEdit, "Raavi", null, freeBusyOnly, freeBusyOnly ? null : e.Type.ToString(), freeBusyOnly ? null : (e.Color ?? a.Calendar.Color));
+    }
+
+    private static async Task<IReadOnlyList<CalendarOverlayOccurrence>> OverlayOccurrencesAsync(
+        ICalendarOverlaySource source, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(12));
+            return await source.GetOccurrencesAsync(from, to, timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return [];
+        }
     }
 
     private static OccurrenceDto FromOverlay(CalendarOverlayOccurrence o)

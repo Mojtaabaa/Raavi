@@ -252,7 +252,12 @@ describe('wiki views', () => {
     const { wrapper, calls } = await mountAt('/spaces', {
       'GET /api/v1/spaces-capabilities': () => json({ canCreateSpaces: false }),
       'GET /api/v1/spaces': () => json([]),
-      'GET /api/v1/quick-find': () => json({ spaces: [], content: [{ id: 'p1', contentType: 'page', title: 'Runbook', slug: 'runbook', spaceId: 's1', spaceKey: 'ENG', spaceName: 'Engineering', updatedAt: '2026-11-07T08:00:00Z' }] }),
+      'GET /api/v1/quick-find': () =>
+        json({
+          spaces: [],
+          content: [{ id: 'p1', contentType: 'page', title: 'Runbook', slug: 'runbook', spaceId: 's1', spaceKey: 'ENG', spaceName: 'Engineering', updatedAt: '2026-11-07T08:00:00Z' }],
+          tasks: [],
+        }),
     })
     expect(wrapper.find('[data-testid="quick-find"]').exists()).toBe(true)
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))

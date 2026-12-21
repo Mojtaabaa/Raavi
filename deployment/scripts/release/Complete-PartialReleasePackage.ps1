@@ -17,6 +17,9 @@ Copy-Item -LiteralPath (Join-Path $repo 'deployment/iis/web.config') -Destinatio
 New-Item -ItemType Directory -Path (Join-Path $target 'web/help/fa') -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $repo 'docs/user-guide/fa/index.html') -Destination (Join-Path $target 'web/help/fa/index.html')
 Copy-Item -Recurse -LiteralPath (Join-Path $repo 'docs/user-guide/fa/assets') -Destination (Join-Path $target 'web/help/fa/assets')
+New-Item -ItemType Directory -Path (Join-Path $target 'web/help/technical/fa') -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $repo 'docs/technical/fa/index.html') -Destination (Join-Path $target 'web/help/technical/fa/index.html')
+Copy-Item -Recurse -LiteralPath (Join-Path $repo 'docs/user-guide/fa/assets') -Destination (Join-Path $target 'web/help/technical/fa/assets')
 
 Write-Host '== copy MCP gateway (Node)'
 $mcpDst = Join-Path $target 'mcp'

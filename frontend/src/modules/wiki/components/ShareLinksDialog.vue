@@ -88,6 +88,10 @@ async function onPublicToggle(value: boolean) {
       isPublic: value,
       allowSearchIndexing: access.value.allowSearchIndexing,
       metaDescription: access.value.metaDescription,
+      seoTitle: access.value.seoTitle,
+      canonicalUrl: access.value.canonicalUrl,
+      ogImageUrl: access.value.ogImageUrl,
+      robotsNoArchive: access.value.robotsNoArchive,
     })
     access.value = await wikiApi.pagePublicAccess(props.contentId)
     toast.add({ severity: 'success', summary: value ? t('wiki.share.publicOn') : t('wiki.share.publicOff'), life: 3000 })

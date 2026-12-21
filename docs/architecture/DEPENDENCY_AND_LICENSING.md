@@ -31,13 +31,14 @@ Raavi is distributed to customers for on-premises installation, so every bundled
 | MediatR ≥ 13, AutoMapper ≥ 15 | Commercial licensing since 2025 | Plain handler interfaces; explicit mapping code |
 | MassTransit ≥ 9 | Commercial | Outbox + Hangfire |
 | FluentAssertions ≥ 8 | Commercial licence for commercial use | xUnit `Assert` (optionally Shouldly, BSD) |
-| Duende IdentityServer | Commercial | Raavi is not an OAuth server for third parties in v1; if needed, OpenIddict (Apache-2.0) |
+| Duende IdentityServer | Commercial | General IdP deferred (ADR-006); **MCP OAuth** uses **OpenIddict 7.10.1** (Apache-2.0) on tenant hosts only (ADR-060 Phase 11) |
 | Moq ≥ 4.20.0 (SponsorLink episode) | Trust concern | NSubstitute (BSD) or hand-written fakes |
 
 ## 3. Planned additional libraries
 
 | Library | Licence | Purpose |
 |---|---|---|
+| OpenIddict **7.10.1** (AspNetCore + EntityFrameworkCore) | Apache-2.0 | MCP OAuth authorization server on tenant host (ADR-060 Phase 11) |
 | FluentValidation | Apache-2.0 | DTO validation |
 | Asp.Versioning.Http | MIT | API versioning |
 | OpenTelemetry .NET | Apache-2.0 | Traces/metrics |

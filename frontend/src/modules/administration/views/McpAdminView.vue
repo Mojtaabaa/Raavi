@@ -99,6 +99,9 @@ onMounted(load)
       <h2>{{ t('mcpAdmin.indexTitle') }}</h2>
       <p class="muted small">
         {{ t('mcpAdmin.indexStats', { pages: index.pagesToIndex, chunks: index.chunks }) }}
+        <template v-if="(index.tasksToIndex ?? 0) > 0 || (index.taskChunks ?? 0) > 0">
+          · {{ t('ai.index.tasksPending', { n: index.tasksToIndex ?? 0 }) }}
+        </template>
       </p>
       <RouterLink :to="{ name: 'admin-ai' }" data-testid="mcp-admin-ai-link">{{ t('mcpAdmin.openAiSettings') }}</RouterLink>
     </section>

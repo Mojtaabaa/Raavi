@@ -116,7 +116,7 @@ describe('breadcrumbs', () => {
   it('builds trails from the route, or from what a view provides', () => {
     expect(staticTrail('home', t)).toEqual([])
     expect(staticTrail('admin-members', t).map((c) => c.label)).toEqual(['Home', 'Administration', 'Members'])
-    expect(staticTrail('tasks', t).map((c) => c.label)).toEqual(['Home', 'Tasks'])
+    expect(staticTrail('tasks', t).map((c) => c.label)).toEqual(['Home', 'Task inbox'])
     expect(staticTrail('unknown-route', t)).toEqual([])
     const trail = spaceTrail({ key: 'ENG', name: 'Engineering' }, t, { label: 'Page' })
     expect(trail.map((c) => c.label)).toEqual(['Home', 'Spaces', 'Engineering', 'Page'])

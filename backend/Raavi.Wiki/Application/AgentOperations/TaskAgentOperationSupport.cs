@@ -123,8 +123,24 @@ internal static class TaskAgentOperationSupport
             }
         }
 
+        var primaryCategoryId = ParseOptionalUuid(raw, "primaryCategoryId");
         return Result<TaskRequest>.Success(new TaskRequest(
-            title, notes, assigneeId, due, contentId, priority, start, parentTaskId, original, remaining, progress, null, null, assignees));
+            title,
+            notes,
+            assigneeId,
+            due,
+            contentId,
+            priority,
+            start,
+            parentTaskId,
+            original,
+            remaining,
+            progress,
+            null,
+            null,
+            assignees,
+            PrimaryCategoryId: primaryCategoryId,
+            SetPrimaryCategory: primaryCategoryId is not null));
     }
 
     internal static IReadOnlyList<TaskAssigneeWrite>? ParseAssigneeWrites(JsonElement arr)

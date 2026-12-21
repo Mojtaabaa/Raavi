@@ -44,6 +44,9 @@ public static class ConfluencePageUrlParser
         throw new ConfluenceSourceException("confluence.url_unrecognized", "Use a viewpage link (with pageId) or a /display/SPACE/Title URL.");
     }
 
+    public static string ViewPageUrl(Uri baseUrl, string contentId) =>
+        $"{baseUrl.AbsoluteUri.TrimEnd('/')}/pages/viewpage.action?pageId={Uri.EscapeDataString(contentId)}";
+
     private static bool TryQuery(Uri uri, string name, out string value)
     {
         foreach (var part in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))

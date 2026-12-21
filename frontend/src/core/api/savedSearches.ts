@@ -13,6 +13,8 @@ export interface SavedSearchQuery {
   relationshipType?: string | null
   ownedByMe?: boolean
   reviewOwnerMe?: boolean
+  scope?: 'all' | 'pages' | 'tasks'
+  taskCategory?: string | null
 }
 
 export interface SavedSearchDto {

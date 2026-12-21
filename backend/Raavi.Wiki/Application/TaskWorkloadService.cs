@@ -35,7 +35,9 @@ public sealed class TaskWorkloadService(
     WikiDbContext db,
     SpaceService spaces,
     IPrincipalDirectory directory,
-    IOptions<TaskWorkloadOptions> options)
+    IOptions<TaskWorkloadOptions> options,
+    TaskVisibilityService taskVisibility,
+    ICurrentUser current)
 {
     public static readonly Error WindowInvalid = new("task.workload_window_invalid", "The workload window is not valid.", ErrorKind.Validation);
 
@@ -67,8 +69,9 @@ public sealed class TaskWorkloadService(
         var holidaySet = opt.Holidays.Select(h => DateOnly.Parse(h, CultureInfo.InvariantCulture)).ToHashSet();
         var workingDays = opt.WorkingDays.Length > 0 ? opt.WorkingDays.ToHashSet() : [1, 2, 3, 4, 5];
 
-        var tasks = await db.WorkTasks.AsNoTracking()
-            .Where(t => t.SpaceId == space.Space.Id && (includeArchived || t.ArchivedAt == null))
+        var tasks = await taskVisibility.ApplyViewFilter(
+                db.WorkTasks.AsNoTracking().Where(t => t.SpaceId == space.Space.Id && (includeArchived || t.ArchivedAt == null)),
+                current.UserId)
             .Take(TaskService.MaxListed)
             .ToListAsync(ct).ConfigureAwait(false);
         if (tasks.Count == 0)

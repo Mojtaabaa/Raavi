@@ -30,7 +30,8 @@ import {
   type Occurrence,
   type RecurrenceCalendar,
 } from '@/core/api/calendar'
-import { connection } from '@/core/api/connection'
+import { connection, isGatewayStatus } from '@/core/api/connection'
+import { ApiError } from '@/core/api/http'
 import { wikiApi, type Space } from '@/core/api/wiki'
 import { tasksApi } from '@/core/api/tasks'
 import MeetingActionsPanel from '@/modules/calendar/MeetingActionsPanel.vue'
@@ -275,6 +276,12 @@ function readCache(): Occurrence[] | null {
   }
 }
 
+function transientLoadError(e: unknown): boolean {
+  if (e instanceof TypeError) return true
+  if (e instanceof ApiError) return isGatewayStatus(e.status) || e.status === 0
+  return false
+}
+
 async function loadOccurrences() {
   try {
     const list = await calendarApi.occurrences(
@@ -292,7 +299,7 @@ async function loadOccurrences() {
     scheduleBrowserAlerts()
   } catch (e) {
     const cached = readCache()
-    if (cached) {
+    if (cached && transientLoadError(e)) {
       occurrences.value = cached
       showingCached.value = true
       toast.add({ severity: 'warn', summary: t('calendar.offlineCached'), detail: errorMessage(e, t, te), life: 8000 })
@@ -1128,6 +1135,10 @@ function timelineHeight(o: Occurrence): string {
 
     <Message v-if="showingCached" severity="warn" :closable="false" data-testid="calendar-cached">{{ t('calendar.offlineCachedHelp') }}</Message>
     <Message v-else-if="connection.down" severity="warn" :closable="false" data-testid="calendar-offline">{{ t('calendar.offlineNotice') }}</Message>
+    <p v-else class="muted small google-hint">
+      {{ t('calendar.googleConnectHint') }}
+      <RouterLink :to="{ name: 'profile' }">{{ t('profile.title') }}</RouterLink>
+    </p>
 
     <div class="layout">
       <aside class="sidebar" :aria-label="t('calendar.calendars')">
@@ -1767,5 +1778,13 @@ button.num { cursor: pointer; }
   .day { min-block-size: 4.5rem; }
   .event .time, .event .space { display: none; }
   .pair { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .head { flex-direction: column; align-items: stretch; }
+  .tools { inline-size: 100%; }
+  .tools :deep(.p-selectbutton) { flex-wrap: wrap; max-inline-size: 100%; }
+  .search, .filter { flex: 1 1 100%; min-inline-size: 0; }
+  .board-actions { display: flex; flex-wrap: wrap; gap: 0; }
+  h1 { font-size: 1.25rem; }
 }
 </style>

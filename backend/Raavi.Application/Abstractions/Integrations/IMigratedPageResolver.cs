@@ -11,4 +11,7 @@ public interface IMigratedPageResolver
 
     /// <summary>Integration callers (e.g. Templar with inbound API key): map source id only; no content authorization.</summary>
     Task<Result<MigratedPageInfo>> ResolveBySourceForIntegrationAsync(string sourceSystem, string sourceContentId, CancellationToken cancellationToken);
+
+    /// <summary>Parse a Confluence view/display URL and map to a migrated Raavi page (integration callers only).</summary>
+    Task<Result<MigratedPageInfo>> ResolveByConfluenceUrlForIntegrationAsync(string pageUrl, string? preferredSourceSystem, CancellationToken cancellationToken);
 }

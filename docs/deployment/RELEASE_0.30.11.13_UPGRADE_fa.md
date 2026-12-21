@@ -138,6 +138,7 @@ powershell -ExecutionPolicy Bypass -File deployment\scripts\release\New-ReleaseP
 |--------|--------|
 | Migrator خطا | لاگ Migrator؛ اتصال SQL؛ نسخهٔ قبلی DB |
 | `/p/...` ۴۰۴ | صفحه **منتشر** + **عمومی**؛ `PublicDocumentation:Enabled: true` |
+| منبع صفحهٔ عمومی فقط `index.html` | `web.config` را از نسخهٔ جدید بگیرید و قانون SSR برای `/docs/{فضا}/{صفحه}` و `/p/…` را نگه دارید؛ پس از ارتقا دوباره بررسی کنید |
 | فیلتر وظایف reset | مایگریشن `UserTaskFilterPresets`؛ API `GET /me/task-filter-presets` |
 | مجموعه اشتراکی نمی‌بینم | مایگریشن shares؛ عضو گروه shared |
 

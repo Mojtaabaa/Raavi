@@ -14,6 +14,7 @@ const hit = (over: Record<string, unknown> = {}) => ({ contentId: 'p1', title: '
 async function open(routes: Parameters<typeof fakeFetch>[0], query = '') {
   const f = fakeFetch({
     'GET /api/v1/spaces': () => json([{ key: 'OPS', name: 'Operations' }]),
+    'GET /api/v1/task-categories/tree': () => json([]),
     'GET /api/v1/me/saved-searches': () => json([]),
     ...routes,
   })
@@ -25,6 +26,8 @@ async function open(routes: Parameters<typeof fakeFetch>[0], query = '') {
       { path: '/search', name: 'search', component: SmartSearchView },
       { path: '/wiki/search', name: 'wiki-search', component: { template: '<div data-testid="classic-search"/>' } },
       { path: '/spaces/:key/pages/:id', name: 'page', component: { template: '<div/>' } },
+      { path: '/spaces/:spaceKey/tasks', name: 'space-tasks', component: { template: '<div data-testid="space-tasks"/>' } },
+      { path: '/tasks', name: 'tasks', component: { template: '<div/>' } },
       { path: '/', name: 'home', component: { template: '<div/>' } },
     ],
   })
@@ -52,10 +55,38 @@ describe('smart search page', () => {
     vi.unstubAllGlobals()
   })
 
+  it('classic wiki search link preserves space and task category', async () => {
+    const catId = '11111111-1111-1111-1111-111111111111'
+    const { w } = await open({ 'GET /api/v1/ai/status': () => json({ available: false }) }, `?scope=tasks&taskCategory=${catId}&space=OPS&q=deploy`)
+    wrapper = w
+    const href = w.get('[data-testid="smart-to-classic"]').attributes('href') ?? ''
+    expect(href).toContain('taskCategory=' + encodeURIComponent(catId))
+    expect(href).toContain('spaces=OPS')
+    expect(href).toContain('q=deploy')
+  })
+
+  it('can limit smart search to tasks via scope query and UI', async () => {
+    const task = { taskId: 't1', displayNumber: 'TASK-1', title: 'Deploy checklist', spaceKey: 'OPS', snippet: 'Run deploy', score: 0.5 }
+    const { w, f } = await open({
+      'GET /api/v1/ai/status': () => json({ available: false }),
+      'GET /api/v1/ai/search': () => json({ hits: [], mode: 'keyword', tasks: [task] }),
+    }, '?scope=tasks')
+    wrapper = w
+    await type(w, 'deploy checklist')
+    const call = f.calls.find((c) => c.url.startsWith('/api/v1/ai/search'))!
+    expect(call.url).toMatch(/scope=tasks/)
+    expect(w.find('[data-testid="hits"]').exists()).toBe(false)
+    expect(w.get('[data-testid="task-hits"]').text()).toContain('TASK-1')
+    await w.get('[data-testid="scope-pages"]').trigger('click')
+    await flushPromises()
+    const call2 = f.calls.filter((c) => c.url.startsWith('/api/v1/ai/search')).pop()!
+    expect(call2.url).toMatch(/scope=pages/)
+  })
+
   it('searches as you type, shows how it searched, marks the words and never turns page text into markup', async () => {
     const { w, f } = await open({
       'GET /api/v1/ai/status': () => json({ available: false }),
-      'GET /api/v1/ai/search': () => json({ hits: [hit(), hit({ contentId: 'p2', title: 'Other', semantic: true })], mode: 'hybrid' }),
+      'GET /api/v1/ai/search': () => json({ hits: [hit(), hit({ contentId: 'p2', title: 'Other', semantic: true })], mode: 'hybrid', tasks: [] }),
     })
     wrapper = w
     expect(w.get('[data-testid="mode-ask"]').attributes('disabled')).toBeDefined() // AI is off: asking is unavailable, searching is not
@@ -76,7 +107,7 @@ describe('smart search page', () => {
     let fail = false
     const { w, f } = await open({
       'GET /api/v1/ai/status': () => json({ available: false }),
-      'GET /api/v1/ai/search': () => (fail ? problem(400, 'ai.query_invalid') : json({ hits: [], mode: 'keyword' })),
+      'GET /api/v1/ai/search': () => (fail ? problem(400, 'ai.query_invalid') : json({ hits: [], mode: 'keyword', tasks: [] })),
     })
     wrapper = w
     await w.get('[data-testid="smart-filters-toggle"]').trigger('click')

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Raavi.Application.Abstractions.Authorization;
@@ -72,6 +73,16 @@ public sealed class PublicDocumentationAdminService(
 
         var now = clock.UtcNow;
         var userId = current.UserId;
+        string? portalOgImage;
+        try
+        {
+            portalOgImage = NormalizePortalOgImage(body.DefaultOgImageUrl);
+        }
+        catch (DomainException ex)
+        {
+            return Result<PublicPortalAdminDto>.Failure(new Error(ex.Code, ex.Message, ErrorKind.Validation));
+        }
+
         var portal = await db.SpacePublicPortals.FirstOrDefaultAsync(p => p.Id == space.Value.Space.Id, ct).ConfigureAwait(false);
         if (portal is null)
         {
@@ -91,6 +102,8 @@ public sealed class PublicDocumentationAdminService(
             body.ShowLastUpdated,
             body.ShowContributors,
             body.FooterMarkdown,
+            body.SeoSiteName,
+            portalOgImage,
             userId,
             now);
 
@@ -128,10 +141,133 @@ public sealed class PublicDocumentationAdminService(
                 s?.AllowSearchIndexing ?? true,
                 blocked,
                 s?.MetaDescription,
+                s?.SeoTitle,
+                s?.RobotsNoArchive ?? false,
                 s?.Revision ?? 0));
         }
 
         return Result<IReadOnlyList<PublicPageMatrixItemDto>>.Success(rows);
+    }
+
+    public async Task<Result<PageSeoDto>> GetPageSeoAsync(Guid contentId, CancellationToken ct)
+    {
+        var loaded = await LoadPageForSeoAsync(contentId, ct).ConfigureAwait(false);
+        if (!loaded.IsSuccess)
+        {
+            return Result<PageSeoDto>.Failure(loaded.Error!);
+        }
+
+        var (node, space, canEdit) = loaded.Value;
+        var row = await db.PagePublicSettings.AsNoTracking().FirstOrDefaultAsync(p => p.Id == contentId, ct).ConfigureAwait(false);
+        string? suggested = null;
+        JsonElement? bodyEl = null;
+        if (node.CurrentVersionId is { } versionId)
+        {
+            var json = await db.PageVersions.AsNoTracking().Where(v => v.Id == versionId).Select(v => v.ContentJson).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            if (json is not null)
+            {
+                var parsed = RaaviDocument.Parse(json);
+                suggested = PublicPageSeoHelper.SuggestDescription(parsed.PlainText);
+                using var doc = JsonDocument.Parse(parsed.Json);
+                bodyEl = doc.RootElement.Clone();
+            }
+        }
+
+        var lengths = PublicPageSeoHelper.MeasureDisplayLengths(
+            row?.SeoTitle,
+            node.Title,
+            row?.MetaDescription,
+            suggested);
+        var missingAlt = bodyEl is { } b ? PublicPageSeoHelper.CountImagesMissingAlt(b) : 0;
+
+        return Result<PageSeoDto>.Success(new PageSeoDto(
+            row?.SeoTitle,
+            row?.MetaDescription,
+            row?.CanonicalUrl,
+            row?.OgImageUrl,
+            row?.RobotsNoArchive ?? false,
+            row?.AllowSearchIndexing ?? true,
+            row?.IsPublic ?? false,
+            string.IsNullOrWhiteSpace(suggested) ? null : suggested,
+            PublicPageSeoHelper.DocsCanonicalPath(space.Space.Key, node.Slug),
+            canEdit,
+            lengths.TitleLength,
+            lengths.TitleLong,
+            lengths.DescriptionLength,
+            lengths.DescriptionShort,
+            lengths.DescriptionLong,
+            missingAlt));
+    }
+
+    public async Task<Result<PageSeoDto>> UpdatePageSeoAsync(Guid contentId, UpdatePageSeoRequest body, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var loaded = await LoadPageForSeoAsync(contentId, ct).ConfigureAwait(false);
+        if (!loaded.IsSuccess)
+        {
+            return Result<PageSeoDto>.Failure(loaded.Error!);
+        }
+
+        var (node, spaceRights, canEdit) = loaded.Value;
+        if (!canEdit)
+        {
+            return Result<PageSeoDto>.Failure(WikiErrors.Forbidden);
+        }
+
+        var normalized = BuildSeoValues(new UpdatePagePublicSettingsRequest(
+            false,
+            await ExistingAllowIndexingAsync(contentId, ct).ConfigureAwait(false),
+            body.MetaDescription,
+            body.SeoTitle,
+            body.CanonicalUrl,
+            body.OgImageUrl,
+            body.RobotsNoArchive));
+        if (!normalized.IsSuccess)
+        {
+            return Result<PageSeoDto>.Failure(normalized.Error!);
+        }
+
+        var row = await db.PagePublicSettings.FirstOrDefaultAsync(p => p.Id == contentId, ct).ConfigureAwait(false);
+        if (row is null)
+        {
+            row = PagePublicSettings.Create(spaceRights.Space.TenantId, contentId, node.SpaceId);
+            db.PagePublicSettings.Add(row);
+        }
+
+        row.ApplySeo(normalized.Value, bumpRevisionWhenPublic: true);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return await GetPageSeoAsync(contentId, ct).ConfigureAwait(false);
+    }
+
+    private async Task<bool> ExistingAllowIndexingAsync(Guid contentId, CancellationToken ct)
+    {
+        var row = await db.PagePublicSettings.AsNoTracking().FirstOrDefaultAsync(p => p.Id == contentId, ct).ConfigureAwait(false);
+        return row?.AllowSearchIndexing ?? true;
+    }
+
+    private async Task<Result<(ContentNode Node, SpaceRights Space, bool CanEdit)>> LoadPageForSeoAsync(Guid contentId, CancellationToken ct)
+    {
+        var node = await db.Nodes.AsNoTracking().FirstOrDefaultAsync(n => n.Id == contentId && n.ContentType == PageContentProvider.Type, ct).ConfigureAwait(false);
+        if (node is null || node.Status == ContentStatus.Trashed)
+        {
+            return Result<(ContentNode, SpaceRights, bool)>.Failure(WikiErrors.ContentNotFound);
+        }
+
+        var spaceKey = await db.Spaces.AsNoTracking().Where(s => s.Id == node.SpaceId).Select(s => s.Key).FirstAsync(ct).ConfigureAwait(false);
+        var space = await spaces.LoadAsync(spaceKey, requireView: true, ct).ConfigureAwait(false);
+        if (space is null)
+        {
+            return Result<(ContentNode, SpaceRights, bool)>.Failure(WikiErrors.ContentNotFound);
+        }
+
+        var provider = providers.Get(node.ContentType);
+        var rights = await authz.GetContentRightsAsync(node, space, provider, ct).ConfigureAwait(false);
+        if (!rights.CanView)
+        {
+            return Result<(ContentNode, SpaceRights, bool)>.Failure(WikiErrors.ContentNotFound);
+        }
+
+        return Result<(ContentNode, SpaceRights, bool)>.Success((node, space, rights.CanEdit));
     }
 
     public async Task<Result<PagePublicAccessDto>> GetPagePublicAccessAsync(Guid contentId, CancellationToken ct)
@@ -144,10 +280,26 @@ public sealed class PublicDocumentationAdminService(
 
         var (node, space, canManage) = loaded.Value;
         var row = await db.PagePublicSettings.AsNoTracking().FirstOrDefaultAsync(p => p.Id == contentId, ct).ConfigureAwait(false);
+        string? suggested = null;
+        if (node.CurrentVersionId is { } versionId)
+        {
+            var json = await db.PageVersions.AsNoTracking().Where(v => v.Id == versionId).Select(v => v.ContentJson).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            if (json is not null)
+            {
+                suggested = PublicPageSeoHelper.SuggestDescription(RaaviDocument.Parse(json).PlainText);
+            }
+        }
+
         return Result<PagePublicAccessDto>.Success(new PagePublicAccessDto(
             row?.IsPublic ?? false,
             row?.AllowSearchIndexing ?? true,
             row?.MetaDescription,
+            row?.SeoTitle,
+            row?.CanonicalUrl,
+            row?.OgImageUrl,
+            row?.RobotsNoArchive ?? false,
+            string.IsNullOrWhiteSpace(suggested) ? null : suggested,
+            PublicPageSeoHelper.DocsCanonicalPath(space.Space.Key, node.Slug),
             space.Space.Key,
             node.Slug,
             PublicPagePaths.ShortPath(space.Space.Key, node.Slug),
@@ -173,6 +325,12 @@ public sealed class PublicDocumentationAdminService(
 
         var now = clock.UtcNow;
         var userId = current.UserId;
+        var seoResult = BuildSeoValues(body);
+        if (!seoResult.IsSuccess)
+        {
+            return Result<PublicPageMatrixItemDto>.Failure(seoResult.Error!);
+        }
+
         if (body.IsPublic)
         {
             if (node.CurrentVersionId is null)
@@ -201,11 +359,16 @@ public sealed class PublicDocumentationAdminService(
         var wasPublic = row.IsPublic;
         if (body.IsPublic)
         {
-            row.Publish(userId, now, body.AllowSearchIndexing, body.MetaDescription);
+            row.Publish(userId, now, seoResult.Value);
         }
         else
         {
-            row.Unpublish(userId, now);
+            if (row.IsPublic)
+            {
+                row.Unpublish(userId, now);
+            }
+
+            row.ApplySeo(seoResult.Value, bumpRevisionWhenPublic: false);
         }
 
         db.Publish(
@@ -228,6 +391,8 @@ public sealed class PublicDocumentationAdminService(
                 portal.ShowLastUpdated,
                 portal.ShowContributors,
                 portal.FooterMarkdown,
+                portal.SeoSiteName,
+                portal.DefaultOgImageUrl,
                 userId,
                 now);
         }
@@ -243,6 +408,8 @@ public sealed class PublicDocumentationAdminService(
             row.AllowSearchIndexing,
             blocked,
             row.MetaDescription,
+            row.SeoTitle,
+            row.RobotsNoArchive,
             row.Revision));
     }
 
@@ -332,7 +499,7 @@ public sealed class PublicDocumentationAdminService(
 
             if (!row.IsPublic)
             {
-                row.Publish(userId, now, row.AllowSearchIndexing, row.MetaDescription);
+                row.Publish(userId, now, ToSeoValues(row));
                 db.Publish(WikiEventTypes.PublicPagePublished,
                     new WikiEvent(space.Value.Space.Id, node.Id, userId, node.Title, node.CurrentVersionNumber), now);
                 published++;
@@ -354,7 +521,7 @@ public sealed class PublicDocumentationAdminService(
         if (portal is null)
         {
             portal = SpacePublicPortal.Create(space.TenantId, space.Id, userId, now);
-            portal.Apply(true, null, null, "fa", null, true, true, true, true, false, null, userId, now);
+            portal.Apply(true, null, null, "fa", null, true, true, true, true, false, null, null, null, userId, now);
             db.SpacePublicPortals.Add(portal);
             return;
         }
@@ -373,9 +540,53 @@ public sealed class PublicDocumentationAdminService(
                 portal.ShowLastUpdated,
                 portal.ShowContributors,
                 portal.FooterMarkdown,
+                portal.SeoSiteName,
+                portal.DefaultOgImageUrl,
                 userId,
                 now);
         }
+    }
+
+    private static PagePublicSeoValues ToSeoValues(PagePublicSettings row) => new(
+        row.AllowSearchIndexing,
+        row.MetaDescription,
+        row.SeoTitle,
+        row.CanonicalUrl,
+        row.OgImageUrl,
+        row.RobotsNoArchive);
+
+    private static Result<PagePublicSeoValues> BuildSeoValues(UpdatePagePublicSettingsRequest body)
+    {
+        try
+        {
+            var canonical = string.IsNullOrWhiteSpace(body.CanonicalUrl)
+                ? null
+                : PublicPageSeoHelper.NormalizeOptionalUrl(body.CanonicalUrl, PagePublicSettings.MaxCanonicalUrlLength);
+            var og = string.IsNullOrWhiteSpace(body.OgImageUrl)
+                ? null
+                : PublicPageSeoHelper.NormalizeOptionalUrl(body.OgImageUrl, PagePublicSettings.MaxOgImageUrlLength);
+            return Result<PagePublicSeoValues>.Success(new PagePublicSeoValues(
+                body.AllowSearchIndexing,
+                body.MetaDescription,
+                body.SeoTitle,
+                canonical,
+                og,
+                body.RobotsNoArchive));
+        }
+        catch (DomainException ex)
+        {
+            return Result<PagePublicSeoValues>.Failure(new Error(ex.Code, ex.Message, ErrorKind.Validation));
+        }
+    }
+
+    private static string? NormalizePortalOgImage(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return null;
+        }
+
+        return PublicPageSeoHelper.NormalizeOptionalUrl(url, SpacePublicPortal.MaxDefaultOgImageUrlLength);
     }
 
     private async Task<Result<(ContentNode Node, SpaceRights Space, bool CanManage)>> LoadPageForPublicSettingsAsync(
@@ -424,7 +635,7 @@ public sealed class PublicDocumentationAdminService(
     }
 
     private static PublicPortalAdminDto ToAdminDto(SpacePublicPortal? portal, bool tenantEnabled) => portal is null
-        ? new PublicPortalAdminDto(tenantEnabled, false, null, null, "fa", null, true, true, true, true, false, null, 0, DateTimeOffset.MinValue)
+        ? new PublicPortalAdminDto(tenantEnabled, false, null, null, "fa", null, true, true, true, true, false, null, null, null, 0, DateTimeOffset.MinValue)
         : new PublicPortalAdminDto(
             tenantEnabled,
             portal.Enabled,
@@ -438,6 +649,8 @@ public sealed class PublicDocumentationAdminService(
             portal.ShowLastUpdated,
             portal.ShowContributors,
             portal.FooterMarkdown,
+            portal.SeoSiteName,
+            portal.DefaultOgImageUrl,
             portal.PortalRevision,
             portal.UpdatedAt);
 }

@@ -259,6 +259,18 @@ public static class IdentityEndpoints
         pats.MapDelete("/{id:guid}", async (Guid id, PersonalAccessTokenService svc, CancellationToken ct) =>
             (await svc.RevokeAsync(id, ct).ConfigureAwait(false)).ToHttp());
 
+        var oauthClients = api.MapGroup("/admin/mcp/oauth-clients").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.TenantAdministrator);
+        oauthClients.MapGet("/", async (McpOAuthClientService svc, CancellationToken ct) =>
+            (await svc.ListAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        oauthClients.MapGet("/{id:guid}", async (Guid id, McpOAuthClientService svc, CancellationToken ct) =>
+            (await svc.GetAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        oauthClients.MapPost("/", async (CreateMcpOAuthClientRequest body, McpOAuthClientService svc, CancellationToken ct) =>
+            (await svc.CreateAsync(body, ct).ConfigureAwait(false)).ToHttp(d => Results.Created($"/api/v1/admin/mcp/oauth-clients/{d.Id}", d)));
+        oauthClients.MapPut("/{id:guid}", async (Guid id, UpdateMcpOAuthClientRequest body, McpOAuthClientService svc, CancellationToken ct) =>
+            (await svc.UpdateAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        oauthClients.MapDelete("/{id:guid}", async (Guid id, McpOAuthClientService svc, CancellationToken ct) =>
+            (await svc.DeleteAsync(id, ct).ConfigureAwait(false)).ToHttp());
+
         // ── System administration (system host) ────────────────────────────────────────────────
         var system = api.MapGroup("/system").RequireHostKind(RaaviHostKind.System).RequireAuthorization(RaaviPolicies.SystemAdministrator);
 

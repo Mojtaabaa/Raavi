@@ -45,6 +45,13 @@ public sealed class TaskWorkflowService(WikiDbContext db, ICurrentUser current, 
         return new SpaceWorkflowSnapshot(def.Id, 1, version.Id, open.Id, done.Id);
     }
 
+    public async Task<SpaceWorkflowSnapshot?> TrySnapshotForSpaceDefinitionAsync(Guid spaceId, Guid definitionId, CancellationToken ct)
+    {
+        var def = await db.TaskWorkflowDefinitions.AsNoTracking()
+            .FirstOrDefaultAsync(d => d.Id == definitionId && d.SpaceId == spaceId && d.IsEnabled, ct).ConfigureAwait(false);
+        return def is null ? null : await LoadSnapshotAsync(def, ct).ConfigureAwait(false);
+    }
+
     public async Task EnsureTaskWorkflowAsync(WorkTask task, CancellationToken ct)
     {
         if (task.WorkflowDefinitionId is not null && task.StatusId is not null)

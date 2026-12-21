@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>راهنمای فنی راوی</title>
+<meta name="description" content="نصب، پیکربندی، به‌روزرسانی و عیب‌یابی ویکی سازمانی راوی روی Windows/IIS">
+<meta name="theme-color" content="#5b5bf6">
+<link rel="icon" href="assets/favicon.ico" sizes="any">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<style>
+  @font-face { font-family: Vazirmatn; src: url("assets/vazirmatn.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  :root { --bg: #fff; --fg: #1f2937; --muted: #6b7280; --line: #e5e7eb; --accent: #6d28d9; --soft: #f5f3ff; --warn-bg: #fffbeb; --warn-line: #f59e0b; --tip-bg: #ecfdf5; --tip-line: #10b981; --code-bg: #f3f4f6;
+    --font-fa: "Vazirmatn", Tahoma, sans-serif; --font-en: "Segoe UI", Consolas, monospace; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111827; --fg: #e5e7eb; --muted: #9ca3af; --line: #374151; --accent: #a78bfa; --soft: #1f2937; --warn-bg: #3b2f0b; --tip-bg: #0b3b2e; --code-bg: #1f2937; }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--fg); line-height: 1.9; font-family: var(--font-fa); font-size: 16px; }
+  header.top { border-block-end: 1px solid var(--line); padding: 1.2rem 1rem; background: var(--soft); }
+  header.top .wrap { max-inline-size: 72rem; margin-inline: auto; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+  header.top img { block-size: 52px; }
+  h1 { margin: 0; font-size: 1.6rem; }
+  header.top p { margin: .35rem 0 0; color: var(--muted); }
+  .layout { display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 1.5rem; max-inline-size: 76rem; margin: 0 auto; padding: 1rem; }
+  nav.toc { position: sticky; top: 1rem; align-self: start; max-block-size: calc(100vh - 2rem); overflow: auto; border: 1px solid var(--line); border-radius: .5rem; padding: .75rem 1rem; font-size: .92rem; background: var(--bg); }
+  nav.toc strong { display: block; margin: .5rem 0 .15rem; color: var(--accent); }
+  nav.toc a { display: block; padding: .1rem 0; color: var(--fg); text-decoration: none; }
+  nav.toc a:hover { color: var(--accent); text-decoration: underline; }
+  main { min-inline-size: 0; }
+  h2 { font-size: 1.4rem; margin: 2.2rem 0 .5rem; padding-block-end: .25rem; border-block-end: 2px solid var(--accent); }
+  h3 { font-size: 1.1rem; margin: 1.5rem 0 .35rem; }
+  p, li { margin-block: .4rem; }
+  code, pre { font-family: var(--font-en); font-size: .9em; direction: ltr; unicode-bidi: isolate; }
+  code { background: var(--code-bg); padding: .05rem .35rem; border-radius: .25rem; }
+  pre { background: var(--code-bg); padding: .75rem 1rem; border-radius: .4rem; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+  table { border-collapse: collapse; inline-size: 100%; margin-block: 1rem; font-size: .94rem; }
+  th, td { border: 1px solid var(--line); padding: .45rem .65rem; text-align: start; vertical-align: top; }
+  th { background: var(--soft); }
+  .box { border-inline-start: 4px solid; border-radius: .35rem; padding: .5rem .9rem; margin-block: 1rem; }
+  .tip { background: var(--tip-bg); border-color: var(--tip-line); }
+  .warn { background: var(--warn-bg); border-color: var(--warn-line); }
+  .diagram { font-family: var(--font-en); font-size: .8rem; direction: ltr; text-align: left; background: var(--code-bg); padding: 1rem; border-radius: .4rem; overflow: auto; line-height: 1.45; }
+  footer { border-block-start: 1px solid var(--line); margin-block-start: 2.5rem; padding: 1rem; color: var(--muted); font-size: .9rem; max-inline-size: 76rem; margin-inline: auto; }
+  @media (max-width: 52rem) { .layout { grid-template-columns: 1fr; } nav.toc { position: static; max-block-size: none; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <picture>
+      <source srcset="assets/raavi-logo-white.svg" media="(prefers-color-scheme: dark)">
+      <img src="assets/raavi-logo.svg" alt="Raavi" height="52">
+    </picture>
+    <div>
+      <h1>راهنمای فنی راوی</h1>
+      <p>نصب اولیه، پیکربندی، به‌روزرسانی و یکپارچه‌سازی (IIS، SQL Server، Workers، OAuth)</p>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+<nav class="toc" aria-label="فهرست">
+  <strong>مقدمه</strong>
+  <a href="#overview">نگاه کلی</a>
+  <a href="#prereq">پیش‌نیازها</a>
+  <strong>نصب</strong>
+  <a href="#layout">ساختار پوشه‌ها</a>
+  <a href="#fresh">نصب اول</a>
+  <a href="#database">دیتابیس و migrator</a>
+  <a href="#iis-api">سایت API (IIS)</a>
+  <a href="#iis-web">سایت وب + پروکسی</a>
+  <a href="#workers">سرویس Workers</a>
+  <strong>پیکربندی</strong>
+  <a href="#sandbox">sandbox و رازها</a>
+  <a href="#hosting">میزبان و فضاهای کاری</a>
+  <a href="#integrations">یکپارچه‌سازی</a>
+  <a href="#google-oauth">Google تقویم و Tasks</a>
+  <a href="#confluence">Confluence</a>
+  <a href="#tm2">مدیریت وظایف ۲ (TM2)</a>
+  <strong>عملیات</strong>
+  <a href="#upgrade">به‌روزرسانی</a>
+  <a href="#health">سلامت و وضعیت</a>
+  <a href="#troubleshoot">عیب‌یابی</a>
+  <a href="#docs">مستندات بیشتر</a>
+</nav>
+
+<main>
+<h2 id="overview">نگاه کلی</h2>
+<p>راوی یک ویکی چندمستاجری fully on-premises است. در نصب استاندارد Windows سه جزء اصلی دارید: <strong>سایت IIS عمومی</strong> (فایل‌های SPA + پروکسی به API)، <strong>سایت IIS داخلی API</strong> (ASP.NET Core روی <code>127.0.0.1</code>) و <strong>سرویس Windows Workers</strong> (بدون پورت HTTP). همهٔ تنظیمات پایدار نصب در <code>sandbox\</code> می‌ماند و در ارتقا حفظ می‌شود.</p>
+<div class="diagram" aria-hidden="true">
+Browser --https--> IIS RaaviWeb (D:\Raavi\web)
+                      | proxy /api /hubs /health --> IIS RaaviApi (127.0.0.1:5180)
+Workers (RaaviWorkers) ----SQL----> SQL Server
+API + Workers read config --> D:\Raavi\sandbox\config\*.json
+Secrets via env: RAAVI_* on App Pool + Workers service
+</div>
+<p>راهنمای کاربران (غیرفنی): <a href="/help/fa/">/help/fa/</a> — همین فایل در مسیر <a href="/help/technical/fa/">/help/technical/fa/</a> سرو می‌شود (محتوا با هر بستهٔ <code>web/</code> جایگزین می‌شود). در رابط راوی: <strong>مدیریت ← راهنمای فنی</strong> یا در میزبان سامانه از نوار بالا.</p>
+
+<h2 id="prereq">پیش‌نیازها</h2>
+<ul>
+  <li>Windows Server با IIS، ماژول‌های <strong>URL Rewrite</strong>، <strong>ARR</strong>، <strong>WebSocket</strong> و <strong>.NET 10 Hosting Bundle</strong> (<code>dotnet --list-runtimes</code> باید <code>Microsoft.AspNetCore.App 10.x</code> نشان دهد).</li>
+  <li>SQL Server 2016+ (2022 پیشنهاد می‌شود). سطح سازگاری در <code>Raavi:Database:CompatibilityLevel</code> (مثلاً <code>160</code> برای 2022).</li>
+  <li><strong>NSSM</strong> برای سرویس Workers.</li>
+  <li>DNS و گواهی TLS برای <code>admin.example.com</code> و <code>*.example.com</code> (یا حالت آدرس‌دهی مسیری — بخش میزبان).</li>
+  <li>Node.js ≥ 22.18 فقط اگر ویرایش هم‌زمان (collaboration) را فعال کنید.</li>
+</ul>
+
+<h2 id="layout">ساختار پوشه‌ها (مثال)</h2>
+<table>
+  <tr><th>مسیر</th><th>نقش</th></tr>
+  <tr><td><code>D:\Raavi\api</code></td><td>خروجی publish API (جایگزین در هر ارتقا)</td></tr>
+  <tr><td><code>D:\Raavi\web</code></td><td>SPA استاتیک + <code>help/fa</code> و <code>help/technical/fa</code></td></tr>
+  <tr><td><code>D:\Raavi\workers</code></td><td>Raavi.Workers</td></tr>
+  <tr><td><code>D:\Raavi\migrator</code></td><td>اجرای دستی migration</td></tr>
+  <tr><td><code>D:\Raavi\sandbox\config</code></td><td>تنظیمات JSON (شما ویرایش می‌کنید؛ با پیش‌فرض نسخه merge می‌شود)</td></tr>
+  <tr><td><code>D:\Raavi\sandbox\secrets</code></td><td>فایل‌های محرمانهٔ محلی (در صورت استفاده)</td></tr>
+  <tr><td><code>D:\Raavi\sandbox\data\keys</code></td><td>کلیدهای Data Protection — <strong>حتماً backup</strong></td></tr>
+</table>
+
+<h2 id="fresh">نصب اول</h2>
+<ol>
+  <li>بسته را باز کنید، مثلاً <code>raavi-0.30.11.17.zip</code> → پوشهٔ deploy موقت.</li>
+  <li>محتوای <code>api</code>، <code>web</code>، <code>workers</code>، <code>migrator</code>، <code>scripts</code> و <code>sandbox-defaults</code> را به <code>D:\Raavi</code> کپی کنید. اگر از قبل نصب دارید، <strong>هرگز</strong> <code>sandbox\</code> موجود را با پیش‌فرض جایگزین نکنید.</li>
+  <li>همگام‌سازی تنظیمات اولیه:</li>
+</ol>
+<pre>powershell -ExecutionPolicy Bypass -File D:\Raavi\scripts\release\ConfigSync.ps1 `
+  -InstallDirectory D:\Raavi -SkipMigrator</pre>
+<p>این دستور در صورت نبود، <code>sandbox\{config,data,secrets}</code> را می‌سازد و کلیدهای جدید config را از <code>sandbox-defaults</code> اضافه می‌کند.</p>
+
+<h2 id="database">دیتابیس و migrator</h2>
+<ol>
+  <li>دیتابیس خالی <code>Raavi</code> روی SQL بسازید.</li>
+  <li>از پوشه migrator اجرا کنید:</li>
+</ol>
+<pre>cd D:\Raavi\migrator
+$env:ASPNETCORE_ENVIRONMENT = 'Production'
+$env:RAAVI_Raavi__Database__CompatibilityLevel = '160'
+$env:RAAVI_ConnectionStrings__Migrator = 'Server=SQLHOST;Database=Raavi;User Id=raavi_migrator;Password=***;TrustServerCertificate=true'
+dotnet .\Raavi.Migrator.dll</pre>
+<p>پیام پایانی: <code>Raavi database is up to date.</code> سپس اسکریپت‌های نقش/لاگین SQL در <code>scripts\sql\</code> را برای کاربر محدود <code>raavi_app</code> اجرا کنید (جزئیات در <code>docs/deployment/INSTALL_WINDOWS_IIS_fa.md</code>).</p>
+
+<h2 id="iis-api">سایت API (IIS)</h2>
+<ul>
+  <li>Application pool <code>RaaviApi</code>: No Managed Code، Idle timeout 0، AlwaysRunning.</li>
+  <li>Site: مسیر <code>D:\Raavi\api</code>، binding داخلی <code>http://127.0.0.1:5180</code>.</li>
+  <li>متغیرهای محیطی روی pool (نه در web.config):</li>
+</ul>
+<pre>ASPNETCORE_ENVIRONMENT=Production
+RAAVI_Raavi__Database__CompatibilityLevel=160
+RAAVI_ConnectionStrings__System=Server=...;Database=Raavi;User Id=raavi_app;Password=...;TrustServerCertificate=true</pre>
+<p>دسترسی: <code>IIS AppPool\RaaviApi</code> → Read روی api و sandbox\config؛ Modify روی <code>sandbox\data</code>.</p>
+<p>آزمون: <code>Invoke-WebRequest http://127.0.0.1:5180/health/ready</code> → Healthy.</p>
+
+<h2 id="iis-web">سایت وب + پروکسی</h2>
+<p>سایت <code>RaaviWeb</code> روی <code>D:\Raavi\web</code> با bindingهای HTTPS عمومی. ARR باید درخواست‌های <code>/api</code>، <code>/hubs</code>، <code>/health</code> را با حفظ هدر <code>Host</code> به API داخلی بفرستد (<code>web.config</code> همراه بسته). در حالت آدرس‌دهی مسیری، مسیرهای <code>/t/&lt;slug&gt;/api</code> و <code>/system/api</code> از قبل در همان web.config پوشش داده می‌شوند.</p>
+
+<h2 id="workers">سرویس Workers</h2>
+<pre>nssm install RaaviWorkers "C:\Program Files\dotnet\dotnet.exe" "D:\Raavi\workers\Raavi.Workers.dll"
+nssm set RaaviWorkers AppDirectory D:\Raavi\workers
+nssm set RaaviWorkers AppEnvironmentExtra ASPNETCORE_ENVIRONMENT=Production RAAVI_ConnectionStrings__System=&lt;همان raavi_app&gt;</pre>
+<p>بدون Workers: اعلان‌ها، outbox، ایمیل، کارهای زمان‌بندی‌شده (یادآور تقویم/وظیفه، نگهداری شبانه) اجرا نمی‌شوند. وضعیت از API و نشان «Worker» در رابط خوانده می‌شود.</p>
+
+<h2 id="sandbox">sandbox و رازها</h2>
+<p>تنظیمات سراسری فقط در <code>sandbox/config/*.json</code> — رمز عبور و connection string در فایل ننویسید؛ از متغیر محیطی با پیشوند <code>RAAVI_</code> و ساختار <code>__</code> برای تو در تو بودن استفاده کنید.</p>
+<table>
+  <tr><th>فایل</th><th>نمونه کلید</th></tr>
+  <tr><td><code>appsettings.json</code></td><td><code>Raavi:Hosting:SystemHost</code>, <code>Raavi:Hosting:TenantBaseDomains</code>, <code>Raavi:Database:CompatibilityLevel</code></td></tr>
+  <tr><td><code>notifications.json</code></td><td><code>Raavi:Email:Mode=Smtp</code> + میزبان SMTP</td></tr>
+  <tr><td><code>integrations.json</code></td><td><code>Raavi:Integrations:AllowedConnectorHosts</code>, <code>AllowedWebhookHosts</code></td></tr>
+  <tr><td><code>calendar.json</code></td><td><code>Raavi:Calendar:Google</code>, Outlook، Templar</td></tr>
+</table>
+<div class="box warn">هر کلید جدید در نسخه باید هم در <code>sandbox-defaults/config</code> و هم با ConfigSync به نصب‌های موجود اضافه شود (ADR-040).</div>
+
+<h3 id="hosting">میزبان و فضاهای کاری</h3>
+<p>مثال زیردامنه‌ای:</p>
+<pre>{
+  "Raavi": {
+    "Hosting": {
+      "SystemHost": "admin.example.com",
+      "TenantBaseDomains": [ "example.com" ],
+      "PublicScheme": "https",
+      "KnownProxies": [ "127.0.0.1" ]
+    }
+  }
+}</pre>
+<p>مثال آدرس‌دهی مسیری (یک DNS، یک گواهی): <code>Addressing: "Path"</code>, <code>PathPrefix: "t"</code>, <code>DefaultTenantCode: "MAIN"</code> — جزئیات امنیتی (یک origin مشترک) در راهنمای نصب و ADR-045.</p>
+
+<h2 id="integrations">یکپارچه‌سازی (خلاصه)</h2>
+<ul>
+  <li><strong>Connectors (Jira/GitHub/GitLab):</strong> فقط اگر <code>AllowedConnectorHosts</code> پر باشد. توکن در DB رمزنگاری می‌شود.</li>
+  <li><strong>Webhooks خروجی:</strong> <code>AllowedWebhookHosts</code>.</li>
+  <li><strong>MCP OAuth:</strong> metadata روی <code>/.well-known/oauth-protected-resource</code>؛ فعال‌سازی در config agents (فاز 11).</li>
+</ul>
+
+<h2 id="google-oauth">Google تقویم و Tasks</h2>
+<ol>
+  <li>در Google Cloud Console یک OAuth client از نوع <strong>Web application</strong> بسازید.</li>
+  <li>Redirect URI (روی هر میزبان tenant):<br>
+  <code>https://&lt;tenant-host&gt;/api/v1/calendar/connections/google/callback</code><br>
+  برای چند فضای کاری زیردامنه‌ای، برای هر میزبان یا از wildcard در Google (در صورت پشتیبانی) استفاده کنید.</li>
+  <li>در <code>sandbox/config/calendar.json</code>:</li>
+</ol>
+<pre>{
+  "Raavi": {
+    "Calendar": {
+      "Google": {
+        "ClientId": "123456789.apps.googleusercontent.com",
+        "ClientSecret": "GOCSPX-..."
+      }
+    }
+  }
+}</pre>
+<div class="box tip">برای production می‌توانید <code>ClientSecret</code> را به متغیر محیطی منتقل کنید: <code>RAAVI_Raavi__Calendar__Google__ClientSecret</code> (هم‌نام section با <code>__</code>).</div>
+<p>کاربر از <strong>حساب من ← اتصال تقویم شخصی</strong> وصل می‌کند. Scopeها شامل <code>calendar</code> و <code>tasks</code> است. پس از ارتقایی که scope عوض شده، کاربران باید یک‌بار disconnect/connect کنند.</p>
+<p>رفتار فعلی (۰.۳۰.۱۱.۱۷+):</p>
+<ul>
+  <li>نمایش رویدادهای Google/Outlook روی تقویم راوی (overlay).</li>
+  <li>ارسال رویدادهای شخصی غیرتکراری از راوی به Google Calendar <code>primary</code> (best-effort؛ شناسه در <code>SourceUid</code> با پیشوند <code>google:</code>).</li>
+  <li>فهرست فقط‌خواندنی Google Tasks در API <code>GET /api/v1/integrations/google/tasks</code> و UI «وظایف من».</li>
+</ul>
+
+<h2 id="confluence">مهاجرت / همگام‌سازی Confluence</h2>
+<p>اتصال در سطح <strong>فضای کاری</strong> (مدیریت ← مهاجرت از Confluence). توکن در پایگاه داده می‌ماند تا ویرایشگران بتوانند صفحه را از Confluence به‌روز کنند — نه فقط مدیر نصب سامانه.</p>
+<ul>
+  <li><strong>Import کامل:</strong> job با mode <code>Execute</code> · گزارش و رویداد در UI.</li>
+  <li><strong>همگام‌سازی افزایشی (delta):</strong> پس از import اولیه، دکمهٔ «هم‌اکنون همگام‌سازی کن» → <code>DeltaExecute</code> · CQL <code>lastmodified</code> · حذف صفحه در Confluence → Raavi خودکار پاک نمی‌کند.</li>
+  <li><strong>تک‌صفحه:</strong> پنل «منبع Confluence» روی نمایش/ویرایش؛ REST باید نسخه برگرداند (<code>expand=version</code>).</li>
+</ul>
+<div class="box tip">راهنمای بهره‌برداری فارسی: <code>docs/deployment/CONFLUENCE_OPERATIONS_fa.md</code> (delta، محدودیت پیوست، API نقشهٔ صفحه برای تمپلار).</div>
+<p>اگر نسخهٔ Confluence در UI «۱» ماند و sync اعمال نشد، شبکه، توکن و expand را بررسی کنید.</p>
+
+<h2 id="tm2">مدیریت وظایف ۲ (TM2) — پایگاه داده</h2>
+<p>پس از استقرار بسته‌ای که مایگریشن‌های TM2 را دارد، حتماً <strong>Migrator</strong> را اجرا کنید (schema <code>wiki</code>: دسته، امنیت، شمارهٔ <code>TASK-n</code>، پیوند To Do؛ schema <code>ai</code>: نمایهٔ جست‌وجوی وظیفه).</p>
+<p><strong>رفتار UI/API (نسخه‌های اخیر):</strong> کارتابل در <code>/tasks</code> · ویزارد ایجاد و ویرایش تب‌دار · <code>rights.canReopen</code> جدا از <code>canComplete</code> · بستن فقط برای مسئول (Responsible) وقتی مسئول تعیین شده · <code>PUT /tasks/{id}/reminders</code> می‌تواند <code>dueDate</code> را همراه بدنه بفرستد · پیوست متنی (<code>.sql</code> و …) با <code>text/plain</code> پیش‌نمایش می‌شود نه ویدیو.</p>
+<ol>
+  <li>Workers روشن (سینک بیرونی To Do هر ۳۰ دقیقه، یادآور، تکرار).</li>
+  <li>مدیریت ← هوش مصنوعی ← اجرای نمایه‌سازی (وظایف در <code>ai.Chunks</code>).</li>
+  <li>چک‌لیست smoke: دسته، محرمانگی، جست‌وجوی هوشمند با <code>scope=tasks</code>.</li>
+</ol>
+<p>جزئیات: <code>docs/deployment/TM2_DATABASE_UPGRADE_fa.md</code> · چک‌لیست کامل پیش‌نمایش: <code>docs/deployment/RELEASE_TM2_PREVIEW_UPGRADE_fa.md</code></p>
+
+<h2 id="frontend-perf">وب‌اپ — حجم و فشرده‌سازی</h2>
+<ul>
+  <li>Build با <strong>code splitting</strong> (Vue، PrimeVue، ویرایشگر، Mermaid، …) و فایل‌های hash در <code>web/assets/</code>.</li>
+  <li>فونت‌ها از بسته‌های <code>vazirmatn</code> و <code>@fontsource-variable/inter</code> (همان مسیر NPM که Vite در build کپی می‌کند) — <code>font-display: swap</code>.</li>
+  <li>در build، فایل‌های <code>.gz</code> کنار assetهای بزرگ ساخته می‌شود؛ روی <strong>IIS</strong> معمولاً <code>urlCompression</code> در <code>web.config</code> کافی است (فشرده‌سازی پویا/استاتیک).</li>
+  <li><code>index.html</code> کش بلندمدت نمی‌شود؛ assetها تا ۳۰ روز — پس از ارتقا Ctrl+F5 برای تضمین.</li>
+</ul>
+
+<h2 id="upgrade">به‌روزرسانی</h2>
+<ol>
+  <li>Backup SQL + کل پوشه <code>sandbox\</code> (به‌ویژه <code>data\keys</code>).</li>
+  <li>سرویس Workers و App Pool API را متوقف کنید.</li>
+  <li>فایل‌های <code>api</code>، <code>web</code>، <code>workers</code>، <code>migrator</code> را از بستهٔ جدید جایگزین کنید (<strong>نه</strong> sandbox).</li>
+  <li>ConfigSync + migrator:</li>
+</ol>
+<pre>powershell -ExecutionPolicy Bypass -File D:\Raavi\scripts\release\ConfigSync.ps1 -InstallDirectory D:\Raavi
+cd D:\Raavi\migrator
+dotnet .\Raavi.Migrator.dll</pre>
+<p>ساخت بسته از سورس (توسعه‌دهنده):</p>
+<pre>cd C:\Projects\Ravi\deployment\scripts\release
+.\New-ReleasePackage.ps1 -Version 0.30.11.17 -OutputDirectory F:\artifacts</pre>
+<p>یادداشت نسخهٔ فارسی: <code>docs/deployment/RELEASE_*_UPGRADE_fa.md</code>.</p>
+
+<h2 id="health">سلامت و وضعیت</h2>
+<table>
+  <tr><th>مسیر</th><th>معنی</th></tr>
+  <tr><td><code>/health/ready</code></td><td>API + دیتابیس</td></tr>
+  <tr><td><code>/health/status</code></td><td>جزئیات برای صفحه وضعیت (ادمین)</td></tr>
+  <tr><td><code>/api/v1/.../workers/status</code></td><td>heartbeat Hangfire — برای نشان Worker در هدر</td></tr>
+</table>
+
+<h2 id="troubleshoot">عیب‌یابی</h2>
+<h3>نشان «Worker متوقف» در هدر ولی صفحه وضعیت سالم است</h3>
+<p>یک شکست موقت poll نباید نشان را قرمز کند (نسخه‌های اخیر آخرین وضعیت خوب را نگه می‌دارند). اگر پایدار است: سرویس <code>RaaviWorkers</code>، لاگ <code>workers.log</code>، و اتصال SQL همان <code>raavi_app</code> را چک کنید.</p>
+<h3>تقویم «آفلاین» یا رویدادهای Google نمی‌آیند</h3>
+<p>این معمولاً به Worker ربط ندارد؛ timeout overlay تقویم یا قطع OAuth است. اتصال Google را در پروفایل تازه کنید؛ فایروال به <code>googleapis.com</code> را بررسی کنید.</p>
+<h3>Google Tasks خالی</h3>
+<p>Google باید وصل باشد و scope شامل tasks باشد؛ پس از ارتقا reconnect لازم است.</p>
+<h3>رویداد در Google ساخته نشد</h3>
+<p>فقط تقویم <strong>شخصی</strong> و رویداد <strong>غیرتکراری</strong>؛ خطاهای API در لاگ API دیده می‌شود (push best-effort).</p>
+
+<h2 id="docs">مستندات بیشتر (مخزن)</h2>
+<ul>
+  <li><code>docs/deployment/INSTALL_WINDOWS_IIS_fa.md</code> — راهنمای کامل IIS</li>
+  <li><code>docs/architecture/SYSTEM_ARCHITECTURE.md</code></li>
+  <li><code>docs/migration/CONFLUENCE_MIGRATION.md</code></li>
+  <li><code>docs/deployment/CONFLUENCE_OPERATIONS_fa.md</code> · <code>docs/deployment/TM2_DATABASE_UPGRADE_fa.md</code></li>
+  <li><code>docs/api/WIKI_API.md</code> — شامل Calendar و integrations</li>
+</ul>
+</main>
+</div>
+
+<footer>
+  راهنمای فنی راوی — به‌روزرسانی مستندات <strong>آذر ۱۴۰۵</strong> (Confluence ops + TM2). برای کاربران نهایی: <a href="/help/fa/">راهنمای کاربر</a>.
+</footer>
+</body>
+</html>

@@ -140,6 +140,10 @@ Orchestrate multiple REST calls; return `partialErrors` when a slice is forbidde
 | `get_platform_health` | AdminAgent | `GET /health/status` |
 | `get_agent_operations_summary` | AdminAgent | `GET /admin/agent-operations/summary` |
 
+**`get_indexing_status` response (camelCase JSON):** `pages`, `chunks`, `embeddedChunks`, `pagesToIndex`, `embeddingModel`, `embeddingsOn`, `lastIndexedAt`; plus active **tasks** in the smart-search index: `tasks`, `tasksToIndex`, `taskChunks`, `embeddedTaskChunks`, `lastTaskIndexedAt` (zeros when the Wiki module is not loaded). Related: `POST /ai/index/run`, `POST /ai/index/rebuild` (rebuild also clears task index rows and task chunks).
+
+Member smart search: `GET /ai/search?q=&scope=all|pages|tasks&taskCategory={guid}&space=` — `taskCategory` filters tasks to a category subtree; `scope=tasks` skips page hits.
+
 Never return secrets. UI: tenant **Administration → MCP agents**.
 
 ## Profiles (initial)

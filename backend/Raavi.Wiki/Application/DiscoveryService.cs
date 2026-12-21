@@ -11,7 +11,13 @@ namespace Raavi.Wiki.Application;
 /// Permission-filtered listings: quick find by title (the full-text search engine arrives in Phase 7), labels and the
 /// activity feed. Candidates are bounded, then filtered through the authorizer, so results only ever shrink.
 /// </summary>
-public sealed class DiscoveryService(WikiDbContext db, WikiAuthorizer authz, SpaceService spaces, IPrincipalDirectory directory)
+public sealed class DiscoveryService(
+    WikiDbContext db,
+    WikiAuthorizer authz,
+    SpaceService spaces,
+    IPrincipalDirectory directory,
+    TaskVisibilityService taskVisibility,
+    TaskCategoryAssignmentService categoryAssignment)
 {
     private const int CandidateLimit = 200;
 
@@ -21,7 +27,7 @@ public sealed class DiscoveryService(WikiDbContext db, WikiAuthorizer authz, Spa
         limit = Math.Clamp(limit, 1, 50);
         if (q.Length == 0)
         {
-            return new QuickFindDto([], []);
+            return new QuickFindDto([], [], []);
         }
 
         var viewableSpaces = (await authz.ViewableSpaceIdsAsync(ct).ConfigureAwait(false)).ToList();
@@ -35,7 +41,77 @@ public sealed class DiscoveryService(WikiDbContext db, WikiAuthorizer authz, Spa
             .Where(n => viewableSpaces.Contains(n.SpaceId) && n.Status == ContentStatus.Current && variants.Any(v => n.Title.Contains(v)))
             .OrderByDescending(n => n.UpdatedAt).Take(CandidateLimit).ToListAsync(ct).ConfigureAwait(false);
         var content = await ToListItemsAsync(candidates, limit, ct).ConfigureAwait(false);
-        return new QuickFindDto(matchingSpaces.Select(SpaceService.Summary).ToList(), content);
+        var tasks = await FindTasksAsync(q, variants, viewableSpaces, limit, ct).ConfigureAwait(false);
+        return new QuickFindDto(matchingSpaces.Select(SpaceService.Summary).ToList(), content, tasks);
+    }
+
+    private async Task<IReadOnlyList<QuickFindTaskDto>> FindTasksAsync(
+        string q,
+        IReadOnlyList<string> variants,
+        List<Guid> viewableSpaceIds,
+        int limit,
+        CancellationToken ct)
+    {
+        if (variants.Count == 0 || viewableSpaceIds.Count == 0)
+        {
+            return [];
+        }
+
+        var numberQuery = q.Trim();
+        int? taskNumber = null;
+        if (numberQuery.StartsWith("TASK-", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(numberQuery.AsSpan(5), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var num))
+        {
+            taskNumber = num;
+        }
+
+        var candidates = await db.WorkTasks.AsNoTracking()
+            .Where(t => t.ArchivedAt == null && viewableSpaceIds.Contains(t.SpaceId)
+                && (variants.Any(v => t.Title.Contains(v) || (t.Notes != null && t.Notes.Contains(v)))
+                    || (taskNumber != null && t.Number == taskNumber)
+                    || t.Number.ToString(System.Globalization.CultureInfo.InvariantCulture) == numberQuery))
+            .OrderByDescending(t => t.UpdatedAt)
+            .Take(CandidateLimit)
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (candidates.Count == 0)
+        {
+            return [];
+        }
+
+        var visible = new List<WorkTask>();
+        foreach (var task in candidates)
+        {
+            if (await taskVisibility.CanViewAsync(task, ct).ConfigureAwait(false))
+            {
+                visible.Add(task);
+            }
+
+            if (visible.Count >= limit)
+            {
+                break;
+            }
+        }
+
+        if (visible.Count == 0)
+        {
+            return [];
+        }
+
+        var spaceIds = visible.Select(t => t.SpaceId).Distinct().ToList();
+        var spaceMap = await db.Spaces.AsNoTracking()
+            .Where(s => spaceIds.Contains(s.Id))
+            .ToDictionaryAsync(s => s.Id, s => (s.Key, s.Name), ct).ConfigureAwait(false);
+        var categoryIds = visible.Select(t => t.PrimaryCategoryId).Where(id => id is not null).Select(id => id!.Value).Distinct().ToList();
+        var categoryPaths = await categoryAssignment.BuildCategoryPathsAsync(categoryIds, ct).ConfigureAwait(false);
+        return visible.Select(t =>
+        {
+            var sp = spaceMap[t.SpaceId];
+            var catPath = t.PrimaryCategoryId is { } pcid && categoryPaths.TryGetValue(pcid, out var path)
+                ? path
+                : Array.Empty<string>();
+            return new QuickFindTaskDto(
+                t.Id, t.Number, TaskDisplayNumber.Format(t.Number), t.Title, sp.Key, sp.Name, t.Status.ToString(), catPath);
+        }).ToList();
     }
 
     /// <summary>Labels starting with <paramref name="prefix"/> that are attached to at least one page the caller can view.</summary>

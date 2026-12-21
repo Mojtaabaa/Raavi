@@ -149,6 +149,9 @@ namespace Raavi.AI.Persistence.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(32)");
 
+                    b.Property<Guid?>("TaskId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
 
@@ -183,7 +186,47 @@ namespace Raavi.AI.Persistence.Migrations
                     b.HasIndex("TenantId", "ContentId", "Position")
                         .IsUnique();
 
+                    b.HasIndex("TenantId", "TaskId", "Position")
+                        .IsUnique()
+                        .HasFilter("[TaskId] IS NOT NULL");
+
                     b.ToTable("Chunks", "ai");
+                });
+
+            modelBuilder.Entity("Raavi.AI.Persistence.AiIndexedTask", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EmbeddingModel")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTimeOffset>("IndexedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasAlternateKey("TenantId", "Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasAlternateKey("TenantId", "Id"));
+
+                    b.HasIndex("TenantId", "TaskId")
+                        .IsUnique();
+
+                    b.ToTable("IndexedTasks", "ai");
                 });
 
             modelBuilder.Entity("Raavi.AI.Persistence.AiIndexedPage", b =>

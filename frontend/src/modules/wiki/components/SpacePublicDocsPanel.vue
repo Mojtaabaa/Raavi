@@ -60,6 +60,8 @@ async function savePortal() {
       showLastUpdated: p.showLastUpdated,
       showContributors: p.showContributors,
       footerMarkdown: p.footerMarkdown,
+      seoSiteName: p.seoSiteName,
+      defaultOgImageUrl: p.defaultOgImageUrl,
     })
     ok()
   } catch (e) {
@@ -76,6 +78,8 @@ async function togglePage(row: PublicPageMatrixItem, isPublic: boolean) {
       isPublic,
       allowSearchIndexing: row.allowSearchIndexing,
       metaDescription: row.metaDescription,
+      seoTitle: row.seoTitle ?? null,
+      robotsNoArchive: row.robotsNoArchive ?? false,
     })
     const idx = pages.value.findIndex((p) => p.contentId === row.contentId)
     if (idx >= 0) pages.value[idx] = updated
@@ -135,6 +139,10 @@ async function preview(row: PublicPageMatrixItem) {
       <InputText id="pd-title" v-model="portal.portalTitle" maxlength="200" />
       <label for="pd-desc">{{ t('publicDocs.admin.portalDescription') }}</label>
       <Textarea id="pd-desc" v-model="portal.portalDescription" rows="2" maxlength="1000" auto-resize />
+      <label for="pd-site-name">{{ t('publicDocs.admin.seoSiteName') }}</label>
+      <InputText id="pd-site-name" v-model="portal.seoSiteName" maxlength="200" />
+      <label for="pd-og">{{ t('publicDocs.admin.defaultOgImageUrl') }}</label>
+      <InputText id="pd-og" v-model="portal.defaultOgImageUrl" maxlength="500" dir="ltr" />
       <div class="row-toggle">
         <label for="pd-search">{{ t('publicDocs.admin.showSearch') }}</label>
         <ToggleSwitch v-model="portal.showSearch" input-id="pd-search" />

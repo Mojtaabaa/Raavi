@@ -177,17 +177,82 @@ public sealed class PublicDocumentationService(
     private static ErrorKind MapErrorKind(string code) =>
         code == PublicDocumentationAdminService.SigningKeyMissing.Code ? ErrorKind.Unavailable : ErrorKind.Validation;
 
-    public async Task<string> BuildRobotsTxtAsync(CancellationToken ct)
+    public Task<string> BuildRobotsTxtAsync(string publicDocsApiBase, CancellationToken ct) =>
+        Task.FromResult(BuildRobotsTxt(publicDocsApiBase));
+
+    private string BuildRobotsTxt(string publicDocsApiBase)
     {
         if (!options.Value.Enabled)
         {
             return "User-agent: *\nDisallow: /\n";
         }
 
-        return "User-agent: *\nDisallow: /api/\nAllow: /docs/\n";
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("User-agent: *");
+        sb.AppendLine("Disallow: /api/");
+        foreach (var path in options.Value.RobotsDisallowPaths)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                continue;
+            }
+
+            var line = path.Trim();
+            if (!line.StartsWith('/'))
+            {
+                line = "/" + line;
+            }
+
+            sb.Append("Disallow: ").AppendLine(line);
+        }
+
+        sb.AppendLine("Allow: /docs/");
+        sb.Append("Sitemap: ").Append(publicDocsApiBase.TrimEnd('/')).AppendLine("/sitemap.xml");
+        return sb.ToString();
     }
 
-    public async Task<Result<string>> BuildSitemapXmlAsync(string spaceKey, string publicBaseUrl, CancellationToken ct)
+    public async Task<Result<string>> BuildSitemapIndexXmlAsync(string publicDocsApiBase, CancellationToken ct)
+    {
+        if (!options.Value.Enabled)
+        {
+            return Result<string>.Success("<sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"></sitemapindex>");
+        }
+
+        var spaces = await (from p in db.SpacePublicPortals.AsNoTracking()
+                            join s in db.Spaces.AsNoTracking() on new { p.TenantId, Id = p.Id } equals new { s.TenantId, s.Id }
+                            where s.Status == SpaceStatus.Active && (p.Enabled || options.Value.SimplePublicPages)
+                            orderby s.Key
+                            select new { s.Id, s.Key, p.Enabled, p.UpdatedAt }).ToListAsync(ct).ConfigureAwait(false);
+
+        var apiBase = publicDocsApiBase.TrimEnd('/');
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+        sb.AppendLine("<sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">");
+        foreach (var space in spaces)
+        {
+            var ids = await authorizer.GetPublicPageIdsInSpaceAsync(space.Id, ct).ConfigureAwait(false);
+            if (ids.Count == 0)
+            {
+                continue;
+            }
+
+            var hasIndexable = await db.PagePublicSettings.AsNoTracking()
+                .AnyAsync(p => ids.Contains(p.Id) && p.AllowSearchIndexing, ct).ConfigureAwait(false);
+            if (!hasIndexable && !space.Enabled)
+            {
+                continue;
+            }
+
+            sb.Append("  <sitemap><loc>").Append(apiBase).Append("/spaces/").Append(Uri.EscapeDataString(space.Key)).Append("/sitemap.xml</loc>");
+            sb.Append("<lastmod>").Append(space.UpdatedAt.UtcDateTime.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)).Append("</lastmod>");
+            sb.AppendLine("</sitemap>");
+        }
+
+        sb.AppendLine("</sitemapindex>");
+        return Result<string>.Success(sb.ToString());
+    }
+
+    public async Task<Result<string>> BuildSitemapXmlAsync(string spaceKey, string spaDocsBase, CancellationToken ct)
     {
         var loaded = await LoadPortalAsync(spaceKey, ct).ConfigureAwait(false);
         if (loaded is null)
@@ -195,30 +260,41 @@ public sealed class PublicDocumentationService(
             return Result<string>.Failure(PublicDocumentationErrors.NotFound);
         }
 
-        var (space, _) = loaded.Value;
+        var (space, portal) = loaded.Value;
         var ids = await authorizer.GetPublicPageIdsInSpaceAsync(space.Id, ct).ConfigureAwait(false);
+        var spaBase = $"{spaDocsBase.TrimEnd('/')}/docs/{space.Key}";
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+        sb.AppendLine("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">");
         if (ids.Count == 0)
         {
-            return Result<string>.Success("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"></urlset>");
+            sb.AppendLine("</urlset>");
+            return Result<string>.Success(sb.ToString());
+        }
+
+        if (portal.Enabled)
+        {
+            AppendSitemapUrl(sb, spaBase, portal.UpdatedAt.UtcDateTime);
         }
 
         var pages = await (from n in db.Nodes.AsNoTracking()
                            join s in db.PagePublicSettings.AsNoTracking() on n.Id equals s.Id
                            where ids.Contains(n.Id) && s.AllowSearchIndexing
                            select new { n.Slug, n.UpdatedAt }).ToListAsync(ct).ConfigureAwait(false);
-        var basePath = $"{publicBaseUrl.TrimEnd('/')}/docs/{space.Key}";
-        var sb = new System.Text.StringBuilder();
-        sb.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-        sb.AppendLine("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">");
         foreach (var p in pages)
         {
-            sb.Append("  <url><loc>").Append(basePath).Append('/').Append(Uri.EscapeDataString(p.Slug)).Append("</loc>");
-            sb.Append("<lastmod>").Append(p.UpdatedAt.UtcDateTime.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)).Append("</lastmod>");
-            sb.AppendLine("</url>");
+            AppendSitemapUrl(sb, $"{spaBase}/{Uri.EscapeDataString(p.Slug)}", p.UpdatedAt.UtcDateTime);
         }
 
         sb.AppendLine("</urlset>");
         return Result<string>.Success(sb.ToString());
+    }
+
+    private static void AppendSitemapUrl(System.Text.StringBuilder sb, string loc, DateTime lastModUtc)
+    {
+        sb.Append("  <url><loc>").Append(loc).Append("</loc>");
+        sb.Append("<lastmod>").Append(lastModUtc.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)).Append("</lastmod>");
+        sb.AppendLine("<changefreq>weekly</changefreq><priority>0.5</priority></url>");
     }
 
     private async Task<PublicPageDto> BuildPageDtoAsync(ContentNode node, Space space, SpacePublicPortal portal, PagePublicSettings settings, CancellationToken ct, bool isPreview = false)
@@ -234,7 +310,33 @@ public sealed class PublicDocumentationService(
         var now = clock.UtcNow;
         var minted = attachmentTokens.MintForDocument(node.Id, versionId, parsed, now);
         var attachmentTokenMap = minted.ToDictionary(kv => kv.Key.ToString("N"), kv => kv.Value, StringComparer.OrdinalIgnoreCase);
-        return new PublicPageDto(node.Title, node.Slug, body, versionId, node.CurrentVersionNumber, updatedAt, crumbs, meta, portal.PortalRevision, settings.Revision, attachmentTokenMap, isPreview);
+        var plain = parsed.PlainText;
+        var suggested = PublicPageSeoHelper.SuggestDescription(plain);
+        var siteName = string.IsNullOrWhiteSpace(portal.SeoSiteName)
+            ? (string.IsNullOrWhiteSpace(portal.PortalTitle) ? space.Name : portal.PortalTitle!)
+            : portal.SeoSiteName!;
+        string? attachmentImagePath = null;
+        var firstImageId = PublicPageSeoHelper.FindFirstImageAttachmentId(body);
+        if (firstImageId is { } imgId && attachmentTokenMap.TryGetValue(imgId.ToString("N"), out var token))
+        {
+            attachmentImagePath = $"/api/v1/public/docs/attachments/{token}";
+        }
+
+        var seo = new PublicPageSeoDto(
+            PublicPageSeoHelper.ResolveSeoTitle(node.Title, settings.SeoTitle),
+            PublicPageSeoHelper.ResolveDescription(node.Title, settings.MetaDescription, plain),
+            string.IsNullOrWhiteSpace(suggested) ? null : suggested,
+            PublicPageSeoHelper.DocsCanonicalPath(space.Key, node.Slug),
+            settings.CanonicalUrl,
+            PublicPageSeoHelper.ResolveOgImageUrl(settings.OgImageUrl, portal.DefaultOgImageUrl, null),
+            attachmentImagePath,
+            settings.AllowSearchIndexing,
+            settings.RobotsNoArchive,
+            siteName,
+            portal.DefaultLocale,
+            updatedAt ?? node.PublishedAt ?? node.UpdatedAt,
+            crumbs);
+        return new PublicPageDto(node.Title, node.Slug, body, versionId, node.CurrentVersionNumber, updatedAt, crumbs, meta, seo, portal.PortalRevision, settings.Revision, attachmentTokenMap, isPreview);
     }
 
     private async Task<IReadOnlyList<PublicBreadcrumbDto>> BuildPublicBreadcrumbsAsync(Guid contentId, CancellationToken ct)
@@ -304,17 +406,24 @@ public sealed class PublicDocumentationService(
         return (space, portal);
     }
 
-    private static PublicPortalConfigDto ToPortalDto(Space space, SpacePublicPortal portal) => new(
-        space.Key,
-        string.IsNullOrWhiteSpace(portal.PortalTitle) ? space.Name : portal.PortalTitle,
-        portal.PortalDescription ?? space.Description,
-        portal.DefaultLocale,
-        portal.ShowSearch,
-        portal.ShowToc,
-        portal.ShowBreadcrumbs,
-        portal.ShowLastUpdated,
-        portal.PortalRevision,
-        portal.HomePageContentId);
+    private static PublicPortalConfigDto ToPortalDto(Space space, SpacePublicPortal portal)
+    {
+        var title = string.IsNullOrWhiteSpace(portal.PortalTitle) ? space.Name : portal.PortalTitle!;
+        var siteName = string.IsNullOrWhiteSpace(portal.SeoSiteName) ? title : portal.SeoSiteName!;
+        return new(
+            space.Key,
+            title,
+            portal.PortalDescription ?? space.Description,
+            portal.DefaultLocale,
+            siteName,
+            portal.DefaultOgImageUrl,
+            portal.ShowSearch,
+            portal.ShowToc,
+            portal.ShowBreadcrumbs,
+            portal.ShowLastUpdated,
+            portal.PortalRevision,
+            portal.HomePageContentId);
+    }
 
     private static List<PublicNavNodeDto> BuildTree(IReadOnlyList<(Guid Id, Guid? ParentId, string Title, string Slug)> nodes, Guid? parentId)
     {

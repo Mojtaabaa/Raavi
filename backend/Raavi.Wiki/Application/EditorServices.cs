@@ -80,7 +80,7 @@ public sealed class AttachmentService(
 
         var data = buffer.ToArray();
         var sha256 = Convert.ToHexStringLower(SHA256.HashData(data));
-        var mediaType = Attachment.Sniff(data);
+        var mediaType = Attachment.ResolveMediaType(fileName, data);
         var size = data.LongLength;
 
         // Quota check: sum of all existing attachment sizes for this tenant.

@@ -2,7 +2,9 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AutoComplete from 'primevue/autocomplete'
+import UserAvatar from '@/app/UserAvatar.vue'
 import { wikiApi, type DirectoryEntry } from '@/core/api/wiki'
+import { useAvatarStore } from '@/stores/avatars'
 
 /** Searches users and groups of the current workspace (server-side, tenant-scoped) and emits the chosen principal. */
 const props = defineProps<{ inputId: string; allowAllMembers?: boolean; groupsOnly?: boolean; usersOnly?: boolean }>()
@@ -14,7 +16,9 @@ interface Option {
   id: string | null
   label: string
   detail: string | null
+  avatarVersion?: number | null
 }
+const avatarStore = useAvatarStore()
 const query = ref<Option | string | null>(null)
 const suggestions = ref<Option[]>([])
 
@@ -28,7 +32,17 @@ async function search(e: { query: string }) {
   }
   suggestions.value = [
     ...all,
-    ...found.filter((d) => (!props.groupsOnly || d.kind === 'Group') && (!props.usersOnly || d.kind === 'User')).map((d) => ({ kind: d.kind, id: d.id, label: d.displayName, detail: d.detail })),
+    ...found
+      .filter((d) => (!props.groupsOnly || d.kind === 'Group') && (!props.usersOnly || d.kind === 'User'))
+      .map((d) => {
+        if (d.kind === 'User' && d.avatarVersion != null) {
+          avatarStore.set(d.id, d.avatarVersion)
+        } else if (d.kind === 'User') {
+          avatarStore.want(d.id)
+        }
+
+        return { kind: d.kind, id: d.id, label: d.displayName, detail: d.detail, avatarVersion: d.avatarVersion }
+      }),
   ]
 }
 
@@ -54,7 +68,12 @@ function select(e: { value: Option }) {
   >
     <template #option="{ option }">
       <span class="opt">
-        <i :class="option.kind === 'Group' ? 'pi pi-users' : option.kind === 'AllMembers' ? 'pi pi-globe' : 'pi pi-user'" aria-hidden="true" />
+        <UserAvatar v-if="option.kind === 'User' && option.id" :user-id="option.id" :name="option.label" :size="28" />
+        <i
+          v-else
+          :class="option.kind === 'Group' ? 'pi pi-users' : option.kind === 'AllMembers' ? 'pi pi-globe' : 'pi pi-user'"
+          aria-hidden="true"
+        />
         <span>{{ option.label }}</span>
         <small v-if="option.detail" class="muted">{{ option.detail }}</small>
       </span>

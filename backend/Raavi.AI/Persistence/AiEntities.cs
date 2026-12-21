@@ -131,6 +131,9 @@ public sealed class AiChunk : Entity, ITenantOwned
 
     public Guid ContentId { get; private set; }
 
+    /// <summary>When set, this chunk indexes a Raavi task (not wiki content).</summary>
+    public Guid? TaskId { get; private set; }
+
     public Guid SpaceId { get; private set; }
 
     public Guid VersionId { get; private set; }
@@ -157,6 +160,49 @@ public sealed class AiChunk : Entity, ITenantOwned
             ContentId = contentId, SpaceId = spaceId, VersionId = versionId, Position = position, Title = title, SpaceKey = spaceKey, Text = text, Embedding = embedding,
             Norm = Raavi.Application.Common.SearchText.Normalize(text), TitleNorm = Raavi.Application.Common.SearchText.Normalize(title),
         };
+
+    public static AiChunk CreateForTask(Guid taskId, Guid spaceId, string title, string spaceKey, string text, byte[]? embedding) =>
+        new()
+        {
+            // ContentId doubles as the unique-index key (Position 0) — must not be Guid.Empty for every task.
+            ContentId = taskId,
+            TaskId = taskId,
+            SpaceId = spaceId,
+            VersionId = Guid.Empty,
+            Position = 0,
+            Title = title,
+            SpaceKey = spaceKey,
+            Text = text,
+            Embedding = embedding,
+            Norm = Raavi.Application.Common.SearchText.Normalize(text),
+            TitleNorm = Raavi.Application.Common.SearchText.Normalize(title),
+        };
+}
+
+/// <summary>Which revision of which task the index holds.</summary>
+public sealed class AiIndexedTask : Entity, ITenantOwned
+{
+    private AiIndexedTask() { }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid TaskId { get; private set; }
+
+    public int Revision { get; private set; }
+
+    public string EmbeddingModel { get; private set; } = string.Empty;
+
+    public DateTimeOffset IndexedAt { get; private set; }
+
+    public static AiIndexedTask Create(Guid taskId, int revision, string embeddingModel, DateTimeOffset now) =>
+        new() { TaskId = taskId, Revision = revision, EmbeddingModel = embeddingModel, IndexedAt = now };
+
+    public void Update(int revision, string embeddingModel, DateTimeOffset now)
+    {
+        Revision = revision;
+        EmbeddingModel = embeddingModel;
+        IndexedAt = now;
+    }
 }
 
 /// <summary>Which version of which page the index holds, and with which embedding model: the index job's memory (a changed version or model means re-index).</summary>
@@ -205,6 +251,8 @@ public sealed class AiDbContext(DbContextOptions<AiDbContext> options, ITenantCo
     public DbSet<AiChunk> Chunks => Set<AiChunk>();
 
     public DbSet<AiIndexedPage> IndexedPages => Set<AiIndexedPage>();
+
+    public DbSet<AiIndexedTask> IndexedTasks => Set<AiIndexedTask>();
 
     public DbSet<Raavi.AI.PromptHub.PromptCategory> PromptCategories => Set<Raavi.AI.PromptHub.PromptCategory>();
 
@@ -261,7 +309,16 @@ public sealed class AiDbContext(DbContextOptions<AiDbContext> options, ITenantCo
             b.Property(x => x.TitleNorm).HasMaxLength(255);
             b.Property(x => x.Embedding).HasColumnType("varbinary(max)");
             b.HasIndex(x => new { x.TenantId, x.ContentId, x.Position }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.TaskId, x.Position }).IsUnique().HasFilter("[TaskId] IS NOT NULL");
             b.HasIndex(x => new { x.TenantId, x.SpaceKey });
+        });
+
+        modelBuilder.Entity<AiIndexedTask>(b =>
+        {
+            b.ToTable("IndexedTasks", HistorySchema);
+            Keys(b);
+            b.Property(x => x.EmbeddingModel).HasMaxLength(AiSettings.MaxModelLength);
+            b.HasIndex(x => new { x.TenantId, x.TaskId }).IsUnique();
         });
 
         modelBuilder.Entity<AiIndexedPage>(b =>

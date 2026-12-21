@@ -243,6 +243,12 @@ public static class IntegrationsModule
             TemplarInboundAuthorized(http, options.Value)
                 ? (await resolver.ResolveBySourceForIntegrationAsync(sourceSystem, sourceContentId, ct).ConfigureAwait(false)).ToHttp(Results.Ok)
                 : Results.Unauthorized());
+        templar.MapGet("/migrated-pages/resolve-by-url", async (string url, string? sourceSystem, HttpContext http, IOptions<IntegrationsOptions> options, IMigratedPageResolver resolver, CancellationToken ct) =>
+            TemplarInboundAuthorized(http, options.Value)
+                ? string.IsNullOrWhiteSpace(url)
+                    ? Results.BadRequest()
+                    : (await resolver.ResolveByConfluenceUrlForIntegrationAsync(url, sourceSystem, ct).ConfigureAwait(false)).ToHttp(Results.Ok)
+                : Results.Unauthorized());
         templar.MapPost("/page-issue-links", async (TemplarPageIssueLinkRequest body, HttpContext http, IOptions<IntegrationsOptions> options, PageIssueLinkService svc, CancellationToken ct) =>
             !TemplarInboundAuthorized(http, options.Value)
                 ? Results.Unauthorized()

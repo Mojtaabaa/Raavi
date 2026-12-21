@@ -17,6 +17,20 @@ public enum WorkTaskPriority
     Highest = 5,
 }
 
+/// <summary>Who may see a task beyond space membership (Task Management 2.0).</summary>
+public enum WorkTaskVisibility
+{
+    Organizational = 1,
+    Confidential = 2,
+}
+
+public static class TaskDisplayNumber
+{
+    public const string Prefix = "TASK-";
+
+    public static string Format(int number) => $"{Prefix}{number}";
+}
+
 /// <summary>Assignment roles on a native task (ADR-056).</summary>
 public static class TaskAssigneeRoles
 {
@@ -62,6 +76,14 @@ public sealed class WorkTask : Entity, ITenantOwned
     public Guid TenantId { get; private set; }
 
     public Guid SpaceId { get; private set; }
+
+    /// <summary>Optional tenant category for organizational routing (Task Management 2.0).</summary>
+    public Guid? PrimaryCategoryId { get; private set; }
+
+    /// <summary>Tenant-unique display number (<see cref="TaskDisplayNumber"/>).</summary>
+    public int Number { get; private set; }
+
+    public WorkTaskVisibility Visibility { get; private set; } = WorkTaskVisibility.Organizational;
 
     /// <summary>Optional page of the same space the task is about.</summary>
     public Guid? ContentId { get; private set; }
@@ -303,6 +325,39 @@ public sealed class WorkTask : Entity, ITenantOwned
     public void SetPrimaryAssignee(Guid? userId, DateTimeOffset now)
     {
         AssigneeId = userId;
+        Touch(now);
+    }
+
+    public void SetPrimaryCategory(Guid? categoryId, DateTimeOffset now)
+    {
+        PrimaryCategoryId = categoryId;
+        Touch(now);
+    }
+
+    public void AssignNumber(int number, DateTimeOffset now)
+    {
+        if (number <= 0)
+        {
+            throw new DomainException("task.number_invalid", "Task number must be positive.");
+        }
+
+        if (Number > 0)
+        {
+            throw new DomainException("task.number_immutable", "Task number cannot change.");
+        }
+
+        Number = number;
+        Touch(now);
+    }
+
+    public void SetVisibility(WorkTaskVisibility visibility, DateTimeOffset now)
+    {
+        if (!Enum.IsDefined(visibility))
+        {
+            throw new DomainException("task.visibility_invalid", "Task visibility is not valid.");
+        }
+
+        Visibility = visibility;
         Touch(now);
     }
 

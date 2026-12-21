@@ -145,8 +145,13 @@ async function save() {
     <section v-if="index" class="usage" :aria-label="t('ai.index.title')" data-testid="ai-index">
       <h2>{{ t('ai.index.title') }}</h2>
       <p>{{ t('ai.index.summary', { pages: index.pages, chunks: index.chunks, embedded: index.embeddedChunks }) }}</p>
+      <p v-if="index.tasks > 0 || index.tasksToIndex > 0 || index.taskChunks > 0" class="muted">
+        {{ t('ai.index.tasksSummary', { tasks: index.tasks, chunks: index.taskChunks, embedded: index.embeddedTaskChunks }) }}
+        <template v-if="index.tasksToIndex > 0"> · {{ t('ai.index.tasksPending', { n: index.tasksToIndex }) }}</template>
+      </p>
       <p class="muted">{{ index.embeddingsOn ? t('ai.index.hybrid', { model: index.embeddingModel }) : t('ai.index.keywordOnly') }}<template v-if="index.pagesToIndex > 0"> · {{ t('ai.index.pending', { n: index.pagesToIndex }) }}</template></p>
       <p v-if="index.lastIndexedAt" class="muted small">{{ t('ai.index.last', { time: formatDate(index.lastIndexedAt, localeStore.locale, { dateStyle: 'medium', timeStyle: 'short' }) }) }}</p>
+      <p v-if="index.lastTaskIndexedAt" class="muted small">{{ t('ai.index.tasksLast', { time: formatDate(index.lastTaskIndexedAt, localeStore.locale, { dateStyle: 'medium', timeStyle: 'short' }) }) }}</p>
       <div class="idx-actions">
         <Button size="small" outlined icon="pi pi-refresh" :label="t('ai.index.run')" :loading="indexing" data-testid="index-run" @click="runIndex(false)" />
         <Button size="small" text severity="secondary" icon="pi pi-replay" :label="t('ai.index.rebuild')" :loading="indexing" data-testid="index-rebuild" @click="runIndex(true)" />

@@ -121,7 +121,7 @@ public sealed class FakeConfluence : IConfluenceSourceFactory
             var page = data.Pages.Values.SelectMany(x => x).FirstOrDefault(p => p.Page.SourceContentId == sourceContentId)
                 ?? throw new ConfluenceSourceException("source.not_found", "The source has no such resource.");
             var latest = page.Versions.OrderByDescending(v => v.SourceVersionNumber).First();
-            return Task.FromResult(new SourcePageContent(sourceContentId, page.Page.SpaceKey, latest.Title, latest.StorageFormatBody));
+            return Task.FromResult(new SourcePageContent(sourceContentId, page.Page.SpaceKey, latest.Title, latest.StorageFormatBody, latest.SourceVersionNumber));
         }
 
         public Task<SourcePageContent> GetCurrentPageByTitleAsync(string spaceKey, string title, CancellationToken cancellationToken)

@@ -39,7 +39,7 @@ describe('smart search highlighting follows the folding', () => {
     const f = fakeFetch({
       'GET /api/v1/spaces': () => json([]),
       'GET /api/v1/ai/status': () => json({ available: false }),
-      'GET /api/v1/ai/search': () => json({ hits: [{ contentId: 'p', title: 'راهنما', spaceKey: 'OPS', snippet: 'این كتاب در سال ١٤٠٥ چاپ شد', score: 1, semantic: false }], mode: 'keyword' }),
+      'GET /api/v1/ai/search': () => json({ hits: [{ contentId: 'p', title: 'راهنما', spaceKey: 'OPS', snippet: 'این كتاب در سال ١٤٠٥ چاپ شد', score: 1, semantic: false }], mode: 'keyword', tasks: [] }),
     })
     configureHttp(f.fn)
     vi.stubGlobal('fetch', f.fn)
@@ -78,7 +78,7 @@ describe('application shell improvements', () => {
       'GET /api/v1/auth/me/workspaces': () => json([]),
       'GET /api/v1/auth/antiforgery': () => json({ token: 'x' }),
       'GET /api/v1/notifications/unread-count': () => json({ count: 0 }),
-      'GET /api/v1/quick-find': () => json({ spaces: [], content: [] }),
+      'GET /api/v1/quick-find': () => json({ spaces: [], content: [], tasks: [] }),
       ...extra,
     })
     configureHttp(f.fn)

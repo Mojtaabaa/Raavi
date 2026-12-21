@@ -39,7 +39,7 @@ function Invoke-Step([string]$Title, [scriptblock]$Action) {
 
 foreach ($project in @('Raavi.Api:api', 'Raavi.Workers:workers', 'Raavi.Migrator:migrator')) {
     $p, $dir = $project.Split(':')
-    Invoke-Step "publish $p" { dotnet publish (Join-Path $repo "backend/$p/$p.csproj") -c Release -o (Join-Path $target $dir) --nologo -v quiet -p:UseAppHost=false }
+    Invoke-Step "publish $p" { dotnet publish (Join-Path $repo "backend/$p/$p.csproj") -c Release -o (Join-Path $target $dir) --nologo -v quiet -p:UseAppHost=false -p:NuGetAudit=false }
 }
 
 if (-not $SkipFrontend) {
@@ -54,6 +54,10 @@ if (-not $SkipFrontend) {
     New-Item -ItemType Directory -Path (Join-Path $target 'web/help/fa') -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $repo 'docs/user-guide/fa/index.html') -Destination (Join-Path $target 'web/help/fa/index.html')
     Copy-Item -Recurse -LiteralPath (Join-Path $repo 'docs/user-guide/fa/assets') -Destination (Join-Path $target 'web/help/fa/assets')
+    # technical guide (Persian) at /help/technical/fa/
+    New-Item -ItemType Directory -Path (Join-Path $target 'web/help/technical/fa') -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repo 'docs/technical/fa/index.html') -Destination (Join-Path $target 'web/help/technical/fa/index.html')
+    Copy-Item -Recurse -LiteralPath (Join-Path $repo 'docs/user-guide/fa/assets') -Destination (Join-Path $target 'web/help/technical/fa/assets')
 }
 
 Write-Host '== copy MCP gateway (Node)'
@@ -78,6 +82,10 @@ Copy-Item -Recurse -LiteralPath (Join-Path $repo 'sandbox-defaults') -Destinatio
 New-Item -ItemType Directory -Path (Join-Path $target 'docs') | Out-Null
 Copy-Item -Recurse -LiteralPath (Join-Path $repo 'docs/deployment') -Destination (Join-Path $target 'docs/deployment')
 Copy-Item -Recurse -LiteralPath (Join-Path $repo 'docs/mcp') -Destination (Join-Path $target 'docs/mcp')
+New-Item -ItemType Directory -Path (Join-Path $target 'docs/api') -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $target 'docs/migration') -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $repo 'docs/api/WIKI_API.md') -Destination (Join-Path $target 'docs/api/WIKI_API.md')
+Copy-Item -LiteralPath (Join-Path $repo 'docs/migration/CONFLUENCE_MIGRATION.md') -Destination (Join-Path $target 'docs/migration/CONFLUENCE_MIGRATION.md')
 Copy-Item -LiteralPath (Join-Path $repo 'sandbox/README.md') -Destination (Join-Path $target 'docs/SANDBOX.md')
 New-Item -ItemType Directory -Path (Join-Path $target 'scripts') | Out-Null
 Copy-Item -Recurse -LiteralPath (Join-Path $repo 'deployment/scripts/release') -Destination (Join-Path $target 'scripts/release')

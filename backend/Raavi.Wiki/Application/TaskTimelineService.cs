@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Raavi.Application.Abstractions.Authorization;
+using Raavi.Application.Abstractions.Identity;
 using Raavi.Application.Common;
 using Raavi.Wiki.Domain;
 using Raavi.Wiki.Persistence;
@@ -20,7 +21,12 @@ public sealed record TaskTimelineDto(
     string From, string To, IReadOnlyList<TaskTimelineNodeDto> Roots, IReadOnlyList<TaskTimelineItemDto> Undated,
     IReadOnlyList<TaskTimelineDependencyDto> Dependencies);
 
-public sealed class TaskTimelineService(WikiDbContext db, SpaceService spaces, TaskWorkflowService workflows)
+public sealed class TaskTimelineService(
+    WikiDbContext db,
+    SpaceService spaces,
+    TaskWorkflowService workflows,
+    TaskVisibilityService taskVisibility,
+    ICurrentUser current)
 {
     public const int MaxWindowDays = 400;
 
@@ -46,7 +52,9 @@ public sealed class TaskTimelineService(WikiDbContext db, SpaceService spaces, T
             return Result<TaskTimelineDto>.Failure(WikiErrors.SpaceNotFound);
         }
 
-        var query = db.WorkTasks.AsNoTracking().Where(t => t.SpaceId == space.Space.Id);
+        var query = taskVisibility.ApplyViewFilter(
+            db.WorkTasks.AsNoTracking().Where(t => t.SpaceId == space.Space.Id),
+            current.UserId);
         if (!includeArchived)
         {
             query = query.Where(t => t.ArchivedAt == null);

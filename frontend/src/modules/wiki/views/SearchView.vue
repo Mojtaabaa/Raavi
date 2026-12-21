@@ -6,7 +6,8 @@ import InputText from 'primevue/inputtext'
 import Button from 'primevue/button'
 import ProgressSpinner from 'primevue/progressspinner'
 import Select from 'primevue/select'
-import { contentRoute, wikiApi, type PageFieldColumn, type SpaceSummary, type WikiSearchHit } from '@/core/api/wiki'
+import { contentRoute, wikiApi, type PageFieldColumn, type SpaceSummary, type WikiSearchHit, type WikiTaskSearchHit } from '@/core/api/wiki'
+import TaskCategoryPicker from '@/modules/tasks/TaskCategoryPicker.vue'
 import { errorMessage } from '@/core/api/errors'
 
 const { t, te } = useI18n()
@@ -42,6 +43,9 @@ const facetCustomFieldId = ref<string>('')
 const facetCustomFieldValue = ref<string>('')
 const spaceFieldSchema = ref<PageFieldColumn[]>([])
 const showFacets = ref(false)
+const facetTaskCategoryId = ref<string | null>(
+  typeof route.query.taskCategory === 'string' ? route.query.taskCategory : null,
+)
 
 const spaceSelectOptions = computed(() => [
   { label: t('search.facets.spaceAll'), value: '' },
@@ -75,6 +79,7 @@ const customFieldValueOptions = computed(() => {
 })
 
 const hits = ref<WikiSearchHit[]>([])
+const taskHits = ref<WikiTaskSearchHit[]>([])
 const total = ref(0)
 const page = ref(1)
 const pageSize = 20
@@ -87,7 +92,7 @@ function buildFacets() {
     facetCustomFieldId.value && facetCustomFieldValue.value
       ? [{ fieldId: facetCustomFieldId.value, value: facetCustomFieldValue.value }]
       : undefined
-  if (!facetContentType.value && !labels.length && !facetUpdatedAfter.value && !facetUpdatedBefore.value && !customFields) {
+  if (!facetContentType.value && !labels.length && !facetUpdatedAfter.value && !facetUpdatedBefore.value && !customFields && !facetTaskCategoryId.value) {
     return undefined
   }
   return {
@@ -96,12 +101,24 @@ function buildFacets() {
     updatedAfter: facetUpdatedAfter.value || undefined,
     updatedBefore: facetUpdatedBefore.value || undefined,
     customFields,
+    taskCategory: facetTaskCategoryId.value || undefined,
   }
 }
 
 function hasSearchCriteria() {
-  return (q.value ?? '').trim().length > 0 || buildFacets() !== undefined
+  return (q.value ?? '').trim().length > 0 || buildFacets() !== undefined || !!facetTaskCategoryId.value
 }
+
+const smartSearchCrossLinkQuery = computed(() => {
+  const query: Record<string, string> = {}
+  if ((q.value ?? '').trim()) query.q = q.value.trim()
+  if (facetSpaceKey.value) query.space = facetSpaceKey.value
+  if (facetTaskCategoryId.value) {
+    query.taskCategory = facetTaskCategoryId.value
+    query.scope = 'tasks'
+  }
+  return query
+})
 
 async function loadSpaceOptions() {
   try {
@@ -135,6 +152,7 @@ function syncFacetsFromRoute() {
   facetCustomFieldId.value = cf?.fieldId ?? ''
   facetCustomFieldValue.value = cf?.value ?? ''
   facetSpaceKey.value = spaceKeysFromQuery()[0] ?? ''
+  facetTaskCategoryId.value = typeof route.query.taskCategory === 'string' ? route.query.taskCategory : null
 }
 
 function buildRouteQuery() {
@@ -148,12 +166,14 @@ function buildRouteQuery() {
   if (facetCustomFieldId.value && facetCustomFieldValue.value) {
     query.cf = `${facetCustomFieldId.value}:${facetCustomFieldValue.value}`
   }
+  if (facetTaskCategoryId.value) query.taskCategory = facetTaskCategoryId.value
   return query
 }
 
 async function doSearch() {
   if (!hasSearchCriteria()) {
     hits.value = []
+    taskHits.value = []
     total.value = 0
     return
   }
@@ -162,6 +182,7 @@ async function doSearch() {
   try {
     const result = await wikiApi.search(q.value ?? '', selectedSpaces.value.length ? selectedSpaces.value : undefined, page.value, pageSize, buildFacets())
     hits.value = result.items ?? []
+    taskHits.value = result.tasks ?? []
     total.value = result.total
   } catch (e) {
     error.value = errorMessage(e, t, te)
@@ -178,6 +199,10 @@ function submit() {
 
 function goTo(hit: WikiSearchHit) {
   router.push(contentRoute({ id: hit.contentId, spaceKey: hit.spaceKey }))
+}
+
+function goToTask(hit: WikiTaskSearchHit) {
+  router.push({ name: 'space-tasks', params: { spaceKey: hit.spaceKey }, query: { task: hit.taskId } })
 }
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
@@ -225,7 +250,7 @@ void loadSpaceFieldSchema().then(() => {
   <section class="search-view">
     <h1>{{ t('search.title') }}</h1>
     <p class="muted smart-cross">
-      <RouterLink :to="{ name: 'search', query: q.trim() ? { q: q.trim() } : {} }" data-testid="wiki-to-smart">
+      <RouterLink :to="{ name: 'search', query: smartSearchCrossLinkQuery }" data-testid="wiki-to-smart">
         {{ t('search.smartLink') }}
       </RouterLink>
       · {{ t('search.smartHint') }}
@@ -248,6 +273,8 @@ void loadSpaceFieldSchema().then(() => {
       <InputText id="facet-after" v-model="facetUpdatedAfter" type="date" class="facet-field" dir="ltr" />
       <label for="facet-before">{{ t('search.facets.updatedBefore') }}</label>
       <InputText id="facet-before" v-model="facetUpdatedBefore" type="date" class="facet-field" dir="ltr" />
+      <label for="facet-task-category">{{ t('search.facets.taskCategory') }}</label>
+      <TaskCategoryPicker v-model="facetTaskCategoryId" input-id="facet-task-category" class="facet-field" />
       <template v-if="facetSpaceKey && spaceFieldSchema.length">
         <label for="facet-cf">{{ t('search.facets.customField') }}</label>
         <Select id="facet-cf" v-model="facetCustomFieldId" :options="customFieldOptions" option-label="label" option-value="value" class="facet-field" />
@@ -280,12 +307,22 @@ void loadSpaceFieldSchema().then(() => {
 
     <p v-else-if="error" class="error" role="alert">{{ error }}</p>
 
-    <p v-else-if="hits.length === 0 && hasSearchCriteria()" class="muted">{{ t('search.noResults') }}</p>
+    <p v-else-if="hits.length === 0 && taskHits.length === 0 && hasSearchCriteria()" class="muted">{{ t('search.noResults') }}</p>
 
     <template v-else>
+      <section v-if="taskHits.length" class="task-block">
+        <h2 class="task-heading">{{ t('search.taskResults') }}</h2>
+        <ul class="hits">
+          <li v-for="hit in taskHits" :key="hit.taskId" class="hit" tabindex="0" @click="goToTask(hit)" @keydown.enter="goToTask(hit)">
+            <span class="title" dir="auto">{{ hit.displayNumber }} — {{ hit.title }}</span>
+            <span class="muted" dir="ltr">{{ hit.spaceKey }}</span>
+          </li>
+        </ul>
+      </section>
+
       <p v-if="total > 0" class="count muted">{{ t('search.resultsCount', { n: total }) }}</p>
 
-      <ul class="hits">
+      <ul v-if="hits.length" class="hits">
         <li v-for="hit in hits" :key="hit.contentId" class="hit" tabindex="0" @click="goTo(hit)" @keydown.enter="goTo(hit)">
           <span class="title">{{ hit.title }}</span>
           <span class="muted" dir="ltr">{{ hit.spaceKey }}</span>

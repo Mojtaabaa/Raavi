@@ -45,7 +45,7 @@ public sealed class PersonalAccessTokenAuthenticationHandler(
         }
 
         var raw = header[BearerPrefix.Length..].Trim();
-        if (string.IsNullOrEmpty(raw))
+        if (string.IsNullOrEmpty(raw) || raw.Count(c => c == '.') >= 2)
         {
             return AuthenticateResult.NoResult();
         }

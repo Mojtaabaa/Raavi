@@ -18,6 +18,7 @@ import QuickCaptureDialog from '@/modules/capture/QuickCaptureDialog.vue'
 import NotificationBell from '@/modules/notifications/NotificationBell.vue'
 import BrandLogo from '@/app/BrandLogo.vue'
 import HelpLink from '@/app/HelpLink.vue'
+import { TECHNICAL_HELP_PATH } from '@/app/helpUrls'
 import Breadcrumbs from '@/app/Breadcrumbs.vue'
 import ShortcutsDialog from '@/app/ShortcutsDialog.vue'
 import NavDropdown, { type NavItem } from './NavDropdown.vue'
@@ -84,6 +85,7 @@ const allNav = computed<NavItem[]>(() => {
           { to: { name: 'system-users' }, label: t('systemUsers.title'), icon: 'pi pi-users' },
           { to: { name: 'system-email' }, label: t('email.title'), icon: 'pi pi-envelope' },
           { to: { name: 'system-errors' }, label: t('errorLog.title'), icon: 'pi pi-exclamation-triangle' },
+          { href: TECHNICAL_HELP_PATH, label: t('help.technicalOpen'), icon: 'pi pi-wrench' },
         ]
       : []
   }
@@ -107,8 +109,8 @@ const allNav = computed<NavItem[]>(() => {
   ]
 })
 
-const nav = computed(() => allNav.value.filter((i) => !RARELY.has(i.to.name)))
-const moreNav = computed(() => allNav.value.filter((i) => RARELY.has(i.to.name)))
+const nav = computed(() => allNav.value.filter((i) => !i.to || !RARELY.has(i.to.name)))
+const moreNav = computed(() => allNav.value.filter((i) => i.to && RARELY.has(i.to.name)))
 
 /** Administration pages of a workspace administrator: one menu instead of nine header links (the header overflowed on narrow screens). */
 const adminNav = computed<NavItem[]>(() => {
@@ -130,12 +132,19 @@ const adminNav = computed<NavItem[]>(() => {
     { to: { name: 'admin-webhooks' }, label: t('nav.webhooks'), icon: 'pi pi-link' },
     { to: { name: 'admin-activity' }, label: t('activityLog.title'), icon: 'pi pi-history' },
     ...(features.on('Wiki') ? [{ to: { name: 'admin-labels' }, label: t('wiki.labels.adminTitle'), icon: 'pi pi-tags' }] : []),
+    ...(features.on('Tasks')
+      ? [
+          { to: { name: 'admin-task-categories' }, label: t('nav.taskCategories'), icon: 'pi pi-sitemap' },
+          { to: { name: 'admin-task-security' }, label: t('nav.taskSecurity'), icon: 'pi pi-shield' },
+        ]
+      : []),
     ...(features.on('Wiki') ? [{ to: { name: 'admin-knowledge-maintenance' }, label: t('nav.knowledgeMaintenance'), icon: 'pi pi-wrench' }] : []),
     { to: { name: 'admin-mcp' }, label: t('nav.mcpAgents'), icon: 'pi pi-android' },
     { to: { name: 'admin-export' }, label: t('nav.export'), icon: 'pi pi-download' },
     { to: { name: 'admin-migrations' }, label: t('nav.migrations'), icon: 'pi pi-cloud-download' },
     { to: { name: 'admin-path-rewrites' }, label: t('nav.pathRewrites'), icon: 'pi pi-external-link' },
     { to: { name: 'admin-handoff-providers' }, label: t('nav.handoffProviders'), icon: 'pi pi-share-alt' },
+    { href: TECHNICAL_HELP_PATH, label: t('help.technicalOpen'), icon: 'pi pi-wrench' },
   ]
 })
 /** Workspace switcher: the signed-in user's own active workspaces (each workspace host has its own sign-in). */
@@ -278,9 +287,12 @@ async function signOut() {
       <i :class="menuOpen ? 'pi pi-times' : 'pi pi-bars'" aria-hidden="true" /> <span>{{ t('shell.menu') }}</span>
     </button>
     <nav v-if="nav.length" id="main-nav" :class="['nav', { open: menuOpen }]" :aria-label="t('nav.main')">
-      <RouterLink v-for="item in nav" :key="item.label" :to="item.to" class="nav-link" active-class="active">
-        <i :class="item.icon" aria-hidden="true" /> <span>{{ item.label }}</span>
-      </RouterLink>
+      <template v-for="item in nav" :key="item.label">
+        <a v-if="item.href" class="nav-link" :href="item.href" target="_blank" rel="noopener"><i :class="item.icon" aria-hidden="true" /> <span>{{ item.label }}</span></a>
+        <RouterLink v-else-if="item.to" :to="item.to" class="nav-link" active-class="active">
+          <i :class="item.icon" aria-hidden="true" /> <span>{{ item.label }}</span>
+        </RouterLink>
+      </template>
       <NavDropdown v-if="moreNav.length" :items="moreNav" :label="t('nav.more')" icon="pi pi-ellipsis-h" toggle-testid="more-menu" list-testid="more-list" />
       <NavDropdown v-if="adminNav.length" :items="adminNav" :label="t('nav.administration')" icon="pi pi-cog" toggle-testid="admin-menu" list-testid="admin-list" />
     </nav>
@@ -343,7 +355,8 @@ async function signOut() {
   border-block-end: 1px solid var(--raavi-border);
   flex-wrap: wrap;
 }
-.brand { display: flex; align-items: center; gap: var(--raavi-space-2); font-weight: 700; }
+.brand { display: flex; align-items: center; gap: var(--raavi-space-2); font-weight: 700; min-inline-size: 0; }
+.brand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: min(12rem, 40vw); }
 .brand-mark { flex: none; }
 .nav { display: flex; gap: var(--raavi-space-1); flex-wrap: wrap; align-items: center; }
 .menu-toggle { display: none; align-items: center; gap: var(--raavi-space-1); font: inherit; border: 1px solid var(--raavi-border); background: transparent; color: var(--raavi-text); padding: 0.3rem 0.7rem; border-radius: var(--raavi-radius-sm); cursor: pointer; }
@@ -370,8 +383,10 @@ async function signOut() {
 .shell-main { padding: var(--raavi-space-6) var(--raavi-space-4); outline: none; }
 @media (max-width: 640px) {
   .user-name { display: none; }
+  .brand-name { max-inline-size: min(9rem, 32vw); }
   /* Phones: hide button captions only when an icon is shown (avoids blank text-only controls). */
   .end :deep(.p-button:has(.p-button-icon) .p-button-label) { display: none; }
+  .end :deep(.p-selectbutton) { flex-wrap: wrap; max-inline-size: 100%; }
   .shell-header { gap: var(--raavi-space-2); padding-inline: var(--raavi-space-2); }
   .shell-main { padding-inline: var(--raavi-space-2); }
 }

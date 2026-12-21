@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import { tasksApi, type TaskAnalyticsCount, type TaskAnalyticsSummary } from '@/core/api/tasks'
 
-const props = defineProps<{ spaceKey: string; showArchived: boolean }>()
+const props = defineProps<{ spaceKey: string; showArchived: boolean; categoryId?: string | null }>()
 const emit = defineEmits<{ fail: [unknown] }>()
 
 const { t, te } = useI18n()
@@ -31,7 +32,10 @@ const cards = computed(() => {
 async function load() {
   loading.value = true
   try {
-    summary.value = await tasksApi.analytics(props.spaceKey, includeArchived.value || props.showArchived)
+    summary.value = await tasksApi.analytics(props.spaceKey, {
+      archived: includeArchived.value || props.showArchived,
+      categoryId: props.categoryId ?? undefined,
+    })
   } catch (e) {
     summary.value = null
     emit('fail', e)
@@ -46,7 +50,7 @@ function barWidth(row: TaskAnalyticsCount, rows: TaskAnalyticsCount[]) {
 }
 
 onMounted(load)
-watch(() => [props.spaceKey, props.showArchived, includeArchived.value] as const, load)
+watch(() => [props.spaceKey, props.showArchived, props.categoryId, includeArchived.value] as const, load)
 </script>
 
 <template>
@@ -58,13 +62,29 @@ watch(() => [props.spaceKey, props.showArchived, includeArchived.value] as const
       </label>
       <Button
         as="a"
-        :href="tasksApi.analyticsExportUrl(spaceKey, includeArchived || showArchived)"
+        :href="tasksApi.analyticsExportUrl(spaceKey, { archived: includeArchived || showArchived, categoryId: props.categoryId ?? undefined })"
         icon="pi pi-download"
         text
         size="small"
         :label="t('tasks.analytics.exportJson')"
         data-testid="analytics-export-json"
       />
+      <nav v-if="props.categoryId" class="cat-search-links" :aria-label="t('tasks.categories.searchInCategory')">
+        <RouterLink
+          :to="{ name: 'search', query: { scope: 'tasks', taskCategory: props.categoryId, space: spaceKey } }"
+          class="cat-search-link"
+          data-testid="analytics-smart-search-category"
+        >
+          {{ t('tasks.categories.smartSearchInCategory') }}
+        </RouterLink>
+        <RouterLink
+          :to="{ name: 'wiki-search', query: { taskCategory: props.categoryId, spaces: spaceKey } }"
+          class="cat-search-link"
+          data-testid="analytics-wiki-search-category"
+        >
+          {{ t('tasks.categories.wikiSearchInCategory') }}
+        </RouterLink>
+      </nav>
     </div>
     <p v-if="loading" class="muted">{{ t('common.loading') }}</p>
     <template v-else-if="summary">
@@ -81,6 +101,23 @@ watch(() => [props.spaceKey, props.showArchived, includeArchived.value] as const
             <span class="name">{{ te(`tasks.priority${p.key}`) ? t(`tasks.priority${p.key}`) : p.key }}</span>
             <div class="bar"><span :style="{ inlineSize: barWidth(p, summary.byPriority) }" /></div>
             <span class="count">{{ p.count }}</span>
+          </li>
+        </ul>
+      </section>
+      <section v-if="summary.byCategory.length" class="block">
+        <h3>{{ t('tasks.analytics.byCategory') }}</h3>
+        <ul class="bars">
+          <li v-for="c in summary.byCategory" :key="c.key">
+            <RouterLink
+              class="name cat-link"
+              dir="auto"
+              :to="{ name: 'search', query: { scope: 'tasks', taskCategory: c.key, space: spaceKey } }"
+              data-testid="analytics-category-smart-search"
+            >
+              {{ c.label ?? c.key }}
+            </RouterLink>
+            <div class="bar"><span :style="{ inlineSize: barWidth(c, summary.byCategory) }" /></div>
+            <span class="count">{{ c.count }}</span>
           </li>
         </ul>
       </section>
@@ -111,6 +148,11 @@ watch(() => [props.spaceKey, props.showArchived, includeArchived.value] as const
 <style scoped>
 .analytics { display: grid; gap: var(--raavi-space-3); }
 .toolbar { display: flex; flex-wrap: wrap; gap: var(--raavi-space-2); align-items: center; justify-content: space-between; }
+.cat-search-links { display: flex; flex-wrap: wrap; gap: var(--raavi-space-2); align-items: center; }
+.cat-search-link { font-size: 0.88rem; color: var(--raavi-link); text-decoration: none; }
+.cat-search-link:hover { text-decoration: underline; }
+.cat-link { color: inherit; text-decoration: none; }
+.cat-link:hover { text-decoration: underline; }
 .archived { display: flex; gap: var(--raavi-space-2); align-items: center; }
 .cards { display: grid; gap: var(--raavi-space-2); grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); }
 .card { border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); padding: var(--raavi-space-2); display: grid; gap: 0.25rem; }

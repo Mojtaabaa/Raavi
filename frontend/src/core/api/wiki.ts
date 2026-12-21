@@ -261,6 +261,29 @@ export interface PageGovernance {
   reviewDue: boolean
   recordKind: string | null
 }
+export interface ConfluencePageLink {
+  sourceContentId: string
+  sourceSystem: string
+  confluenceUrl: string
+  latestImportedVersion: number | null
+  remoteVersion: number | null
+  hasWorkspaceToken: boolean
+  canSync: boolean
+  hasRemoteUpdate: boolean
+  remoteProbeFailed: boolean
+}
+export interface ConfluencePageSyncResult {
+  changed: boolean
+  versionsImported: number
+  remoteVersion: number
+  warnings: string[]
+}
+export interface MigratedPageResolve {
+  contentId: string
+  spaceKey: string
+  title: string
+  canonicalUrl: string
+}
 export interface Page {
   id: string
   spaceId: string
@@ -372,6 +395,17 @@ export interface Restrictions {
   edit: RestrictionSubject[]
   inheritedFrom: { contentId: string; title: string }[]
 }
+export interface QuickFindTask {
+  id: string
+  number: number
+  displayNumber: string
+  title: string
+  spaceKey: string
+  spaceName: string
+  status: string
+  categoryPath: string[]
+}
+
 export interface ContentListItem {
   id: string
   contentType: string
@@ -443,6 +477,7 @@ export interface DirectoryEntry {
   id: string
   displayName: string
   detail: string | null
+  avatarVersion?: number | null
 }
 
 const enc = encodeURIComponent
@@ -561,6 +596,17 @@ export const wikiApi = {
   confluenceImportOptions: (key: string) => api<{ baseUrl: string; hasToken: boolean } | null>('GET', `/spaces/${enc(key)}/confluence-import`),
   importConfluencePage: (key: string, body: { pageUrl: string; token?: string | null }, parentId?: string | null) =>
     api<{ title: string; body: RaaviDoc; warnings: string[] }>('POST', `/spaces/${enc(key)}/confluence-import${parentId ? `?parentId=${enc(parentId)}` : ''}`, body),
+  confluencePageLink: (id: string, opts: { probe?: boolean; token?: string | null } = {}) => {
+    const q = new URLSearchParams()
+    if (opts.probe) q.set('probe', 'true')
+    if (opts.token) q.set('token', opts.token)
+    const qs = q.toString()
+    return api<ConfluencePageLink>('GET', `/content/${enc(id)}/confluence${qs ? `?${qs}` : ''}`)
+  },
+  confluencePageSync: (id: string, body: { token?: string | null } = {}) =>
+    api<ConfluencePageSyncResult>('POST', `/content/${enc(id)}/confluence/sync`, body),
+  resolveConfluencePage: (body: { pageUrl: string; token?: string | null }) =>
+    api<MigratedPageResolve>('POST', '/confluence/resolve-page', body),
   importFilePage: (key: string, file: File, parentId?: string | null) => {
     const form = new FormData()
     form.append('file', file)
@@ -674,7 +720,8 @@ export const wikiApi = {
     ),
   knowledgeMaintenance: (take = 50) =>
     api<KnowledgeMaintenanceSuggestion[]>('GET', `/admin/knowledge-maintenance?take=${take}`),
-  quickFind: (q: string) => api<{ spaces: SpaceSummary[]; content: ContentListItem[] }>('GET', `/quick-find?q=${enc(q)}&limit=10`),
+  quickFind: (q: string) =>
+    api<{ spaces: SpaceSummary[]; content: ContentListItem[]; tasks: QuickFindTask[] }>('GET', `/quick-find?q=${enc(q)}&limit=10`),
   spaceTemplates: (key: string) => api<Template[]>('GET', `/spaces/${enc(key)}/templates`),
   createSpaceTemplate: (key: string, body: { name: string; description: string | null; body: RaaviDoc; category?: string | null; variables?: TemplateVariable[] | null }) =>
     api<Template>('POST', `/spaces/${enc(key)}/templates`, body),
@@ -759,6 +806,14 @@ export const wikiApi = {
   updatePublicPortal: (key: string, body: UpdatePublicPortalRequest) => api<PublicPortalAdmin>('PUT', `/spaces/${enc(key)}/public-portal`, body),
   publicPagesMatrix: (key: string) => api<PublicPageMatrixItem[]>('GET', `/spaces/${enc(key)}/public-pages`),
   pagePublicAccess: (contentId: string) => api<PagePublicAccess>('GET', `/content/${enc(contentId)}/public-access`),
+  pageSeo: (contentId: string) => api<PageSeo>('GET', `/content/${enc(contentId)}/seo`),
+  updatePageSeo: (contentId: string, body: UpdatePageSeoRequest) =>
+    api<PageSeo>('PUT', `/content/${enc(contentId)}/seo`, body),
+  pageHighlights: (contentId: string) => api<PageHighlights>('GET', `/content/${enc(contentId)}/highlights`),
+  putPageHighlights: (contentId: string, items: PageHighlight[]) =>
+    api<PageHighlights>('PUT', `/content/${enc(contentId)}/highlights`, { items }),
+  mergeGuestHighlights: () =>
+    api<{ pagesMerged: number; highlightsAdded: number }>('POST', '/me/highlights/merge-guest', {}),
   updatePagePublicSettings: (contentId: string, body: UpdatePagePublicSettingsRequest) =>
     api<PublicPageMatrixItem>('PUT', `/content/${enc(contentId)}/public-settings`, body),
   createPublicPreviewToken: (key: string, contentId: string) =>
@@ -786,10 +841,12 @@ export const wikiApi = {
       contentType?: string
       labels?: string[]
       customFields?: { fieldId: string; value: string }[]
+      taskCategory?: string
     },
   ) => {
     const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
     if (q.trim()) p.set('q', q.trim())
+    if (facets?.taskCategory) p.set('taskCategory', facets.taskCategory)
     spaces?.forEach(s => p.append('spaces', s))
     if (facets?.authorId) p.set('authorId', facets.authorId)
     if (facets?.updatedAfter) p.set('updatedAfter', facets.updatedAfter)
@@ -874,6 +931,8 @@ export interface PublicPortalAdmin {
   showLastUpdated: boolean
   showContributors: boolean
   footerMarkdown: string | null
+  seoSiteName: string | null
+  defaultOgImageUrl: string | null
   portalRevision: number
   updatedAt: string
 }
@@ -890,17 +949,67 @@ export interface UpdatePublicPortalRequest {
   showLastUpdated: boolean
   showContributors: boolean
   footerMarkdown: string | null
+  seoSiteName: string | null
+  defaultOgImageUrl: string | null
 }
 
 export interface PagePublicAccess {
   isPublic: boolean
   allowSearchIndexing: boolean
   metaDescription: string | null
+  seoTitle: string | null
+  canonicalUrl: string | null
+  ogImageUrl: string | null
+  robotsNoArchive: boolean
+  suggestedMetaDescription: string | null
+  defaultCanonicalPath: string
   spaceKey: string
   slug: string
   publicPath: string
   wikiPublished: boolean
   canManage: boolean
+}
+
+export interface PageSeo {
+  seoTitle: string | null
+  metaDescription: string | null
+  canonicalUrl: string | null
+  ogImageUrl: string | null
+  robotsNoArchive: boolean
+  allowSearchIndexing: boolean
+  isPublic: boolean
+  suggestedMetaDescription: string | null
+  defaultCanonicalPath: string
+  canEdit: boolean
+  titleLength: number
+  titleLong: boolean
+  descriptionLength: number
+  descriptionShort: boolean
+  descriptionLong: boolean
+  imagesMissingAlt: number
+}
+
+export interface UpdatePageSeoRequest {
+  seoTitle: string | null
+  metaDescription: string | null
+  canonicalUrl: string | null
+  ogImageUrl: string | null
+  robotsNoArchive: boolean
+}
+
+export interface PageHighlight {
+  id: string
+  color: string
+  exact: string
+  prefix: string
+  suffix: string
+  savedAtVersionId: string | null
+  createdAt: string
+}
+
+export interface PageHighlights {
+  items: PageHighlight[]
+  contentVersionId: string | null
 }
 
 export interface PublicPageMatrixItem {
@@ -912,6 +1021,8 @@ export interface PublicPageMatrixItem {
   allowSearchIndexing: boolean
   viewRestrictionsBlockPublic: boolean
   metaDescription: string | null
+  seoTitle: string | null
+  robotsNoArchive: boolean
   settingsRevision: number
 }
 
@@ -919,6 +1030,10 @@ export interface UpdatePagePublicSettingsRequest {
   isPublic: boolean
   allowSearchIndexing: boolean
   metaDescription: string | null
+  seoTitle?: string | null
+  canonicalUrl?: string | null
+  ogImageUrl?: string | null
+  robotsNoArchive?: boolean
 }
 
 /** Router location of a content item (ids identify content; the slug only decorates the URL). */
@@ -939,11 +1054,20 @@ export interface WikiSearchHit {
   score: number
 }
 
+export interface WikiTaskSearchHit {
+  taskId: string
+  displayNumber: string
+  spaceKey: string
+  title: string
+  status: string
+}
+
 export interface WikiSearchPage {
   items: WikiSearchHit[]
   total: number
   page: number
   pageSize: number
+  tasks?: WikiTaskSearchHit[]
 }
 
 export interface AttachmentQuota {

@@ -42,11 +42,6 @@ public sealed class TaskBulkService(
             return Result<TaskBulkResult>.Failure(WikiErrors.SpaceNotFound);
         }
 
-        if (!space.CanWrite(PermissionAction.Edit))
-        {
-            return Result<TaskBulkResult>.Failure(WikiErrors.Forbidden);
-        }
-
         var op = (body.Operation ?? string.Empty).Trim().ToLowerInvariant();
         var ids = body.TaskIds?.Distinct().ToList() ?? [];
         if (ids.Count is 0 or > MaxTasks)
@@ -97,7 +92,7 @@ public sealed class TaskBulkService(
 
     private async Task<TaskBulkItemResult> TransitionKeyAsync(Guid id, string key, CancellationToken ct)
     {
-        var loaded = await tasks.LoadForCollaborationAsync(id, ct).ConfigureAwait(false);
+        var loaded = await tasks.LoadForCollaborationAsync(id, ct, requireEdit: true).ConfigureAwait(false);
         if (!loaded.IsSuccess)
         {
             return new TaskBulkItemResult(id, false, loaded.Error!.Code, loaded.Error.Message);
@@ -111,7 +106,7 @@ public sealed class TaskBulkService(
 
     private async Task<TaskBulkItemResult> TransitionAsync(Guid id, TaskBulkRequest body, CancellationToken ct)
     {
-        var loaded = await tasks.LoadForCollaborationAsync(id, ct).ConfigureAwait(false);
+        var loaded = await tasks.LoadForCollaborationAsync(id, ct, requireEdit: true).ConfigureAwait(false);
         if (!loaded.IsSuccess)
         {
             return new TaskBulkItemResult(id, false, loaded.Error!.Code, loaded.Error.Message);

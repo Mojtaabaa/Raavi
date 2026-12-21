@@ -40,7 +40,7 @@ public sealed class PublicDocumentationTests(SqlServerFixture fx)
         if (!await db.SpacePublicPortals.AnyAsync(p => p.Id == spaceId))
         {
             var portal = SpacePublicPortal.Create(tenant.Id, spaceId, adminId, now);
-            portal.Apply(true, null, null, "fa", null, true, true, true, true, false, null, adminId, now);
+            portal.Apply(true, null, null, "fa", null, true, true, true, true, false, null, null, null, adminId, now);
             db.SpacePublicPortals.Add(portal);
         }
 
@@ -53,7 +53,7 @@ public sealed class PublicDocumentationTests(SqlServerFixture fx)
 
         if (isPublic)
         {
-            settings.Publish(adminId, now, allowSearchIndexing: true, metaDescription: null);
+            settings.Publish(adminId, now, new PagePublicSeoValues(true, null, null, null, null, false));
         }
         else
         {
@@ -75,7 +75,7 @@ public sealed class PublicDocumentationTests(SqlServerFixture fx)
             db.PagePublicSettings.Add(settings);
         }
 
-        settings.Publish(adminId, now, allowSearchIndexing: true, metaDescription: null);
+        settings.Publish(adminId, now, new PagePublicSeoValues(true, null, null, null, null, false));
         await db.SaveChangesAsync();
     }
 
@@ -319,6 +319,83 @@ public sealed class PublicDocumentationTests(SqlServerFixture fx)
         using var guest = new Browser(fx.Api, tenant.Host);
         var page = await guest.GetJsonAsync($"api/v1/public/docs/spaces/{key}/pages/public-auto");
         Assert.Equal("Public auto", page.GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task Public_page_ssr_html_contains_title_and_description()
+    {
+        var (tenant, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var spaceId = (await admin.GetJsonAsync($"api/v1/spaces/{key}")).GetProperty("id").GetGuid();
+        var pageId = (await CreatePageAsync(admin, key, "SSR doc", body: DocV1("hello ssr world"))).GetProperty("id").GetGuid();
+        await SeedPublicAsync(fx, tenant, spaceId, pageId, await AdminIdAsync(admin));
+
+        using var guest = new Browser(fx.Api, tenant.Host);
+        using var response = await guest.GetAsync($"docs/{key}/ssr-doc");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Contains("<title>", html, StringComparison.Ordinal);
+        Assert.Contains("SSR doc", html, StringComparison.Ordinal);
+        Assert.Contains("hello ssr world", html, StringComparison.Ordinal);
+        Assert.Contains("application/ld+json", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Public_page_short_path_ssr_matches_docs_route()
+    {
+        var (tenant, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var spaceId = (await admin.GetJsonAsync($"api/v1/spaces/{key}")).GetProperty("id").GetGuid();
+        var pageId = (await CreatePageAsync(admin, key, "Short path", body: DocV1("via p"))).GetProperty("id").GetGuid();
+        await SeedPublicAsync(fx, tenant, spaceId, pageId, await AdminIdAsync(admin));
+
+        using var guest = new Browser(fx.Api, tenant.Host);
+        using var response = await guest.GetAsync($"p/{key}/short-path");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Short path", html, StringComparison.Ordinal);
+        Assert.Contains("via p", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Editor_can_save_page_seo_without_publishing()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var pageId = (await CreatePageAsync(admin, key, "SEO target", body: DocV1("body"))).GetProperty("id").GetGuid();
+
+        using var put = await admin.SendAsync(HttpMethod.Put, $"api/v1/content/{pageId}/seo", new
+        {
+            seoTitle = "Custom SEO title",
+            metaDescription = "Short desc",
+            canonicalUrl = (string?)null,
+            ogImageUrl = (string?)null,
+            robotsNoArchive = false,
+        }, withXsrf: true);
+        await ReadAsync(put);
+
+        var seo = await admin.GetJsonAsync($"api/v1/content/{pageId}/seo");
+        Assert.Equal("Custom SEO title", seo.GetProperty("seoTitle").GetString());
+        Assert.False(seo.GetProperty("isPublic").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Page_seo_api_counts_images_missing_alt()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var pageId = (await CreatePageAsync(admin, key, "Alt check", body: DocV1("x"))).GetProperty("id").GetGuid();
+        var uploaded = await UploadAsync(admin, pageId, Png, "alt.png");
+        Assert.Equal(HttpStatusCode.Created, uploaded.Status);
+        var imageId = uploaded.Body.GetProperty("id").GetGuid();
+        var (_, pageEtag) = await GetWithETagAsync(admin, $"api/v1/content/{pageId}");
+        using (var update = await UpdatePageAsync(admin, pageId, pageEtag, "Alt check", DocWithImage(imageId)))
+        {
+            await ReadAsync(update);
+        }
+
+        var seo = await admin.GetJsonAsync($"api/v1/content/{pageId}/seo");
+        Assert.Equal(1, seo.GetProperty("imagesMissingAlt").GetInt32());
     }
 
     [Fact]

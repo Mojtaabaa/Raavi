@@ -93,6 +93,12 @@ public sealed class ContentNode : Entity, ITenantOwned
         UpdatedAt = updatedAt;
     }
 
+    public void UpdateSourceUrl(string? sourceUrl, DateTimeOffset now)
+    {
+        SourceUrl = sourceUrl is { Length: > 500 } ? sourceUrl[..500] : sourceUrl;
+        UpdatedAt = now;
+    }
+
     /// <summary>A new page that exists only as a draft until it is first published.</summary>
     public static ContentNode CreateDraft(Guid spaceId, Guid? parentId, string contentType, string title, int position, Guid userId, DateTimeOffset now)
     {

@@ -76,6 +76,20 @@ public sealed class ConfluenceRestSourceTests
     }
 
     [Fact]
+    public async Task GetCurrentPageById_reads_version_from_expand()
+    {
+        var h = new Handler(r =>
+        {
+            Assert.Contains("expand=body.storage,space,version", r.RequestUri!.Query, StringComparison.Ordinal);
+            return Json("""{"id":"55","title":"Guide","space":{"key":"ENG"},"body":{"storage":{"value":"<p>hi</p>"}},"version":{"number":14}}""");
+        });
+        using var source = Source(h);
+        var page = await source.GetCurrentPageByIdAsync("55", default);
+        Assert.Equal(14, page.VersionNumber);
+        Assert.Equal("Guide", page.Title);
+    }
+
+    [Fact]
     public async Task Versions_fall_back_to_the_experimental_endpoint_and_stream_oldest_first_with_authors()
     {
         var h = new Handler(r =>

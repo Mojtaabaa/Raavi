@@ -124,6 +124,17 @@ export interface TaskTimeSummary {
   canManageOthers: boolean
 }
 
+export interface TaskTransitionOption {
+  toStatusId: string
+  key: string | null
+  name: string
+}
+
+export interface TaskTransitions {
+  fromStatusId: string
+  allowed: TaskTransitionOption[]
+}
+
 export interface TaskWorkflowStatus {
   id: string
   key: string
@@ -280,6 +291,7 @@ export interface TaskAnalyticsSummary {
   unassignedOpenCount: number
   byPriority: TaskAnalyticsCount[]
   byWorkflowStatus: TaskAnalyticsCount[]
+  byCategory: TaskAnalyticsCount[]
   topAssignees: TaskAnalyticsCount[]
 }
 
@@ -326,6 +338,7 @@ export interface TaskTemplateSummary {
   id: string
   name: string
   description: string | null
+  primaryCategoryId: string | null
   createdAt: string
   updatedAt: string
 }
@@ -364,8 +377,15 @@ export interface TaskInboxItem {
   external: TaskInboxExternal | null
 }
 
+export type TaskVisibility = 'Organizational' | 'Confidential'
+
 export interface Task {
   id: string
+  number: number
+  displayNumber: string
+  visibility: TaskVisibility
+  primaryCategoryId: string | null
+  categoryPath: string[]
   spaceKey: string
   spaceName: string
   contentId: string | null
@@ -390,6 +410,7 @@ export interface Task {
   childCount: number
   openChildCount: number
   checklistProgressPercent: number | null
+  attachmentCount: number
   isOverdue: boolean
   slaResolveBy: string | null
   slaBreachedAt: string | null
@@ -398,7 +419,7 @@ export interface Task {
   createdAt: string
   createdByName: string | null
   revision: number
-  rights: { canEdit: boolean; canComplete: boolean; canDelete: boolean }
+  rights: { canEdit: boolean; canComplete: boolean; canReopen: boolean; canDelete: boolean }
 }
 
 export interface TaskInput {
@@ -418,6 +439,50 @@ export interface TaskInput {
   assignees?: { userId: string; role: string; isPrimary: boolean }[] | null
   slaResolveBy?: string | null
   clearSlaResolveBy?: boolean | null
+  primaryCategoryId?: string | null
+  setPrimaryCategory?: boolean
+  visibility?: TaskVisibility | null
+  setVisibility?: boolean
+}
+
+export interface TaskCategoryTreeNode {
+  id: string
+  parentCategoryId: string | null
+  name: string
+  code: string | null
+  isActive: boolean
+  allowTaskCreation: boolean
+  sortOrder: number
+  children: TaskCategoryTreeNode[]
+}
+
+export interface TaskCategory {
+  id: string
+  parentCategoryId: string | null
+  name: string
+  code: string | null
+  description: string | null
+  sortOrder: number
+  isActive: boolean
+  isArchived: boolean
+  allowTaskCreation: boolean
+  defaultAssigneeUserId: string | null
+  defaultWorkflowDefinitionId: string | null
+  defaultPriority: TaskPriority | string | null
+  revision: number
+  updatedAt: string
+}
+
+export interface TaskCategoryAssignmentPreview {
+  categoryId: string
+  categoryPath: string[]
+  assigneeUserId: string | null
+  assigneeName: string | null
+  assignmentSource: 'Manual' | 'CategoryDirect' | 'CategoryInherited' | 'Unassigned' | string
+  sourceCategoryId: string | null
+  inheritedFromParent: boolean
+  defaultPriority: string | null
+  defaultWorkflowDefinitionId: string | null
 }
 
 export interface TaskBulkResult {
@@ -472,6 +537,8 @@ export const tasksApi = {
     return apiUpload<TaskAttachment>(`/tasks/${enc(taskId)}/attachments${q}`, form)
   },
   attachmentUrl: (id: string) => prefixed(`/api/v1/task-attachments/${enc(id)}`),
+  attachmentPreviewUrl: (id: string) => prefixed(`/api/v1/task-attachments/${enc(id)}/preview`),
+  attachmentOfficePreviewUrl: (id: string) => prefixed(`/api/v1/task-attachments/${enc(id)}/preview/office`),
   deleteAttachment: (id: string) => api<void>('DELETE', `/task-attachments/${enc(id)}`),
   watchers: (id: string) => api<TaskWatchers>('GET', `/tasks/${enc(id)}/watchers`),
   setWatch: (id: string, watching: boolean) => api<TaskWatchers>('PUT', `/tasks/${enc(id)}/watch`, { watching }),
@@ -491,10 +558,11 @@ export const tasksApi = {
   updateTime: (entry: TaskTimeEntry, body: { workDate?: string; durationMinutes?: number; description?: string | null }) =>
     apiRequest<TaskTimeEntry>('PUT', `/task-time/${enc(entry.id)}`, body, { ifMatch: `"r${entry.revision}"` }).then((r) => r.data),
   deleteTime: (id: string) => api<void>('DELETE', `/task-time/${enc(id)}`),
-  list: (spaceKey: string, status?: 'Open' | 'Done', opts?: { archived?: boolean }) => {
+  list: (spaceKey: string, status?: 'Open' | 'Done', opts?: { archived?: boolean; category?: string }) => {
     const q = new URLSearchParams()
     if (status) q.set('status', status)
     if (opts?.archived) q.set('archived', 'true')
+    if (opts?.category) q.set('category', opts.category)
     const qs = q.toString()
     return api<Task[]>('GET', `/spaces/${enc(spaceKey)}/tasks${qs ? `?${qs}` : ''}`)
   },
@@ -518,11 +586,12 @@ export const tasksApi = {
   },
   board: (
     spaceKey: string,
-    opts?: { status?: 'Open' | 'Done'; assignee?: string; priority?: TaskPriority; dueBefore?: string; dueAfter?: string; q?: string; archived?: boolean },
+    opts?: { status?: 'Open' | 'Done'; assignee?: string; category?: string; priority?: TaskPriority; dueBefore?: string; dueAfter?: string; q?: string; archived?: boolean },
   ) => {
     const q = new URLSearchParams()
     if (opts?.status) q.set('status', opts.status)
     if (opts?.assignee) q.set('assignee', opts.assignee)
+    if (opts?.category) q.set('category', opts.category)
     if (opts?.priority) q.set('priority', opts.priority)
     if (opts?.dueBefore) q.set('dueBefore', opts.dueBefore)
     if (opts?.dueAfter) q.set('dueAfter', opts.dueAfter)
@@ -531,6 +600,37 @@ export const tasksApi = {
     const qs = q.toString()
     return api<TaskBoard>('GET', `/spaces/${enc(spaceKey)}/tasks/board${qs ? `?${qs}` : ''}`)
   },
+  boardColumn: (
+    spaceKey: string,
+    statusId: string,
+    opts?: {
+      cursor?: string
+      status?: 'Open' | 'Done'
+      assignee?: string
+      category?: string
+      priority?: TaskPriority
+      dueBefore?: string
+      dueAfter?: string
+      q?: string
+      archived?: boolean
+    },
+  ) => {
+    const q = new URLSearchParams()
+    if (opts?.cursor) q.set('cursor', opts.cursor)
+    if (opts?.status) q.set('status', opts.status)
+    if (opts?.assignee) q.set('assignee', opts.assignee)
+    if (opts?.category) q.set('category', opts.category)
+    if (opts?.priority) q.set('priority', opts.priority)
+    if (opts?.dueBefore) q.set('dueBefore', opts.dueBefore)
+    if (opts?.dueAfter) q.set('dueAfter', opts.dueAfter)
+    if (opts?.q) q.set('q', opts.q)
+    if (opts?.archived) q.set('archived', 'true')
+    const qs = q.toString()
+    return api<TaskBoardColumn>('GET', `/spaces/${enc(spaceKey)}/tasks/board/columns/${enc(statusId)}${qs ? `?${qs}` : ''}`)
+  },
+  syncExternalTodos: () =>
+    api<{ linksChecked: number; raaviTasksUpdated: number }>('POST', '/tasks/sync-external-todos', {}),
+  listTransitions: (id: string) => api<TaskTransitions>('GET', `/tasks/${enc(id)}/transitions`),
   transition: (id: string, body: { toStatusId?: string; transitionKey?: string }, revision: number) =>
     apiRequest<void>('POST', `/tasks/${enc(id)}/transitions`, body, { ifMatch: `"r${revision}"` }).then(() => undefined),
   timeline: (spaceKey: string, from: string, to: string, opts?: { status?: 'Open' | 'Done'; root?: string; archived?: boolean }) => {
@@ -549,8 +649,11 @@ export const tasksApi = {
     ),
   removeContentLink: (linkId: string) => api<void>('DELETE', `/task-content-links/${enc(linkId)}`),
   reminders: (taskId: string) => api<TaskReminderRow[]>('GET', `/tasks/${enc(taskId)}/reminders`),
-  replaceReminders: (taskId: string, rows: TaskReminderRow[]) =>
-    api<TaskReminderRow[]>('PUT', `/tasks/${enc(taskId)}/reminders`, { reminders: rows }),
+  replaceReminders: (taskId: string, rows: TaskReminderRow[], dueDate?: string | null) =>
+    api<TaskReminderRow[]>('PUT', `/tasks/${enc(taskId)}/reminders`, {
+      reminders: rows,
+      ...(dueDate ? { dueDate } : {}),
+    }),
   recurrence: (taskId: string) => api<TaskRecurrence | null>('GET', `/tasks/${enc(taskId)}/recurrence`),
   upsertRecurrence: (taskId: string, body: Record<string, unknown>) =>
     api<TaskRecurrence>('PUT', `/tasks/${enc(taskId)}/recurrence`, body),
@@ -561,6 +664,10 @@ export const tasksApi = {
     api<Task>('POST', `/spaces/${enc(spaceKey)}/tasks/from-template/${enc(templateId)}`, body ?? {}),
   saveAsTemplate: (taskId: string, body: { name?: string; description?: string }) =>
     api<TaskTemplateSummary>('POST', `/tasks/${enc(taskId)}/save-as-template`, body),
+  pushMicrosoftTodo: (taskId: string) =>
+    api<{ listId: string; taskId: string; webUrl: string | null }>('POST', `/tasks/${enc(taskId)}/push-microsoft-todo`, {}),
+  pushGoogleTasks: (taskId: string) =>
+    api<{ listId: string; taskId: string; webUrl: string | null }>('POST', `/tasks/${enc(taskId)}/push-google-tasks`, {}),
   dependencies: (taskId: string) => api<TaskDependencyRow[]>('GET', `/tasks/${enc(taskId)}/dependencies`),
   addDependency: (taskId: string, predecessorTaskId: string) =>
     api<TaskDependencyRow>('POST', `/tasks/${enc(taskId)}/dependencies`, { predecessorTaskId }),
@@ -586,10 +693,20 @@ export const tasksApi = {
   restore: (id: string) => api<Task>('POST', `/tasks/${enc(id)}/restore`),
   remove: (id: string) => api<void>('DELETE', `/tasks/${enc(id)}`),
   exportUrl: (spaceKey: string) => prefixed(`/api/v1/spaces/${enc(spaceKey)}/tasks/export`),
-  analytics: (spaceKey: string, archived?: boolean) =>
-    api<TaskAnalyticsSummary>('GET', `/spaces/${enc(spaceKey)}/tasks/analytics${archived ? '?archived=true' : ''}`),
-  analyticsExportUrl: (spaceKey: string, archived?: boolean) =>
-    prefixed(`/api/v1/spaces/${enc(spaceKey)}/tasks/analytics/export${archived ? '?archived=true' : ''}`),
+  analytics: (spaceKey: string, opts?: { archived?: boolean; categoryId?: string }) => {
+    const q = new URLSearchParams()
+    if (opts?.archived) q.set('archived', 'true')
+    if (opts?.categoryId) q.set('category', opts.categoryId)
+    const qs = q.toString()
+    return api<TaskAnalyticsSummary>('GET', `/spaces/${enc(spaceKey)}/tasks/analytics${qs ? `?${qs}` : ''}`)
+  },
+  analyticsExportUrl: (spaceKey: string, opts?: { archived?: boolean; categoryId?: string }) => {
+    const q = new URLSearchParams()
+    if (opts?.archived) q.set('archived', 'true')
+    if (opts?.categoryId) q.set('category', opts.categoryId)
+    const qs = q.toString()
+    return prefixed(`/api/v1/spaces/${enc(spaceKey)}/tasks/analytics/export${qs ? `?${qs}` : ''}`)
+  },
   spaceWorkflow: async (spaceKey: string) => {
     const rows = await api<TaskWorkflowDefinition[]>('GET', `/spaces/${enc(spaceKey)}/task-workflows`)
     if (!rows[0]) {
@@ -607,4 +724,121 @@ export const tasksApi = {
   disableWorkflow: (def: TaskWorkflowDefinition) =>
     apiRequest<TaskWorkflowDefinition>('POST', `/task-workflows/${enc(def.id)}/disable`, {}, { ifMatch: `"r${def.revision}"` }).then((r) => r.data),
   migrateTasksToLatest: (spaceKey: string) => api<TaskWorkflowMigrateResult>('POST', `/spaces/${enc(spaceKey)}/task-workflows/migrate-tasks`),
+}
+
+export const taskCategoriesApi = {
+  tree: (includeInactive = false) =>
+    api<TaskCategoryTreeNode[]>('GET', `/task-categories/tree${includeInactive ? '?includeInactive=true' : ''}`),
+  one: (id: string) => api<TaskCategory>('GET', `/task-categories/${enc(id)}`),
+  create: (body: { name: string; code?: string | null; description?: string | null; parentCategoryId?: string | null; sortOrder?: number }) =>
+    api<TaskCategory>('POST', '/task-categories', body),
+  update: (
+    cat: TaskCategory,
+    body: {
+      name: string
+      code?: string | null
+      description?: string | null
+      isActive?: boolean | null
+      allowTaskCreation?: boolean | null
+      defaultAssigneeUserId?: string | null
+      setDefaultAssignee?: boolean
+      setDefaultPriority?: boolean
+      defaultPriority?: string | null
+      sortOrder?: number | null
+    },
+  ) => apiRequest<void>('PUT', `/task-categories/${enc(cat.id)}`, body, { ifMatch: `"r${cat.revision}"` }).then(() => undefined),
+  archive: (cat: TaskCategory) =>
+    apiRequest<void>('POST', `/task-categories/${enc(cat.id)}/archive`, {}, { ifMatch: `"r${cat.revision}"` }).then(() => undefined),
+  move: (cat: TaskCategory, parentCategoryId: string | null) =>
+    apiRequest<TaskCategory>('POST', `/task-categories/${enc(cat.id)}/move`, { parentCategoryId }, {
+      ifMatch: `"r${cat.revision}"`,
+    }).then((r) => r.data),
+  resolveAssignment: (body: { spaceKey: string; categoryId: string; manualAssigneeUserId?: string | null }) =>
+    api<TaskCategoryAssignmentPreview>('POST', '/task-categories/resolve-assignment', body),
+}
+
+/** Flat selectable categories for dropdowns (path labels). */
+export type TaskSecurityCatalog = {
+  permissions: { key: string; description: string }[]
+  builtinRoles: { key: string; name: string; description: string }[]
+}
+
+export type TaskCustomRole = {
+  id: string
+  name: string
+  description: string | null
+  permissions: string[]
+  revision: number
+}
+
+export type TaskRoleAssignment = {
+  id: string
+  userId: string
+  roleKind: 'Builtin' | 'Custom'
+  builtinRoleKey: string | null
+  customRoleId: string | null
+  scope: 'Tenant' | 'CategorySubtree'
+  categoryId: string | null
+  createdAt: string
+}
+
+export const taskSecurityApi = {
+  catalog: () => api<TaskSecurityCatalog>('GET', '/task-security/catalog'),
+  listRoles: () => api<TaskCustomRole[]>('GET', '/task-security/roles'),
+  createRole: (body: { name: string; description?: string | null; permissions: string[] }) =>
+    api<TaskCustomRole>('POST', '/task-security/roles', body),
+  updateRole: (role: TaskCustomRole, body: { name: string; description?: string | null; permissions: string[] }) =>
+    apiRequest<TaskCustomRole>('PUT', `/task-security/roles/${enc(role.id)}`, body, { ifMatch: `"r${role.revision}"` }).then((r) => r.data),
+  deleteRole: (id: string) => api<void>('DELETE', `/task-security/roles/${enc(id)}`),
+  listAssignments: () => api<TaskRoleAssignment[]>('GET', '/task-security/assignments'),
+  assign: (body: {
+    userId: string
+    roleKind: 'Builtin' | 'Custom'
+    builtinRoleKey?: string | null
+    customRoleId?: string | null
+    scope: 'Tenant' | 'CategorySubtree'
+    categoryId?: string | null
+  }) => api<TaskRoleAssignment>('POST', '/task-security/assignments', body),
+  unassign: (id: string) => api<void>('DELETE', `/task-security/assignments/${enc(id)}`),
+}
+
+/** Category ids for a node and all descendants (for template/list filtering). */
+export function collectTaskCategorySubtreeIds(nodes: TaskCategoryTreeNode[], rootId: string): Set<string> {
+  function collect(node: TaskCategoryTreeNode, into: Set<string>) {
+    into.add(node.id)
+    for (const c of node.children) collect(c, into)
+  }
+
+  function find(node: TaskCategoryTreeNode): Set<string> | null {
+    if (node.id === rootId) {
+      const s = new Set<string>()
+      collect(node, s)
+      return s
+    }
+    for (const c of node.children) {
+      const found = find(c)
+      if (found) return found
+    }
+    return null
+  }
+
+  for (const n of nodes) {
+    const found = find(n)
+    if (found) return found
+  }
+  return new Set([rootId])
+}
+
+export function flattenTaskCategoryOptions(
+  nodes: TaskCategoryTreeNode[],
+  prefix = '',
+): { value: string; label: string; disabled: boolean }[] {
+  const out: { value: string; label: string; disabled: boolean }[] = []
+  const sorted = [...nodes].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+  for (const n of sorted) {
+    const label = `${prefix}${n.name}`
+    out.push({ value: n.id, label, disabled: !n.isActive || !n.allowTaskCreation })
+    if (n.children.length) out.push(...flattenTaskCategoryOptions(n.children, `${label} / `))
+  }
+  return out
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
@@ -81,7 +82,15 @@ const templateDisplayName = (tpl: Template) => {
 }
 const canManageTemplate = (tpl: Template) => !!tpl.spaceId && !tpl.isSystem
 // Panels with live lists load when their tab is opened (and reload each time).
+const route = useRoute()
 const tab = ref<string | number>('details')
+watch(
+  () => route.query.tab,
+  (v) => {
+    if (typeof v === 'string' && v.trim()) tab.value = v
+  },
+  { immediate: true },
+)
 
 const fail = (e: unknown) => toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 6000 })
 const ok = () => toast.add({ severity: 'success', summary: t('common.saved'), life: 2500 })

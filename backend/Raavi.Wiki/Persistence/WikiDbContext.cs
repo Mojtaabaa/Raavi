@@ -86,6 +86,16 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
 
     public DbSet<TaskAssignee> TaskAssignees => Set<TaskAssignee>();
 
+    public DbSet<TaskCategory> TaskCategories => Set<TaskCategory>();
+
+    public DbSet<TaskCustomRole> TaskCustomRoles => Set<TaskCustomRole>();
+
+    public DbSet<TaskPrincipalRoleAssignment> TaskPrincipalRoleAssignments => Set<TaskPrincipalRoleAssignment>();
+
+    public DbSet<TaskNumberSequence> TaskNumberSequences => Set<TaskNumberSequence>();
+
+    public DbSet<TaskExternalTodoLink> TaskExternalTodoLinks => Set<TaskExternalTodoLink>();
+
     public DbSet<TaskChecklist> TaskChecklists => Set<TaskChecklist>();
 
     public DbSet<TaskChecklistItem> TaskChecklistItems => Set<TaskChecklistItem>();
@@ -114,6 +124,8 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
     public DbSet<InboxRowDisposition> InboxRowDispositions => Set<InboxRowDisposition>();
 
     public DbSet<ContentPageFavorite> ContentPageFavorites => Set<ContentPageFavorite>();
+
+    public DbSet<ContentPagePersonalHighlights> ContentPagePersonalHighlights => Set<ContentPagePersonalHighlights>();
 
     public DbSet<HomeUserPreference> HomeUserPreferences => Set<HomeUserPreference>();
 
@@ -249,6 +261,8 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.Property(x => x.PortalDescription).HasMaxLength(SpacePublicPortal.MaxDescriptionLength);
             b.Property(x => x.DefaultLocale).HasMaxLength(SpacePublicPortal.MaxLocaleLength).IsUnicode(false).UseCollation(Bin2);
             b.Property(x => x.FooterMarkdown).HasMaxLength(SpacePublicPortal.MaxFooterLength);
+            b.Property(x => x.SeoSiteName).HasMaxLength(SpacePublicPortal.MaxSeoSiteNameLength);
+            b.Property(x => x.DefaultOgImageUrl).HasMaxLength(SpacePublicPortal.MaxDefaultOgImageUrlLength);
             b.HasIndex(x => new { x.TenantId, x.Enabled });
             b.HasOne<Space>().WithMany().HasForeignKey(x => new { x.TenantId, x.Id }).HasPrincipalKey(s => new { s.TenantId, s.Id }).OnDelete(DeleteBehavior.Cascade);
         });
@@ -258,6 +272,9 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.ToTable("PagePublicSettings", "content");
             Keys(b);
             b.Property(x => x.MetaDescription).HasMaxLength(Domain.PagePublicSettings.MaxMetaDescriptionLength);
+            b.Property(x => x.SeoTitle).HasMaxLength(Domain.PagePublicSettings.MaxSeoTitleLength);
+            b.Property(x => x.CanonicalUrl).HasMaxLength(Domain.PagePublicSettings.MaxCanonicalUrlLength);
+            b.Property(x => x.OgImageUrl).HasMaxLength(Domain.PagePublicSettings.MaxOgImageUrlLength);
             b.HasIndex(x => new { x.TenantId, x.SpaceId, x.IsPublic });
             b.HasOne<ContentNode>().WithMany().HasForeignKey(x => new { x.TenantId, x.Id }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Cascade);
         });
@@ -564,9 +581,14 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.Property(x => x.DueDate).HasColumnType("date");
             b.Property(x => x.StartDate).HasColumnType("date");
             b.Property(x => x.ProgressPercent).HasColumnType("tinyint");
+            b.Property(x => x.Visibility)
+                .HasConversion<int>()
+                .HasDefaultValue(WorkTaskVisibility.Organizational)
+                .HasSentinel((WorkTaskVisibility)0);
             b.Property(x => x.BlockCompleteWhenOpenChildren).HasDefaultValue(true);
             b.Property(x => x.BlockCompleteWhenMandatoryIncomplete).HasDefaultValue(true);
             b.Property(x => x.Revision).IsConcurrencyToken();
+            b.HasIndex(x => new { x.TenantId, x.Number }).IsUnique();
             b.HasIndex(x => new { x.TenantId, x.SpaceId, x.Status, x.DueDate });
             b.HasIndex(x => new { x.TenantId, x.AssigneeId, x.Status });
             b.HasIndex(x => new { x.TenantId, x.ParentTaskId });
@@ -579,6 +601,65 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             b.HasOne<WorkTask>().WithMany().HasForeignKey(x => new { x.TenantId, x.ParentTaskId }).HasPrincipalKey(t => new { t.TenantId, t.Id }).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<WorkTask>().WithMany().HasForeignKey(x => new { x.TenantId, x.RecurrenceSeriesId }).HasPrincipalKey(t => new { t.TenantId, t.Id }).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<TaskWorkflowStatus>().WithMany().HasForeignKey(x => new { x.TenantId, x.StatusId }).HasPrincipalKey(s => new { s.TenantId, s.Id }).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<TaskCategory>().WithMany().HasForeignKey(x => new { x.TenantId, x.PrimaryCategoryId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.PrimaryCategoryId });
+        });
+
+        modelBuilder.Entity<TaskCategory>(b =>
+        {
+            b.ToTable("TaskCategories", "content");
+            Keys(b);
+            b.Property(x => x.Name).HasMaxLength(TaskCategory.MaxNameLength);
+            b.Property(x => x.Code).HasMaxLength(TaskCategory.MaxCodeLength).IsUnicode(false);
+            b.Property(x => x.Description).HasMaxLength(TaskCategory.MaxDescriptionLength);
+            b.Property(x => x.DefaultPriority).HasConversion<int?>();
+            b.Property(x => x.Revision).IsConcurrencyToken();
+            b.HasIndex(x => new { x.TenantId, x.ParentCategoryId, x.Name });
+            b.HasIndex(x => new { x.TenantId, x.ParentCategoryId, x.SortOrder });
+            b.HasOne<TaskCategory>().WithMany().HasForeignKey(x => new { x.TenantId, x.ParentCategoryId }).HasPrincipalKey(p => new { p.TenantId, p.Id }).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<TaskWorkflowDefinition>().WithMany().HasForeignKey(x => new { x.TenantId, x.DefaultWorkflowDefinitionId }).HasPrincipalKey(w => new { w.TenantId, w.Id }).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<TaskCustomRole>(b =>
+        {
+            b.ToTable("TaskCustomRoles", "content");
+            Keys(b);
+            b.Property(x => x.Name).HasMaxLength(TaskCustomRole.MaxNameLength);
+            b.Property(x => x.Description).HasMaxLength(TaskCustomRole.MaxDescriptionLength);
+            b.Property(x => x.PermissionsCsv).HasMaxLength(2000).IsUnicode(false);
+            b.Property(x => x.Revision).IsConcurrencyToken();
+            b.HasIndex(x => new { x.TenantId, x.Name });
+        });
+
+        modelBuilder.Entity<TaskNumberSequence>(b =>
+        {
+            b.ToTable("TaskNumberSequences", "content");
+            Keys(b);
+            b.HasIndex(x => x.TenantId).IsUnique();
+        });
+
+        modelBuilder.Entity<TaskExternalTodoLink>(b =>
+        {
+            b.ToTable("TaskExternalTodoLinks", "content");
+            Keys(b);
+            b.Property(x => x.Provider).HasMaxLength(TaskExternalTodoLink.MaxProviderLength).IsUnicode(false);
+            b.Property(x => x.ExternalListId).HasMaxLength(TaskExternalTodoLink.MaxExternalIdLength).IsUnicode(false);
+            b.Property(x => x.ExternalTaskId).HasMaxLength(TaskExternalTodoLink.MaxExternalIdLength).IsUnicode(false);
+            b.Property(x => x.WebUrl).HasMaxLength(TaskExternalTodoLink.MaxUrlLength);
+            b.HasIndex(x => new { x.TenantId, x.TaskId, x.UserId, x.Provider }).IsUnique();
+            b.HasOne<WorkTask>().WithMany().HasForeignKey(x => new { x.TenantId, x.TaskId }).HasPrincipalKey(t => new { t.TenantId, t.Id }).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TaskPrincipalRoleAssignment>(b =>
+        {
+            b.ToTable("TaskPrincipalRoleAssignments", "content");
+            Keys(b);
+            b.Property(x => x.BuiltinRoleKey).HasMaxLength(64).IsUnicode(false);
+            b.Property(x => x.RoleKind).HasConversion<int>();
+            b.Property(x => x.Scope).HasConversion<int>();
+            b.HasIndex(x => new { x.TenantId, x.UserId });
+            b.HasOne<TaskCustomRole>().WithMany().HasForeignKey(x => new { x.TenantId, x.CustomRoleId }).HasPrincipalKey(r => new { r.TenantId, r.Id }).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<TaskCategory>().WithMany().HasForeignKey(x => new { x.TenantId, x.CategoryId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<TaskWorkflowDefinition>(b =>
@@ -808,6 +889,20 @@ public sealed class WikiDbContext(DbContextOptions<WikiDbContext> options, ITena
             Keys(b);
             b.HasIndex(x => new { x.TenantId, x.UserId, x.ContentId }).IsUnique();
             b.HasIndex(x => new { x.TenantId, x.UserId });
+            b.HasOne<ContentNode>().WithMany().HasForeignKey(x => new { x.TenantId, x.ContentId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ContentPagePersonalHighlights>(b =>
+        {
+            b.ToTable("ContentPagePersonalHighlights", "content");
+            Keys(b);
+            b.Property(x => x.Json).HasColumnType("nvarchar(max)").IsRequired();
+            b.HasIndex(x => new { x.TenantId, x.UserId, x.ContentId }).IsUnique().HasFilter("[UserId] IS NOT NULL");
+            b.HasIndex(x => new { x.TenantId, x.GuestId, x.ContentId }).IsUnique().HasFilter("[GuestId] IS NOT NULL");
+            b.HasIndex(x => new { x.TenantId, x.UserId }).HasFilter("[UserId] IS NOT NULL");
+            b.HasIndex(x => new { x.TenantId, x.GuestId }).HasFilter("[GuestId] IS NOT NULL");
+            b.HasIndex(x => new { x.TenantId, x.ContentId });
+            b.ToTable(t => t.HasCheckConstraint("CK_ContentPagePersonalHighlights_Owner", "([UserId] IS NOT NULL AND [GuestId] IS NULL) OR ([UserId] IS NULL AND [GuestId] IS NOT NULL)"));
             b.HasOne<ContentNode>().WithMany().HasForeignKey(x => new { x.TenantId, x.ContentId }).HasPrincipalKey(c => new { c.TenantId, c.Id }).OnDelete(DeleteBehavior.Cascade);
         });
 

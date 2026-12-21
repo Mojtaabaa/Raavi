@@ -37,7 +37,12 @@ async function ask() {
   }
 }
 
-function openSource(src: { contentId: string; spaceKey: string }) {
+function openSource(src: AskAnswer['sources'][number]) {
+  if (src.taskId) {
+    void router.push({ name: 'tasks', query: { task: src.taskId } })
+    return
+  }
+
   void router.push({ name: 'page', params: { key: src.spaceKey, id: src.contentId } })
 }
 </script>
@@ -75,7 +80,7 @@ function openSource(src: { contentId: string; spaceKey: string }) {
         <ul v-if="answer.sources?.length" class="sources">
           <li
             v-for="src in answer.sources"
-            :key="src.contentId"
+            :key="src.taskId ?? src.contentId"
             class="source"
             :class="{ cited: src.cited }"
           >

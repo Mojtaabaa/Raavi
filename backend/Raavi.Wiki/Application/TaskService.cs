@@ -13,16 +13,16 @@ using Raavi.Wiki.Security;
 
 namespace Raavi.Wiki.Application;
 
-public sealed record TaskRightsDto(bool CanEdit, bool CanComplete, bool CanDelete);
+public sealed record TaskRightsDto(bool CanEdit, bool CanComplete, bool CanReopen, bool CanDelete);
 
 public sealed record TaskAssigneeDto(Guid UserId, string? Name, string Role, bool IsPrimary, DateTimeOffset? AssignedAt = null, DateTimeOffset? RemovedAt = null, Guid? AssignedBy = null, string? AssignedByName = null);
 
 public sealed record TaskDto(
-    Guid Id, string SpaceKey, string SpaceName, Guid? ContentId, string Title, string? Notes, string Status, string Priority,
+    Guid Id, int Number, string DisplayNumber, string Visibility, Guid? PrimaryCategoryId, IReadOnlyList<string> CategoryPath, string SpaceKey, string SpaceName, Guid? ContentId, string Title, string? Notes, string Status, string Priority,
     Guid? AssigneeId, string? AssigneeName, IReadOnlyList<TaskAssigneeDto> Assignees,
     string? DueDate, string? StartDate, Guid? ParentTaskId, int? OriginalEstimateMinutes, int? RemainingEstimateMinutes,
     int? ActualSpentMinutes, byte? ProgressPercent, bool BlockCompleteWhenOpenChildren, bool BlockCompleteWhenMandatoryIncomplete,
-    int ChildCount, int OpenChildCount, int? ChecklistProgressPercent,
+    int ChildCount, int OpenChildCount, int? ChecklistProgressPercent, int AttachmentCount,
     bool IsOverdue, DateTimeOffset? SlaResolveBy, DateTimeOffset? SlaBreachedAt, DateTimeOffset? CompletedAt, DateTimeOffset? ArchivedAt, DateTimeOffset CreatedAt, string? CreatedByName,
     int Revision, TaskWorkflowStatusDto? WorkflowStatus, TaskRightsDto Rights);
 
@@ -44,7 +44,11 @@ public sealed record TaskRequest(
     bool? BlockCompleteWhenMandatoryIncomplete = null,
     IReadOnlyList<TaskAssigneeWrite>? Assignees = null,
     DateTimeOffset? SlaResolveBy = null,
-    bool? ClearSlaResolveBy = null);
+    bool? ClearSlaResolveBy = null,
+    Guid? PrimaryCategoryId = null,
+    bool SetPrimaryCategory = false,
+    string? Visibility = null,
+    bool SetVisibility = false);
 
 public sealed record TaskExport(string FileName, byte[] Data);
 
@@ -64,7 +68,11 @@ public sealed class TaskService(
     ICurrentUser current,
     IClock clock,
     TaskWorkflowService workflows,
-    TaskTransitionService transitions)
+    TaskTransitionService transitions,
+    TaskCategoryAssignmentService categoryAssignment,
+    TaskPermissionService taskPermissions,
+    TaskNumberService taskNumbers,
+    TaskVisibilityService taskVisibility)
 {
     public const int MaxListed = 500;
 
@@ -83,6 +91,7 @@ public sealed class TaskService(
     public static readonly Error MandatoryIncomplete = new("task.mandatory_incomplete", "Complete all required checklist items first, or turn off blocking.", ErrorKind.Conflict);
     public static readonly Error HasChildren = new("task.has_children", "Remove or reparent child tasks before deleting this task.", ErrorKind.Conflict);
     public static readonly Error ParentTooDeep = new("task.parent_too_deep", $"Task hierarchy cannot exceed {WorkTask.MaxParentDepth} levels.", ErrorKind.Validation);
+    public static readonly Error VisibilityInvalid = new("task.visibility_invalid", "Task visibility is not valid.", ErrorKind.Validation);
 
     public async Task<Result<TaskListPageDto>> ListAsync(
         string spaceKey,
@@ -91,7 +100,8 @@ public sealed class TaskService(
         CancellationToken ct,
         bool includeArchived = false,
         Guid? after = null,
-        int? limit = null)
+        int? limit = null,
+        Guid? categoryId = null)
     {
         var space = await spaces.LoadAsync(spaceKey, requireView: true, ct).ConfigureAwait(false);
         if (space is null)
@@ -107,6 +117,18 @@ public sealed class TaskService(
         }
 
         query = Filter(query, status);
+        query = taskVisibility.ApplyViewFilter(query, current.UserId);
+        if (categoryId is { } catFilter)
+        {
+            var subtree = await categoryAssignment.CollectSubtreeCategoryIdsAsync(catFilter, ct).ConfigureAwait(false);
+            if (subtree.Count == 0)
+            {
+                return Result<TaskListPageDto>.Failure(TaskCategoryService.NotFound);
+            }
+
+            query = query.Where(t => t.PrimaryCategoryId != null && subtree.Contains(t.PrimaryCategoryId.Value));
+        }
+
         if (assigneeId is { } a)
         {
             var assignedIds = db.TaskAssignees.AsNoTracking()
@@ -162,6 +184,7 @@ public sealed class TaskService(
         }
 
         query = Filter(query, status);
+        query = taskVisibility.ApplyViewFilter(query, current.UserId);
         var rows = await Order(query).Take(MaxListed).ToListAsync(ct).ConfigureAwait(false);
         rows = await BackfillAndRefreshAsync(rows, ct).ConfigureAwait(false);
         var items = await ToDtosAsync(rows, new Dictionary<Guid, SpaceRights> { [spaceId] = loaded.Value.Space }, ct).ConfigureAwait(false);
@@ -177,7 +200,8 @@ public sealed class TaskService(
         DateOnly? dueAfter,
         string? q,
         CancellationToken ct,
-        bool includeArchived = false)
+        bool includeArchived = false,
+        Guid? categoryId = null)
     {
         var space = await spaces.LoadAsync(spaceKey, requireView: true, ct).ConfigureAwait(false);
         if (space is null)
@@ -221,6 +245,18 @@ public sealed class TaskService(
         }
 
         query = Filter(query, status);
+        query = taskVisibility.ApplyViewFilter(query, current.UserId);
+        if (categoryId is { } boardCategory)
+        {
+            var subtree = await categoryAssignment.CollectSubtreeCategoryIdsAsync(boardCategory, ct).ConfigureAwait(false);
+            if (subtree.Count == 0)
+            {
+                return Result<TaskBoardDto>.Failure(TaskCategoryService.NotFound);
+            }
+
+            query = query.Where(t => t.PrimaryCategoryId != null && subtree.Contains(t.PrimaryCategoryId.Value));
+        }
+
         if (assigneeId is { } a)
         {
             var assignedIds = db.TaskAssignees.AsNoTracking()
@@ -277,25 +313,169 @@ public sealed class TaskService(
         return Result<TaskBoardDto>.Success(new TaskBoardDto(graph.DefinitionId, graph.Version, columns));
     }
 
+    public async Task<Result<TaskBoardColumnDto>> GetBoardColumnPageAsync(
+        string spaceKey,
+        Guid statusId,
+        Guid? cursor,
+        string? status,
+        Guid? assigneeId,
+        string? priority,
+        DateOnly? dueBefore,
+        DateOnly? dueAfter,
+        string? q,
+        CancellationToken ct,
+        bool includeArchived = false,
+        Guid? categoryId = null)
+    {
+        var space = await spaces.LoadAsync(spaceKey, requireView: true, ct).ConfigureAwait(false);
+        if (space is null)
+        {
+            return Result<TaskBoardColumnDto>.Failure(WikiErrors.SpaceNotFound);
+        }
+
+        WorkTaskPriority? priorityFilter = null;
+        if (!string.IsNullOrWhiteSpace(priority))
+        {
+            if (!TryParsePriority(priority, out var parsed) || parsed is null)
+            {
+                return Result<TaskBoardColumnDto>.Failure(PriorityInvalid);
+            }
+
+            priorityFilter = parsed;
+        }
+
+        var statusRow = await db.TaskWorkflowStatuses.AsNoTracking().FirstOrDefaultAsync(s => s.Id == statusId, ct).ConfigureAwait(false);
+        if (statusRow is null)
+        {
+            return Result<TaskBoardColumnDto>.Failure(NotFound);
+        }
+
+        var versionRow = await db.TaskWorkflowVersions.AsNoTracking().FirstOrDefaultAsync(v => v.Id == statusRow.VersionId, ct).ConfigureAwait(false);
+        if (versionRow is null)
+        {
+            return Result<TaskBoardColumnDto>.Failure(NotFound);
+        }
+
+        var versionIds = await db.TaskWorkflowVersions.AsNoTracking()
+            .Where(v => v.DefinitionId == versionRow.DefinitionId)
+            .Select(v => v.Id)
+            .ToListAsync(ct).ConfigureAwait(false);
+        var statusIds = await db.TaskWorkflowStatuses.AsNoTracking()
+            .Where(s => versionIds.Contains(s.VersionId) && s.Key == statusRow.Key)
+            .Select(s => s.Id)
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (statusIds.Count == 0)
+        {
+            statusIds = [statusId];
+        }
+
+        var query = db.WorkTasks.AsNoTracking().Where(t => t.SpaceId == space.Space.Id);
+        if (!includeArchived)
+        {
+            query = query.Where(t => t.ArchivedAt == null);
+        }
+
+        query = Filter(query, status);
+        query = taskVisibility.ApplyViewFilter(query, current.UserId);
+        if (categoryId is { } boardCategory)
+        {
+            var subtree = await categoryAssignment.CollectSubtreeCategoryIdsAsync(boardCategory, ct).ConfigureAwait(false);
+            if (subtree.Count == 0)
+            {
+                return Result<TaskBoardColumnDto>.Failure(TaskCategoryService.NotFound);
+            }
+
+            query = query.Where(t => t.PrimaryCategoryId != null && subtree.Contains(t.PrimaryCategoryId.Value));
+        }
+
+        if (assigneeId is { } a)
+        {
+            var assignedIds = db.TaskAssignees.AsNoTracking()
+                .Where(x => x.UserId == a && x.RemovedAt == null)
+                .Select(x => x.TaskId);
+            query = query.Where(t => t.AssigneeId == a || assignedIds.Contains(t.Id));
+        }
+
+        if (priorityFilter is { } pri)
+        {
+            query = query.Where(t => t.Priority == pri);
+        }
+
+        if (dueBefore is { } before)
+        {
+            query = query.Where(t => t.DueDate != null && t.DueDate <= before);
+        }
+
+        if (dueAfter is { } after)
+        {
+            query = query.Where(t => t.DueDate != null && t.DueDate >= after);
+        }
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var needle = q.Trim();
+            query = query.Where(t => t.Title.Contains(needle));
+        }
+
+        var colQuery = query.Where(t => t.StatusId != null && statusIds.Contains(t.StatusId.Value));
+        var total = await colQuery.CountAsync(ct).ConfigureAwait(false);
+        if (cursor is { } cursorId)
+        {
+            var anchor = await db.WorkTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == cursorId && t.SpaceId == space.Space.Id, ct).ConfigureAwait(false);
+            if (anchor is null)
+            {
+                return Result<TaskBoardColumnDto>.Failure(NotFound);
+            }
+
+            colQuery = AfterCursor(colQuery, anchor);
+        }
+
+        var take = BoardColumnCap + 1;
+        var rows = await Order(colQuery).Take(take).ToListAsync(ct).ConfigureAwait(false);
+        string? next = null;
+        if (rows.Count > BoardColumnCap)
+        {
+            rows = rows.Take(BoardColumnCap).ToList();
+            next = rows[^1].Id.ToString();
+        }
+
+        rows = await BackfillAndRefreshAsync(rows, ct).ConfigureAwait(false);
+        var rights = new Dictionary<Guid, SpaceRights> { [space.Space.Id] = space };
+        var items = await ToDtosAsync(rows, rights, ct).ConfigureAwait(false);
+        var graph = await workflows.GetDefaultForSpaceAsync(spaceKey, ct).ConfigureAwait(false);
+        var statusDto = graph?.Statuses.FirstOrDefault(s => s.Id == statusId)
+            ?? graph?.Statuses.FirstOrDefault(s => string.Equals(s.Key, statusRow.Key, StringComparison.OrdinalIgnoreCase))
+            ?? new TaskWorkflowStatusDto(statusRow.Id, statusRow.Key, statusRow.Name, statusRow.Category, statusRow.Color);
+        return Result<TaskBoardColumnDto>.Success(new TaskBoardColumnDto(statusDto, total, items, next));
+    }
+
     public async Task<IReadOnlyList<TaskDto>> MineAsync(string? status, CancellationToken ct)
     {
         var me = current.UserId;
         var viewable = (await authz.ViewableSpaceIdsAsync(ct).ConfigureAwait(false)).ToList();
+        var grants = await taskPermissions.GetGrantsAsync(ct).ConfigureAwait(false);
+        var tenantWideView = grants.IsTenantAdministrator || grants.TenantPermissions.Contains(TaskPermissions.View);
+        var viewCategoryIds = await taskPermissions.GetViewScopedCategoryIdsAsync(ct).ConfigureAwait(false);
         var assignedIds = db.TaskAssignees.AsNoTracking()
             .Where(x => x.UserId == me && x.RemovedAt == null)
             .Select(x => x.TaskId);
         var query = Filter(
-            db.WorkTasks.AsNoTracking().Where(t =>
-                t.ArchivedAt == null
-                && viewable.Contains(t.SpaceId)
-                && (t.AssigneeId == me || assignedIds.Contains(t.Id))),
+            taskVisibility.ApplyViewFilter(
+                db.WorkTasks.AsNoTracking().Where(t =>
+                    t.ArchivedAt == null
+                    && viewable.Contains(t.SpaceId)
+                    && (t.AssigneeId == me
+                        || assignedIds.Contains(t.Id)
+                        || tenantWideView
+                        || (t.PrimaryCategoryId != null && viewCategoryIds.Contains(t.PrimaryCategoryId.Value)))),
+                me),
             status);
         var rows = await Order(query).Take(MaxListed).ToListAsync(ct).ConfigureAwait(false);
         rows = await BackfillAndRefreshAsync(rows, ct).ConfigureAwait(false);
         var rights = new Dictionary<Guid, SpaceRights>();
-        foreach (var space in await db.Spaces.AsNoTracking().Where(s => rows.Select(r => r.SpaceId).Contains(s.Id)).ToListAsync(ct).ConfigureAwait(false))
+        foreach (var spaceRow in await db.Spaces.AsNoTracking().Where(s => rows.Select(r => r.SpaceId).Contains(s.Id)).ToListAsync(ct).ConfigureAwait(false))
         {
-            rights[space.Id] = await authz.GetSpaceRightsAsync(space, ct).ConfigureAwait(false);
+            rights[spaceRow.Id] = await authz.GetSpaceRightsAsync(spaceRow, ct).ConfigureAwait(false);
         }
 
         return await ToDtosAsync(rows, rights, ct).ConfigureAwait(false);
@@ -324,7 +504,7 @@ public sealed class TaskService(
             return Result<TaskDto>.Failure(WikiErrors.SpaceNotFound);
         }
 
-        if (!space.CanWrite(PermissionAction.Edit))
+        if (!await taskPermissions.CanCreateInSpaceAsync(space, request.PrimaryCategoryId, ct).ConfigureAwait(false))
         {
             return Result<TaskDto>.Failure(space.Space.Status == SpaceStatus.Archived ? WikiErrors.SpaceArchived : WikiErrors.Forbidden);
         }
@@ -334,24 +514,74 @@ public sealed class TaskService(
             return Result<TaskDto>.Failure(PriorityInvalid);
         }
 
+        WorkTaskPriority? effectivePriority = priority;
+        if (string.IsNullOrWhiteSpace(request.Priority) && request.PrimaryCategoryId is { } catForPriority)
+        {
+            var catRow = await db.TaskCategories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == catForPriority, ct).ConfigureAwait(false);
+            if (catRow?.DefaultPriority is { } catPriority)
+            {
+                effectivePriority = catPriority;
+            }
+        }
+
         var check = await ValidateAsync(space, request, excludeTaskId: null, ct).ConfigureAwait(false);
         if (check is not null)
         {
             return Result<TaskDto>.Failure(check);
         }
 
+        var assigneeId = request.AssigneeId;
+        if (request.PrimaryCategoryId is { } primaryCategoryId)
+        {
+            if (request.Assignees is null)
+            {
+                var (resolved, catErr) = await categoryAssignment.ResolveForCreateAsync(space, primaryCategoryId, assigneeId, ct).ConfigureAwait(false);
+                if (catErr is not null)
+                {
+                    return Result<TaskDto>.Failure(catErr);
+                }
+
+                assigneeId = resolved;
+            }
+            else if (await categoryAssignment.ValidateCategoryForTaskAsync(primaryCategoryId, ct).ConfigureAwait(false) is { } categoryError)
+            {
+                return Result<TaskDto>.Failure(categoryError);
+            }
+        }
+
         var now = clock.UtcNow;
         try
         {
             var snap = await workflows.EnsureSpaceDefaultAsync(space.Space.Id, ct).ConfigureAwait(false);
+            if (request.PrimaryCategoryId is { } catWorkflow
+                && await categoryAssignment.ResolveDefaultWorkflowDefinitionIdAsync(catWorkflow, ct).ConfigureAwait(false) is { } defId
+                && await workflows.TrySnapshotForSpaceDefinitionAsync(space.Space.Id, defId, ct).ConfigureAwait(false) is { } categorySnap)
+            {
+                snap = categorySnap;
+            }
+
             var task = WorkTask.Create(
-                space.Space.Id, request.ContentId, request.Title ?? string.Empty, request.Notes, request.AssigneeId, request.DueDate,
-                current.UserId, now, priority ?? WorkTaskPriority.Normal, request.StartDate, request.ParentTaskId, request.OriginalEstimateMinutes, request.RemainingEstimateMinutes,
+                space.Space.Id, request.ContentId, request.Title ?? string.Empty, request.Notes, assigneeId, request.DueDate,
+                current.UserId, now, effectivePriority ?? WorkTaskPriority.Normal, request.StartDate, request.ParentTaskId, request.OriginalEstimateMinutes, request.RemainingEstimateMinutes,
                 request.ProgressPercent, request.BlockCompleteWhenOpenChildren ?? true, request.BlockCompleteWhenMandatoryIncomplete ?? true);
             task.BindWorkflow(snap.DefinitionId, snap.Version, snap.OpenStatusId);
+            task.AssignNumber(await taskNumbers.AllocateAsync(ct).ConfigureAwait(false), now);
+            if (request.PrimaryCategoryId is { } catOnCreate)
+            {
+                task.SetPrimaryCategory(catOnCreate, now);
+            }
+
+            if (TryParseVisibility(request.Visibility, out var visibilityOnCreate))
+            {
+                task.SetVisibility(visibilityOnCreate, now);
+            }
+
             db.WorkTasks.Add(task);
             await SyncPrimaryContentLinkAsync(task, ct).ConfigureAwait(false);
-            await ApplyAssigneesAsync(task, space, request, isCreate: true, now, ct).ConfigureAwait(false);
+            var assignRequest = assigneeId == request.AssigneeId
+                ? request
+                : request with { AssigneeId = assigneeId };
+            await ApplyAssigneesAsync(task, space, assignRequest, isCreate: true, now, ct).ConfigureAwait(false);
             await TaskCollaborationService.AutoWatchAsync(db, task.Id, current.UserId, now, ct).ConfigureAwait(false);
             db.Publish(WikiEventTypes.TaskCreated, new WikiEvent(space.Space.Id, task.ContentId, current.UserId, task.Title, null, task.Id), now);
             await SaveTaskChangesAsync(ct).ConfigureAwait(false);
@@ -381,7 +611,11 @@ public sealed class TaskService(
         }
 
         var (task, space) = loaded.Value;
-        if (!space.CanWrite(PermissionAction.Edit))
+        var canEdit = await taskPermissions.CanEditTaskAsync(task, space, ct).ConfigureAwait(false);
+        var canAssignOnly = !canEdit
+            && await taskPermissions.CanAssignTaskAsync(task, space, ct).ConfigureAwait(false)
+            && IsAssigneeOnlyUpdate(task, request);
+        if (!canEdit && !canAssignOnly)
         {
             return Result<TaskDto>.Failure(WikiErrors.Forbidden);
         }
@@ -389,6 +623,23 @@ public sealed class TaskService(
         if (task.Revision != expectedRevision)
         {
             return Result<TaskDto>.Failure(ETags.PreconditionFailed);
+        }
+
+        if (canAssignOnly)
+        {
+            try
+            {
+                var nowAssign = clock.UtcNow;
+                await ApplyAssigneesAsync(task, space, request, isCreate: false, nowAssign, ct).ConfigureAwait(false);
+                db.Publish(WikiEventTypes.TaskUpdated, new WikiEvent(space.Space.Id, task.ContentId, current.UserId, task.Title, null, task.Id), nowAssign);
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            }
+            catch (DomainException ex)
+            {
+                return Result<TaskDto>.Failure(new Error(ex.Code, ex.Message, ErrorKind.Validation));
+            }
+
+            return await GetAsync(id, ct).ConfigureAwait(false);
         }
 
         if (!TryParsePriority(request.Priority, out var priority))
@@ -433,6 +684,21 @@ public sealed class TaskService(
             }
 
             await SyncPrimaryContentLinkAsync(task, ct).ConfigureAwait(false);
+            if (request.SetPrimaryCategory)
+            {
+                task.SetPrimaryCategory(request.PrimaryCategoryId, now);
+            }
+
+            if (request.SetVisibility)
+            {
+                if (!TryParseVisibility(request.Visibility, out var vis))
+                {
+                    return Result<TaskDto>.Failure(VisibilityInvalid);
+                }
+
+                task.SetVisibility(vis, now);
+            }
+
             await ApplyAssigneesAsync(task, space, request, isCreate: false, now, ct).ConfigureAwait(false);
             if (request.ClearSlaResolveBy == true)
             {
@@ -521,7 +787,14 @@ public sealed class TaskService(
         }
 
         var (task, space) = loaded.Value;
-        if (!await MayCompleteAsync(task, space, ct).ConfigureAwait(false))
+        if (done)
+        {
+            if (!await MayMarkDoneAsync(task, space, ct).ConfigureAwait(false))
+            {
+                return Result<TaskDto>.Failure(WikiErrors.Forbidden);
+            }
+        }
+        else if (!await MayReopenAsync(task, space, ct).ConfigureAwait(false))
         {
             return Result<TaskDto>.Failure(WikiErrors.Forbidden);
         }
@@ -552,7 +825,7 @@ public sealed class TaskService(
             return loaded;
         }
 
-        if (requireEdit && !loaded.Value.Space.CanWrite(PermissionAction.Edit))
+        if (requireEdit && !await taskPermissions.CanEditTaskAsync(loaded.Value.Task, loaded.Value.Space, ct).ConfigureAwait(false))
         {
             return Result<(WorkTask, SpaceRights)>.Failure(WikiErrors.Forbidden);
         }
@@ -604,7 +877,7 @@ public sealed class TaskService(
         }
 
         var (task, space) = loaded.Value;
-        if (!space.CanWrite(PermissionAction.Edit))
+        if (!await taskPermissions.CanEditTaskAsync(task, space, ct).ConfigureAwait(false))
         {
             return Result<TaskDto>.Failure(WikiErrors.Forbidden);
         }
@@ -634,12 +907,12 @@ public sealed class TaskService(
             return Result.Failure(loaded.Error!);
         }
 
-        if (!loaded.Value.Space.CanWrite(PermissionAction.Edit))
+        var (task, space) = loaded.Value;
+        if (!await taskPermissions.CanDeleteTaskAsync(task, space, ct).ConfigureAwait(false))
         {
             return Result.Failure(WikiErrors.Forbidden);
         }
 
-        var (task, space) = loaded.Value;
         if (await db.WorkTasks.AsNoTracking().AnyAsync(c => c.ParentTaskId == task.Id, ct).ConfigureAwait(false))
         {
             return Result.Failure(HasChildren);
@@ -653,6 +926,17 @@ public sealed class TaskService(
 
     public async Task<Result<TaskExport>> ExportCsvAsync(string spaceKey, CancellationToken ct)
     {
+        var space = await spaces.LoadAsync(spaceKey, requireView: true, ct).ConfigureAwait(false);
+        if (space is null || !space.CanView)
+        {
+            return Result<TaskExport>.Failure(NotFound);
+        }
+
+        if (!await taskPermissions.CanExportForSpaceAsync(space, ct).ConfigureAwait(false))
+        {
+            return Result<TaskExport>.Failure(WikiErrors.Forbidden);
+        }
+
         var list = await ListAsync(spaceKey, null, null, ct).ConfigureAwait(false);
         if (!list.IsSuccess)
         {
@@ -660,12 +944,13 @@ public sealed class TaskService(
         }
 
         var sb = new StringBuilder("﻿");
-        sb.Append("Title,Status,Workflow status,Priority,Assignee,Due date,Start date,Estimate (min),Completed at,Archived,SLA breached,Notes\r\n");
+        sb.Append("Number,Title,Category,Visibility,Status,Workflow status,Priority,Assignee,Due date,Start date,Estimate (min),Completed at,Archived,SLA breached,Notes\r\n");
         foreach (var t in list.Value!.Items)
         {
+            var category = t.CategoryPath.Count > 0 ? string.Join(" / ", t.CategoryPath) : string.Empty;
             sb.Append(string.Join(',', new[]
             {
-                t.Title, t.Status, t.WorkflowStatus?.Name ?? string.Empty, t.Priority, t.AssigneeName ?? string.Empty, t.DueDate ?? string.Empty,
+                t.DisplayNumber, t.Title, category, t.Visibility, t.Status, t.WorkflowStatus?.Name ?? string.Empty, t.Priority, t.AssigneeName ?? string.Empty, t.DueDate ?? string.Empty,
                 t.StartDate ?? string.Empty,
                 t.OriginalEstimateMinutes?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
                 t.CompletedAt?.ToString("O", CultureInfo.InvariantCulture) ?? string.Empty,
@@ -886,21 +1171,34 @@ public sealed class TaskService(
 
     private static string Fmt(byte? n) => n?.ToString(CultureInfo.InvariantCulture) ?? "—";
 
-    private async Task<bool> MayCompleteAsync(WorkTask task, SpaceRights space, CancellationToken ct)
+    private async Task<bool> MayMarkDoneAsync(WorkTask task, SpaceRights space, CancellationToken ct)
     {
         if (space.Space.Status != SpaceStatus.Active || !space.CanView)
         {
             return false;
         }
 
-        if (space.Can(PermissionAction.Edit) || task.AssigneeId == current.UserId)
+        if (!await TaskCompletionRules.HasResponsibleAssigneeAsync(db, task, ct).ConfigureAwait(false))
+        {
+            return await taskPermissions.CanEditTaskAsync(task, space, ct).ConfigureAwait(false);
+        }
+
+        return await TaskCompletionRules.IsResponsibleAssigneeAsync(db, task, current.UserId, ct).ConfigureAwait(false);
+    }
+
+    private async Task<bool> MayReopenAsync(WorkTask task, SpaceRights space, CancellationToken ct)
+    {
+        if (space.Space.Status != SpaceStatus.Active || !space.CanView)
+        {
+            return false;
+        }
+
+        if (await taskPermissions.CanEditTaskAsync(task, space, ct).ConfigureAwait(false))
         {
             return true;
         }
 
-        return await db.TaskAssignees.AsNoTracking().AnyAsync(
-            a => a.TaskId == task.Id && a.UserId == current.UserId && a.RemovedAt == null
-                && (a.Role == TaskAssigneeRoles.Responsible || a.Role == TaskAssigneeRoles.Contributor), ct).ConfigureAwait(false);
+        return await TaskCompletionRules.IsResponsibleAssigneeAsync(db, task, current.UserId, ct).ConfigureAwait(false);
     }
 
     private async Task<Result<(WorkTask Task, SpaceRights Space)>> LoadAsync(Guid id, bool track, CancellationToken ct)
@@ -913,7 +1211,14 @@ public sealed class TaskService(
         }
 
         var rights = await authz.GetSpaceRightsAsync(space, ct).ConfigureAwait(false);
-        return rights.CanView ? Result<(WorkTask, SpaceRights)>.Success((task, rights)) : Result<(WorkTask, SpaceRights)>.Failure(NotFound);
+        if (!rights.CanView)
+        {
+            return Result<(WorkTask, SpaceRights)>.Failure(NotFound);
+        }
+
+        return await taskVisibility.CanViewAsync(task, ct).ConfigureAwait(false)
+            ? Result<(WorkTask, SpaceRights)>.Success((task, rights))
+            : Result<(WorkTask, SpaceRights)>.Failure(NotFound);
     }
 
     private async Task<Error?> ValidateAsync(SpaceRights space, TaskRequest request, Guid? excludeTaskId, CancellationToken ct)
@@ -951,6 +1256,12 @@ public sealed class TaskService(
         if (request.ProgressPercent is > 100)
         {
             return ProgressInvalid;
+        }
+
+        if (request.PrimaryCategoryId is { } categoryId
+            && await categoryAssignment.ValidateCategoryForTaskAsync(categoryId, ct).ConfigureAwait(false) is { } categoryError)
+        {
+            return categoryError;
         }
 
         if (request.ContentId is { } content && !await db.Nodes.AnyAsync(n => n.Id == content && n.SpaceId == space.Space.Id && n.Status != ContentStatus.Trashed, ct).ConfigureAwait(false))
@@ -995,6 +1306,72 @@ public sealed class TaskService(
         return null;
     }
 
+    /// <summary>Assignee list/id changes only — for scoped <see cref="TaskPermissions.Assign"/> without edit.</summary>
+    private static bool IsAssigneeOnlyUpdate(WorkTask task, TaskRequest request)
+    {
+        if (request.Assignees is null && request.AssigneeId is null)
+        {
+            return false;
+        }
+
+        if (request.SetPrimaryCategory || request.SetVisibility || request.ClearSlaResolveBy == true || request.SlaResolveBy is not null)
+        {
+            return false;
+        }
+
+        if (request.ContentId is not null && request.ContentId != task.ContentId)
+        {
+            return false;
+        }
+
+        if (request.Title is not null && !string.Equals(request.Title.Trim(), task.Title, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (request.Notes is not null && request.Notes != task.Notes)
+        {
+            return false;
+        }
+
+        if (request.DueDate is not null && request.DueDate != task.DueDate)
+        {
+            return false;
+        }
+
+        if (request.StartDate is not null && request.StartDate != task.StartDate)
+        {
+            return false;
+        }
+
+        if (request.ParentTaskId is not null && request.ParentTaskId != task.ParentTaskId)
+        {
+            return false;
+        }
+
+        if (request.OriginalEstimateMinutes is not null && request.OriginalEstimateMinutes != task.OriginalEstimateMinutes)
+        {
+            return false;
+        }
+
+        if (request.RemainingEstimateMinutes is not null && request.RemainingEstimateMinutes != task.RemainingEstimateMinutes)
+        {
+            return false;
+        }
+
+        if (request.ProgressPercent is not null && request.ProgressPercent != task.ProgressPercent)
+        {
+            return false;
+        }
+
+        if (request.Priority is not null && !string.Equals(request.Priority, task.Priority.ToString(), StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
     private static bool TryParsePriority(string? raw, out WorkTaskPriority? priority)
     {
         priority = null;
@@ -1010,6 +1387,17 @@ public sealed class TaskService(
 
         priority = parsed;
         return true;
+    }
+
+    private static bool TryParseVisibility(string? raw, out WorkTaskVisibility visibility)
+    {
+        visibility = WorkTaskVisibility.Organizational;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return true;
+        }
+
+        return Enum.TryParse<WorkTaskVisibility>(raw, ignoreCase: true, out visibility);
     }
 
     private async Task<List<WorkTask>> BackfillAndRefreshAsync(List<WorkTask> rows, CancellationToken ct)
@@ -1079,6 +1467,19 @@ public sealed class TaskService(
                 return (int)Math.Round(100.0 * itemRows.Count(i => i.IsDone) / itemRows.Count);
             });
 
+        var attachmentCounts = await db.TaskAttachments.AsNoTracking()
+            .Where(a => ids.Contains(a.TaskId))
+            .GroupBy(a => a.TaskId)
+            .Select(g => new { TaskId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.TaskId, x => x.Count, ct).ConfigureAwait(false);
+
+        var taskGrants = await taskPermissions.GetGrantsAsync(ct).ConfigureAwait(false);
+        var categoryParent = await db.TaskCategories.AsNoTracking()
+            .Select(c => new { c.Id, c.ParentCategoryId })
+            .ToDictionaryAsync(c => c.Id, c => c.ParentCategoryId, ct).ConfigureAwait(false);
+        var categoryPaths = await categoryAssignment.BuildCategoryPathsAsync(
+            list.Select(t => t.PrimaryCategoryId).OfType<Guid>().Distinct().ToList(), ct).ConfigureAwait(false);
+
         var result = new List<TaskDto>(list.Count);
         foreach (var t in list)
         {
@@ -1090,25 +1491,38 @@ public sealed class TaskService(
                 assigneeDtos.Add(new TaskAssigneeDto(legacy, names.GetValueOrDefault(legacy), TaskAssigneeRoles.Responsible, true));
             }
 
-            var canComplete = r.Space.Status == SpaceStatus.Active && r.CanView
-                && (r.Can(PermissionAction.Edit) || t.AssigneeId == me
-                    || rows.Any(a => a.UserId == me && a.Role is TaskAssigneeRoles.Responsible or TaskAssigneeRoles.Contributor)
-                    || assigneeDtos.Any(a => a.UserId == me && a.Role is TaskAssigneeRoles.Responsible or TaskAssigneeRoles.Contributor));
+            var canEdit = TaskPermissionService.CanEditTask(taskGrants, t, r, categoryParent);
+            var hasResponsible = t.AssigneeId is not null
+                || rows.Any(a => a.Role == TaskAssigneeRoles.Responsible)
+                || assigneeDtos.Any(a => a.Role == TaskAssigneeRoles.Responsible);
+            var isResponsible = t.AssigneeId == me
+                || rows.Any(a => a.UserId == me && a.Role == TaskAssigneeRoles.Responsible)
+                || assigneeDtos.Any(a => a.UserId == me && a.Role == TaskAssigneeRoles.Responsible);
+            var active = r.Space.Status == SpaceStatus.Active && r.CanView;
+            var canComplete = active && (!hasResponsible ? canEdit : isResponsible);
+            var canReopen = active && (canEdit || isResponsible);
             var children = childMap.GetValueOrDefault(t.Id);
 
+            var catPath = t.PrimaryCategoryId is { } pcid && categoryPaths.TryGetValue(pcid, out var path)
+                ? path
+                : Array.Empty<string>();
             result.Add(new TaskDto(
-                t.Id, r.Space.Key, r.Space.Name, t.ContentId, t.Title, t.Notes, t.Status.ToString(), t.Priority.ToString(),
+                t.Id, t.Number, TaskDisplayNumber.Format(t.Number), t.Visibility.ToString(), t.PrimaryCategoryId, catPath, r.Space.Key, r.Space.Name, t.ContentId, t.Title, t.Notes, t.Status.ToString(), t.Priority.ToString(),
                 t.AssigneeId, t.AssigneeId is { } a ? names.GetValueOrDefault(a) : null,
                 assigneeDtos,
                 t.DueDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 t.StartDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 t.ParentTaskId, t.OriginalEstimateMinutes, t.RemainingEstimateMinutes,
                 t.ActualSpentMinutes, t.ProgressPercent, t.BlockCompleteWhenOpenChildren, t.BlockCompleteWhenMandatoryIncomplete,
-                children.Total, children.Open, progressByTask.GetValueOrDefault(t.Id),
+                children.Total, children.Open, progressByTask.GetValueOrDefault(t.Id), attachmentCounts.GetValueOrDefault(t.Id),
                 t.Status == WorkTaskStatus.Open && t.DueDate is { } d && d < today,
                 t.SlaResolveBy, t.SlaBreachedAt, t.CompletedAt, t.ArchivedAt, t.CreatedAt, names.GetValueOrDefault(t.CreatedBy), t.Revision,
                 t.StatusId is { } sid ? statusMap.GetValueOrDefault(sid) : null,
-                new TaskRightsDto(r.CanWrite(PermissionAction.Edit), canComplete, r.CanWrite(PermissionAction.Edit))));
+                new TaskRightsDto(
+                    canEdit,
+                    canComplete,
+                    canReopen,
+                    TaskPermissionService.CanDeleteTask(taskGrants, t, r, categoryParent))));
         }
 
         return result;

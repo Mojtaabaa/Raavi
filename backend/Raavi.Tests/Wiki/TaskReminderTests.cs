@@ -59,6 +59,23 @@ public sealed class TaskReminderTests(SqlServerFixture fx)
     }
 
     [Fact]
+    public async Task Reminders_accept_unsaved_due_date_in_body()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var taskId = (await ReadAsync(await admin.PostAsync($"api/v1/spaces/{key}/tasks", new { title = "Due soon" }))).GetProperty("id").GetGuid();
+        const string due = "2026-12-15";
+        using var r = await admin.PutAsync($"api/v1/tasks/{taskId}/reminders", new
+        {
+            dueDate = due,
+            reminders = new[] { new { minutesBefore = 30, inApp = true, email = false } },
+        });
+        r.EnsureSuccessStatusCode();
+        var body = await ReadAsync(r);
+        Assert.Single(body.EnumerateArray());
+    }
+
+    [Fact]
     public async Task Reminders_require_a_due_date()
     {
         var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();

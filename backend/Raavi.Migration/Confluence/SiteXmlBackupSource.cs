@@ -108,7 +108,7 @@ public sealed class SiteXmlBackupSource : IConfluenceSourceProvider, IDisposable
 
         var body = _bodies.TryGetValue(page.BodyId, out var b) ? b.Body : string.Empty;
         var spaceKey = _spaces.TryGetValue(page.SpaceId, out var s) ? s.Key : string.Empty;
-        return Task.FromResult(new SourcePageContent(sourceContentId, spaceKey, page.Title, body));
+        return Task.FromResult(new SourcePageContent(sourceContentId, spaceKey, page.Title, body, 1));
     }
 
     public Task<SourcePageContent> GetCurrentPageByTitleAsync(string spaceKey, string title, CancellationToken cancellationToken)
@@ -122,7 +122,7 @@ public sealed class SiteXmlBackupSource : IConfluenceSourceProvider, IDisposable
         }
 
         var body = _bodies.TryGetValue(page.BodyId, out var b) ? b.Body : string.Empty;
-        return Task.FromResult(new SourcePageContent(page.Id, spaceKey, page.Title, body));
+        return Task.FromResult(new SourcePageContent(page.Id, spaceKey, page.Title, body, 1));
     }
 
     public async IAsyncEnumerable<SourceVersion> StreamVersionsAsync(string sourceContentId, [EnumeratorCancellation] CancellationToken cancellationToken, IReadOnlySet<int>? skip = null)

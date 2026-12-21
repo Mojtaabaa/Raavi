@@ -1,5 +1,5 @@
 import { api } from './http'
-import type { RaaviDoc } from './wiki'
+import type { PageHighlight, PageHighlights, RaaviDoc } from './wiki'
 
 export interface PublicSpaceListItem {
   key: string
@@ -12,12 +12,30 @@ export interface PublicPortalConfig {
   title: string
   description: string | null
   defaultLocale: string
+  siteName: string
+  defaultOgImageUrl: string | null
   showSearch: boolean
   showToc: boolean
   showBreadcrumbs: boolean
   showLastUpdated: boolean
   portalRevision: number
   homePageContentId: string | null
+}
+
+export interface PublicPageSeo {
+  seoTitle: string
+  description: string
+  suggestedDescription: string | null
+  canonicalPath: string
+  canonicalUrlOverride: string | null
+  ogImageUrl: string | null
+  ogImageAttachmentPath: string | null
+  allowSearchIndexing: boolean
+  noArchive: boolean
+  siteName: string
+  locale: string
+  dateModified: string | null
+  breadcrumbsJsonLd: PublicBreadcrumb[]
 }
 
 export interface PublicNavNode {
@@ -40,6 +58,7 @@ export interface PublicPage {
   updatedAt: string | null
   breadcrumbs: PublicBreadcrumb[]
   meta: { description: string | null; allowSearchIndexing: boolean }
+  seo: PublicPageSeo
   portalRevision: number
   settingsRevision: number
   attachmentTokens: Record<string, string>
@@ -66,4 +85,8 @@ export const publicDocsApi = {
   },
   search: (spaceKey: string, q: string, limit = 20) =>
     api<PublicSearchResult>('GET', `/public/docs/spaces/${encodeURIComponent(spaceKey)}/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+  highlights: (spaceKey: string, slug: string) =>
+    api<PageHighlights>('GET', `/public/docs/spaces/${encodeURIComponent(spaceKey)}/pages/${encodeURIComponent(slug)}/highlights`),
+  putHighlights: (spaceKey: string, slug: string, items: PageHighlight[]) =>
+    api<PageHighlights>('PUT', `/public/docs/spaces/${encodeURIComponent(spaceKey)}/pages/${encodeURIComponent(slug)}/highlights`, { items }),
 }

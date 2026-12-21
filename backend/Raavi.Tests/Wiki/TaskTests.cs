@@ -208,9 +208,11 @@ public sealed class TaskTests(SqlServerFixture fx)
         var bytes = await response.Content.ReadAsByteArrayAsync();
         Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]); // BOM: spreadsheets open the file as UTF-8 (Persian)
         var csv = System.Text.Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
-        Assert.StartsWith("Title,Status,Workflow status,Priority,Assignee,Due date,Start date,Estimate (min),Completed at,Archived,SLA breached,Notes\r\n", csv, StringComparison.Ordinal);
-        Assert.Contains("\"'=HYPERLINK(\"\"http://evil\"\")\",Open,Open,Normal,Member,2030-05-06,,,,,,\"line1\nline2, \"\"quoted\"\"\"", csv, StringComparison.Ordinal); // formula neutralised, quotes doubled
-        Assert.Contains("کار فارسی,Open,Open,Normal,,,,,,,,", csv, StringComparison.Ordinal);
+        Assert.StartsWith("Number,Title,Category,Visibility,Status,Workflow status,Priority,Assignee,Due date,Start date,Estimate (min),Completed at,Archived,SLA breached,Notes\r\n", csv, StringComparison.Ordinal);
+        Assert.Contains("\"'=HYPERLINK(\"\"http://evil\"\")\",", csv, StringComparison.Ordinal);
+        Assert.Contains("Member,2030-05-06", csv, StringComparison.Ordinal);
+        Assert.Contains("\"line1\nline2, \"\"quoted\"\"\"", csv, StringComparison.Ordinal);
+        Assert.Contains("کار فارسی,", csv, StringComparison.Ordinal);
 
         var (_, otherAdmin, _) = await _kit.Identity.TenantWithAdminAsync();
         using (var peek = await otherAdmin.GetAsync($"api/v1/tasks/{Id(task)}"))
@@ -548,8 +550,55 @@ public sealed class TaskTests(SqlServerFixture fx)
             using (var dl = await member.GetAsync($"api/v1/task-attachments/{attachmentId}"))
             {
                 Assert.Equal(HttpStatusCode.OK, dl.StatusCode);
+                Assert.Equal("image/png", dl.Content.Headers.ContentType?.MediaType);
             }
+
+            using (var preview = await member.GetAsync($"api/v1/task-attachments/{attachmentId}/preview"))
+            {
+                Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+                Assert.Equal("image/png", preview.Content.Headers.ContentType?.MediaType);
+            }
+
         }
+
+        Guid textAttachmentId;
+        using (var form2 = new MultipartFormDataContent())
+        {
+            var note = new ByteArrayContent("task note"u8.ToArray());
+            note.Headers.ContentType = MediaTypeHeaderValue.Parse("text/plain");
+            form2.Add(note, "file", "notes.txt");
+            using var up2 = await admin.SendAsync(HttpMethod.Post, $"api/v1/tasks/{taskId}/attachments", form2, withXsrf: true);
+            textAttachmentId = (await ReadAsync(up2)).GetProperty("id").GetGuid();
+        }
+
+        using (var textPreview = await member.GetAsync($"api/v1/task-attachments/{textAttachmentId}/preview"))
+        {
+            Assert.Equal(HttpStatusCode.OK, textPreview.StatusCode);
+            Assert.Equal("text/plain", textPreview.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("task note", await textPreview.Content.ReadAsStringAsync());
+        }
+
+        Guid docxAttachmentId;
+        var docxBytes = OfficeTestFiles.Docx("Task brief", "Work item details.");
+        using (var form3 = new MultipartFormDataContent())
+        {
+            var docx = new ByteArrayContent(docxBytes);
+            docx.Headers.ContentType = MediaTypeHeaderValue.Parse("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+            form3.Add(docx, "file", "brief.docx");
+            using var up3 = await admin.SendAsync(HttpMethod.Post, $"api/v1/tasks/{taskId}/attachments", form3, withXsrf: true);
+            docxAttachmentId = (await ReadAsync(up3)).GetProperty("id").GetGuid();
+        }
+
+        using (var office = await member.GetAsync($"api/v1/task-attachments/{docxAttachmentId}/preview/office"))
+        {
+            Assert.Equal(HttpStatusCode.OK, office.StatusCode);
+            Assert.Equal("text/html", office.Content.Headers.ContentType?.MediaType);
+            var html = await office.Content.ReadAsStringAsync();
+            Assert.Contains("Work item details", html, StringComparison.Ordinal);
+        }
+
+        var attachmentList = await admin.GetJsonAsync($"api/v1/tasks/{taskId}/attachments");
+        Assert.Equal(3, attachmentList.GetArrayLength());
 
         await _kit.DispatchOutboxAsync();
         var activityKinds = (await admin.GetJsonAsync($"api/v1/tasks/{taskId}/activity")).EnumerateArray().Select(a => a.GetProperty("kind").GetString()).ToArray();

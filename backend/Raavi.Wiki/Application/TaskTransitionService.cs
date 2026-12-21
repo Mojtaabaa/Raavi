@@ -20,10 +20,13 @@ public sealed record TaskTransitionRequest(string? TransitionKey, Guid? ToStatus
 public sealed class TaskTransitionService(
     WikiDbContext db,
     WikiAuthorizer authz,
+    TaskPermissionService taskPermissions,
+    TaskVisibilityService visibility,
     ICurrentUser current,
     IClock clock,
     TaskWorkflowService workflows,
-    TaskCompletionGuards guards)
+    TaskCompletionGuards guards,
+    TaskExternalTodoSyncService externalTodoSync)
 {
     public static readonly Error TransitionForbidden = new("task.transition_forbidden", "That status change is not allowed.", ErrorKind.Conflict);
     public static readonly Error TransitionUnknown = new("task.transition_unknown", "That transition is not valid.", ErrorKind.Validation);
@@ -54,6 +57,11 @@ public sealed class TaskTransitionService(
         }
 
         var (task, space) = loaded.Value;
+        if (!await visibility.CanViewAsync(task, ct).ConfigureAwait(false))
+        {
+            return Result.Failure(NotFound);
+        }
+
         if (task.Revision != expectedRevision)
         {
             return Result.Failure(ETags.PreconditionFailed);
@@ -135,6 +143,11 @@ public sealed class TaskTransitionService(
         }
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        if (!fromDone && task.Status == WorkTaskStatus.Done)
+        {
+            await externalTodoSync.CompleteExternalForTaskAsync(task.Id, ct).ConfigureAwait(false);
+        }
+
         return Result.Success();
     }
 
@@ -192,24 +205,54 @@ public sealed class TaskTransitionService(
             return false;
         }
 
+        var toStatus = await db.TaskWorkflowStatuses.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Id == transition.ToStatusId, ct).ConfigureAwait(false);
+        if (toStatus is null)
+        {
+            return false;
+        }
+
+        if (toStatus.MapsToDone && task.Status != WorkTaskStatus.Done)
+        {
+            if (transition.RequiredPermission == TaskWorkflowTransitionPermissions.Administer)
+            {
+                return space.Can(PermissionAction.ManagePermissions);
+            }
+
+            return await MayMarkDoneAsync(task, space, ct).ConfigureAwait(false);
+        }
+
+        if (task.Status == WorkTaskStatus.Done && !toStatus.MapsToDone)
+        {
+            return await MayReopenAsync(task, space, ct).ConfigureAwait(false);
+        }
+
         return transition.RequiredPermission switch
         {
-            TaskWorkflowTransitionPermissions.Edit => space.Can(PermissionAction.Edit),
+            TaskWorkflowTransitionPermissions.Edit => await taskPermissions.CanEditTaskAsync(task, space, ct).ConfigureAwait(false),
             TaskWorkflowTransitionPermissions.Administer => space.Can(PermissionAction.ManagePermissions),
-            _ => await MayCompleteAsync(task, space, ct).ConfigureAwait(false),
+            _ => await MayMarkDoneAsync(task, space, ct).ConfigureAwait(false),
         };
     }
 
-    private async Task<bool> MayCompleteAsync(WorkTask task, SpaceRights space, CancellationToken ct)
+    private async Task<bool> MayMarkDoneAsync(WorkTask task, SpaceRights space, CancellationToken ct)
     {
-        if (space.Can(PermissionAction.Edit) || task.AssigneeId == current.UserId)
+        if (!await TaskCompletionRules.HasResponsibleAssigneeAsync(db, task, ct).ConfigureAwait(false))
+        {
+            return await taskPermissions.CanEditTaskAsync(task, space, ct).ConfigureAwait(false);
+        }
+
+        return await TaskCompletionRules.IsResponsibleAssigneeAsync(db, task, current.UserId, ct).ConfigureAwait(false);
+    }
+
+    private async Task<bool> MayReopenAsync(WorkTask task, SpaceRights space, CancellationToken ct)
+    {
+        if (await taskPermissions.CanEditTaskAsync(task, space, ct).ConfigureAwait(false))
         {
             return true;
         }
 
-        return await db.TaskAssignees.AsNoTracking().AnyAsync(
-            a => a.TaskId == task.Id && a.UserId == current.UserId && a.RemovedAt == null
-                && (a.Role == TaskAssigneeRoles.Responsible || a.Role == TaskAssigneeRoles.Contributor), ct).ConfigureAwait(false);
+        return await TaskCompletionRules.IsResponsibleAssigneeAsync(db, task, current.UserId, ct).ConfigureAwait(false);
     }
 
     private async Task<Result<(WorkTask Task, SpaceRights Space)>> LoadEditableAsync(Guid id, bool track, CancellationToken ct)
@@ -228,6 +271,11 @@ public sealed class TaskTransitionService(
 
         var rights = await authz.GetSpaceRightsAsync(space, ct).ConfigureAwait(false);
         if (!rights.CanView)
+        {
+            return Result<(WorkTask, SpaceRights)>.Failure(NotFound);
+        }
+
+        if (!await visibility.CanViewAsync(task, ct).ConfigureAwait(false))
         {
             return Result<(WorkTask, SpaceRights)>.Failure(NotFound);
         }

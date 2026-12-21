@@ -76,6 +76,8 @@ The resulting JSON is validated by the editor schema registry before persisting.
 
 | Method | Route | Notes |
 |--------|-------|-------|
+| `GET` | `/api/v1/migrations/confluence/connection` | Tenant admin; `{url, hasToken, lastDeltaSyncAt?, …}` — token never returned |
+| `PUT` | `/api/v1/migrations/confluence/connection` | `{url, token?}` stores encrypted PAT on `migration.ConfluenceConnections` for the workspace (migration, delta sync, single-page import, per-page refresh, resolve-by-URL) |
 | `PATCH` | `/api/v1/migrations/confluence/{id}` | Update job options when status is not running |
 | `DELETE` | `/api/v1/migrations/confluence/{id}` | Remove job and events |
 | `GET` | `/api/v1/migrations/confluence/{id}/failed-pages` | Pages with error events; optional Raavi page id when import partially succeeded |
@@ -112,6 +114,15 @@ Because the migration is idempotent, you can re-run it against the same Confluen
 
 **Procedure:** run the migration job again on the same source. No reset or cleanup is needed. Run a Dry Run first to see how many pages will be added before committing.
 
+## 6c. Per-page Confluence link and refresh (members)
+
+Pages imported from Confluence keep `SourceSystem` / `SourceId` / `SourceUrl` on the content node.
+
+- On **view** and **edit**, a **Confluence source** panel shows an external link to the source page and **Update from Confluence** when the caller can edit and the **workspace connection** has a stored token (`migration.ConfluenceConnections`, saved by a **tenant administrator** under Administration → Migration — not system admin). Editors never configure tokens in the page UI. A newer Confluence version is imported as a new published `Import` version; unchanged sources return `{ changed: false }`.
+- **Quick find** (Ctrl/⌘+K) → **Find page from Confluence URL** resolves a Confluence `viewpage` or `/display/SPACE/Title` URL to the linked Raavi page (`POST /api/v1/confluence/resolve-page`). Requires view access on the Raavi page.
+
+API: `docs/api/WIKI_API.md` (content confluence routes).
+
 ## 6b. Incremental sync (delta, REST only)
 
 After the workspace Confluence connection is saved and an initial import has run, tenant administrators can **Sync now** from Administration → Migrate from Confluence. Each sync:
@@ -129,6 +140,8 @@ API: `PUT /api/v1/migrations/confluence/sync-settings`, `POST /api/v1/migrations
 Streaming readers, batched inserts (`SqlBulkCopy` on a tenant-scoped connection), parallelism per space with a global concurrency cap, throttling for REST sources (configurable requests/second, `429` back-off), search indexing deferred to the end (bulk reindex job).
 
 ## 8. Open items (post Phase 8 completion)
+
+**Operator guide (Persian):** [`docs/deployment/CONFLUENCE_OPERATIONS_fa.md`](../deployment/CONFLUENCE_OPERATIONS_fa.md) — workspace token, delta sync, per-page refresh, integration resolve APIs, limitations.
 
 **Done in product (0.30.11+):** blog posts (REST), excerpt/roadmap/recently-updated macros, legacy `ac:macro`, cross-page image attachments copied to the importing page, space VIEWSPACE via REST + XML fallback, comments (REST + XML), post-import smart-search reindex, hierarchy validation in report.
 

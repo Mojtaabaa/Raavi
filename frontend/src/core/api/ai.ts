@@ -37,9 +37,19 @@ export interface SearchHit {
   semantic: boolean
 }
 
+export interface TaskSearchHit {
+  taskId: string
+  displayNumber: string
+  title: string
+  spaceKey: string
+  snippet: string
+  score: number
+}
+
 export interface SearchResult {
   hits: SearchHit[]
   mode: 'keyword' | 'hybrid'
+  tasks: TaskSearchHit[]
 }
 
 export interface AskAnswer {
@@ -47,7 +57,15 @@ export interface AskAnswer {
   model: string
   promptTokens: number
   completionTokens: number
-  sources: { number: number; contentId: string; title: string; spaceKey: string; snippet: string; cited?: boolean }[]
+  sources: {
+    number: number
+    contentId: string
+    title: string
+    spaceKey: string
+    snippet: string
+    cited?: boolean
+    taskId?: string | null
+  }[]
 }
 
 export interface IndexStatus {
@@ -58,6 +76,11 @@ export interface IndexStatus {
   embeddingModel: string
   embeddingsOn: boolean
   lastIndexedAt: string | null
+  tasks: number
+  tasksToIndex: number
+  taskChunks: number
+  embeddedTaskChunks: number
+  lastTaskIndexedAt: string | null
 }
 
 export interface AiAnswer {
@@ -155,6 +178,8 @@ export const aiApi = {
   search: (q: string, opts: {
     space?: string
     take?: number
+    scope?: 'all' | 'pages' | 'tasks'
+    taskCategory?: string
     ownerUserId?: string
     reviewOwnerUserId?: string
     classification?: string
@@ -169,6 +194,8 @@ export const aiApi = {
     p.set('q', q)
     p.set('take', String(opts.take ?? 15))
     if (opts.space) p.set('space', opts.space)
+    if (opts.scope && opts.scope !== 'all') p.set('scope', opts.scope)
+    if (opts.taskCategory) p.set('taskCategory', opts.taskCategory)
     if (opts.ownerUserId) p.set('ownerUserId', opts.ownerUserId)
     if (opts.reviewOwnerUserId) p.set('reviewOwnerUserId', opts.reviewOwnerUserId)
     if (opts.classification) p.set('classification', opts.classification)
@@ -178,7 +205,11 @@ export const aiApi = {
     if (opts.contentType) p.set('contentType', opts.contentType)
     if (opts.updatedFrom) p.set('updatedFrom', opts.updatedFrom)
     if (opts.updatedTo) p.set('updatedTo', opts.updatedTo)
-    return api<{ hits: SearchHit[]; mode: 'keyword' | 'hybrid' }>('GET', `/ai/search?${p}`)
+    return api<SearchResult>('GET', `/ai/search?${p}`).then((r) => ({
+      hits: r.hits ?? [],
+      mode: r.mode,
+      tasks: r.tasks ?? [],
+    }))
   },
   askWiki: (question: string, space?: string) => api<AskAnswer>('POST', '/ai/ask', { question, space: space || null }),
   indexStatus: () => api<IndexStatus>('GET', '/ai/index'),

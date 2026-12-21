@@ -24,7 +24,11 @@ if (typeof window !== 'undefined' && typeof window.ResizeObserver !== 'function'
 
 // The in-app event channel (SignalR over WebSockets) has no server in unit tests. Handlers registered by the
 // notifications store are collected so tests can simulate a push with `pushEvent('notifications')`.
+import { config } from '@vue/test-utils'
+import Tooltip from 'primevue/tooltip'
 import { vi } from 'vitest'
+
+config.global.directives = { ...(config.global.directives ?? {}), tooltip: Tooltip }
 const eventHandlers: { name: string; handler: () => void }[] = []
 ;(globalThis as unknown as { pushEvent: (name: string) => void }).pushEvent = (name: string) =>
   eventHandlers.filter((e) => e.name === name).forEach((e) => e.handler())

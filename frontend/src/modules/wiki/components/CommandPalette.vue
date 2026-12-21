@@ -4,16 +4,18 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
-import { contentRoute, wikiApi, type ContentListItem, type DirectoryEntry, type SpaceSummary } from '@/core/api/wiki'
+import { contentRoute, wikiApi, type ContentListItem, type DirectoryEntry, type QuickFindTask, type SpaceSummary } from '@/core/api/wiki'
 import { tasksApi, type Task } from '@/core/api/tasks'
 import { connectorsApi } from '@/core/api/integrations'
 import { useFeatureStore } from '@/stores/features'
 import { useAuthStore } from '@/stores/auth'
 import { useHostStore } from '@/stores/host'
 import { listRecentPages } from '../pagePinsStorage'
+import ConfluenceResolveDialog from './ConfluenceResolveDialog.vue'
 
 /** Quick find (Ctrl/⌘+K): pages, spaces, tasks, people, actions, issue lookup. */
 const visible = defineModel<boolean>('visible', { required: true })
+const confluenceResolveOpen = ref(false)
 const { t } = useI18n()
 const router = useRouter()
 const features = useFeatureStore()
@@ -29,6 +31,7 @@ const spaces = ref<SpaceSummary[]>([])
 const content = ref<ContentListItem[]>([])
 const people = ref<DirectoryEntry[]>([])
 const tasks = ref<Task[]>([])
+const quickFindTasks = ref<QuickFindTask[]>([])
 const mineTasksCache = ref<Task[] | null>(null)
 const active = ref(0)
 const input = ref<{ $el: HTMLInputElement } | null>(null)
@@ -40,7 +43,7 @@ const ISSUE_KEY = /^[A-Z][A-Z0-9]+-\d+$/i
 type Item =
   | { kind: 'space'; space: SpaceSummary }
   | { kind: 'content'; item: ContentListItem }
-  | { kind: 'task'; task: Task }
+    | { kind: 'task'; task: Task | QuickFindTask }
   | { kind: 'user'; entry: DirectoryEntry }
   | { kind: 'action'; id: string; icon: string; label: string; detail: string | null }
   | { kind: 'jira'; reference: string }
@@ -98,6 +101,17 @@ const staticActions = computed<ActionDef[]>(() => {
             detail: null,
             phrases: ['collections', 'lists', 'مجموعه'],
             run: () => router.push({ name: 'collections' }),
+          },
+          {
+            id: 'confluence-find',
+            icon: 'pi pi-cloud',
+            label: t('wiki.quickFind.cmd.confluenceFind'),
+            detail: null,
+            phrases: ['confluence', 'find migrated page', 'کانفلوئنس', 'صفحه کانفلوئنس'],
+            run: () => {
+              visible.value = false
+              confluenceResolveOpen.value = true
+            },
           },
           {
             id: 'decisions',
@@ -238,6 +252,7 @@ const items = computed<Item[]>(() => {
   const rest: Item[] = [
     ...spaces.value.map((space) => ({ kind: 'space' as const, space })),
     ...content.value.map((item) => ({ kind: 'content' as const, item })),
+    ...quickFindTasks.value.map((task) => ({ kind: 'task' as const, task })),
     ...tasks.value.map((task) => ({ kind: 'task' as const, task })),
     ...people.value.filter((d) => d.kind === 'User').map((entry) => ({ kind: 'user' as const, entry })),
   ]
@@ -272,6 +287,7 @@ watch(q, (value) => {
       content.value = []
       people.value = []
       tasks.value = []
+      quickFindTasks.value = []
       active.value = 0
       return
     }
@@ -283,11 +299,13 @@ watch(q, (value) => {
           if (mine !== seq) return
           spaces.value = r.spaces
           content.value = r.content
+          quickFindTasks.value = r.tasks ?? []
         })
         .catch(() => {
           if (mine !== seq) return
           spaces.value = []
           content.value = []
+          quickFindTasks.value = []
         }),
     ]
     if (trimmed.length >= 2) {
@@ -363,7 +381,10 @@ async function open(item: Item | undefined) {
   visible.value = false
   if (item.kind === 'space') await router.push({ name: 'space', params: { key: item.space.key } })
   else if (item.kind === 'content') await router.push(contentRoute(item.item))
-  else if (item.kind === 'task') await router.push({ name: 'tasks', query: { task: item.task.id } })
+  else if (item.kind === 'task') {
+    const sk = 'spaceKey' in item.task ? item.task.spaceKey : ''
+    await router.push(sk ? { name: 'space-tasks', params: { key: sk }, query: { task: item.task.id } } : { name: 'tasks', query: { task: item.task.id } })
+  }
   else if (item.kind === 'user') await router.push({ name: 'search', query: { q: item.entry.displayName } })
   else if (item.kind === 'jira') await openIssue(item.reference)
   else if (item.kind === 'action') {
@@ -437,8 +458,11 @@ function onKey(e: KeyboardEvent) {
         </template>
         <template v-else-if="it.kind === 'task'">
           <i class="pi pi-check-square" aria-hidden="true" />
-          <span class="title">{{ it.task.title }}</span>
-          <small class="muted">{{ t('wiki.quickFind.task') }} · {{ it.task.spaceName }}</small>
+          <span class="title" dir="auto">{{ it.task.displayNumber }} — {{ it.task.title }}</span>
+          <small class="muted" dir="auto">
+            {{ t('wiki.quickFind.task') }} · {{ it.task.spaceName
+            }}<template v-if="it.task.categoryPath?.length"> · {{ it.task.categoryPath.join(' / ') }}</template>
+          </small>
         </template>
         <template v-else-if="it.kind === 'user'">
           <i class="pi pi-user" aria-hidden="true" />
@@ -471,6 +495,7 @@ function onKey(e: KeyboardEvent) {
     </ul>
     <p class="hint muted">{{ t('wiki.quickFind.hint') }}</p>
   </Dialog>
+  <ConfluenceResolveDialog v-model:visible="confluenceResolveOpen" />
 </template>
 
 <style scoped>

@@ -1,6 +1,6 @@
 # MCP Phase 11 — OAuth for remote HTTP clients
 
-**Status:** Planned (design accepted in ADR-060 addendum, 2026-12-07)  
+**Status:** In progress — **11a–11b** done (2026-12-07); **11c** next  
 **Depends on:** Phases 1–10 shipped; PAT + ADR-061 approval path stable
 
 ## Goal

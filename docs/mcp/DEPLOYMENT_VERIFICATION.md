@@ -36,7 +36,7 @@
 
 ### OAuth
 
-**Deferred** (Phase 2+). Do not describe current HTTP host as ChatGPT-ready remote MCP.
+**Phase 11a–11b:** RFC 9728 metadata + OpenIddict authorize/token (PKCE) when `Raavi:Mcp:OAuth:Enabled` is true (API restart required). Register clients via `POST /api/v1/admin/mcp/oauth-clients`. Consent UI and MCP gateway 401 passthrough: phases **11e–11f**.
 
 ## Release package
 

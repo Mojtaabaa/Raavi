@@ -3,15 +3,33 @@ import { ref } from 'vue'
 import type { RaaviDoc } from '@/core/api/wiki'
 import RaaviEditor from '@/modules/editor/components/RaaviEditor.vue'
 import type { AnchorHighlight, TextQuote } from '@/modules/editor/extensions/commentAnchors'
+import type { PersonalHighlight } from '@/modules/editor/extensions/personalHighlights'
 
 /** Read view of a page body: the editor schema in read-only mode. showLineNumbers adds a CSS counter to each top-level block. */
-withDefaults(defineProps<{ doc: RaaviDoc | null; anchors?: AnchorHighlight[] | null; activeAnchor?: string | null; showLineNumbers?: boolean }>(), { anchors: null, activeAnchor: null, showLineNumbers: false })
-defineEmits<{ quote: [quote: TextQuote | null]; activate: [id: string]; located: [ids: string[]] }>()
+withDefaults(
+  defineProps<{
+    doc: RaaviDoc | null
+    anchors?: AnchorHighlight[] | null
+    activeAnchor?: string | null
+    personalHighlights?: PersonalHighlight[] | null
+    activePersonalHighlight?: string | null
+    showLineNumbers?: boolean
+  }>(),
+  { anchors: null, activeAnchor: null, personalHighlights: null, activePersonalHighlight: null, showLineNumbers: false },
+)
+const emit = defineEmits<{
+  quote: [quote: TextQuote | null]
+  activate: [id: string]
+  located: [ids: string[]]
+  highlightClick: [id: string]
+  highlightLocated: [ids: string[]]
+}>()
 
 const editorRef = ref<InstanceType<typeof RaaviEditor> | null>(null)
 
 defineExpose({
   getPlainText: () => editorRef.value?.getDocumentPlainText() ?? '',
+  scrollToPersonalHighlight: (id: string) => editorRef.value?.scrollToPersonalHighlight(id),
 })
 </script>
 
@@ -23,9 +41,13 @@ defineExpose({
       :editable="false"
       :anchors="anchors"
       :active-anchor="activeAnchor"
-      @quote="(q) => $emit('quote', q)"
-      @activate="(id) => $emit('activate', id)"
-      @located="(ids) => $emit('located', ids)"
+      :personal-highlights="personalHighlights"
+      :active-personal-highlight="activePersonalHighlight"
+      @quote="(q) => emit('quote', q)"
+      @activate="(id) => emit('activate', id)"
+      @located="(ids) => emit('located', ids)"
+      @highlight-click="(id) => emit('highlightClick', id)"
+      @highlight-located="(ids) => emit('highlightLocated', ids)"
     />
   </div>
 </template>

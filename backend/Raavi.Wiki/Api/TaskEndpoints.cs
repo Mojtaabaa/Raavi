@@ -5,6 +5,8 @@ using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Features;
 using Raavi.Infrastructure.Http;
 using Raavi.Wiki.Application;
+using Raavi.Wiki.Editor;
+using Raavi.Wiki.Security;
 
 namespace Raavi.Wiki.Api;
 
@@ -20,6 +22,7 @@ public static class TaskEndpoints
             string key,
             string? status,
             Guid? assignee,
+            Guid? category,
             bool? archived,
             Guid? after,
             int? limit,
@@ -27,7 +30,7 @@ public static class TaskEndpoints
             CancellationToken ct) =>
         {
             var page = await svc.ListAsync(
-                key, status, assignee, ct, includeArchived: archived == true, after: after, limit: limit).ConfigureAwait(false);
+                key, status, assignee, ct, includeArchived: archived == true, after: after, limit: limit, categoryId: category).ConfigureAwait(false);
             if (!page.IsSuccess)
             {
                 return page.Error!.ToProblem();
@@ -54,6 +57,7 @@ public static class TaskEndpoints
             string key,
             string? status,
             Guid? assignee,
+            Guid? category,
             string? priority,
             DateOnly? dueBefore,
             DateOnly? dueAfter,
@@ -61,7 +65,23 @@ public static class TaskEndpoints
             bool? archived,
             TaskService svc,
             CancellationToken ct) =>
-            (await svc.GetBoardAsync(key, status, assignee, priority, dueBefore, dueAfter, q, ct, includeArchived: archived == true).ConfigureAwait(false)).ToHttp(Results.Ok));
+            (await svc.GetBoardAsync(key, status, assignee, priority, dueBefore, dueAfter, q, ct, includeArchived: archived == true, categoryId: category).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapGet("/spaces/{key}/tasks/board/columns/{statusId:guid}", async (
+            string key,
+            Guid statusId,
+            Guid? cursor,
+            string? status,
+            Guid? assignee,
+            Guid? category,
+            string? priority,
+            DateOnly? dueBefore,
+            DateOnly? dueAfter,
+            string? q,
+            bool? archived,
+            TaskService svc,
+            CancellationToken ct) =>
+            (await svc.GetBoardColumnPageAsync(key, statusId, cursor, status, assignee, priority, dueBefore, dueAfter, q, ct, includeArchived: archived == true, categoryId: category).ConfigureAwait(false)).ToHttp(Results.Ok));
 
         g.MapGet("/spaces/{key}/tasks/timeline", async (
             string key,
@@ -188,11 +208,11 @@ public static class TaskEndpoints
         g.MapGet("/spaces/{key}/tasks/export", async (string key, TaskService svc, CancellationToken ct) =>
             (await svc.ExportCsvAsync(key, ct).ConfigureAwait(false)).ToHttp(e => Results.File(e.Data, "text/csv; charset=utf-8", e.FileName)));
 
-        g.MapGet("/spaces/{key}/tasks/analytics", async (string key, bool? archived, TaskAnalyticsService svc, CancellationToken ct) =>
-            (await svc.GetSummaryAsync(key, ct, includeArchived: archived == true).ConfigureAwait(false)).ToHttp(Results.Ok));
+        g.MapGet("/spaces/{key}/tasks/analytics", async (string key, bool? archived, Guid? category, TaskAnalyticsService svc, CancellationToken ct) =>
+            (await svc.GetSummaryAsync(key, ct, includeArchived: archived == true, categoryId: category).ConfigureAwait(false)).ToHttp(Results.Ok));
 
-        g.MapGet("/spaces/{key}/tasks/analytics/export", async (string key, bool? archived, TaskAnalyticsService svc, CancellationToken ct) =>
-            (await svc.ExportJsonAsync(key, ct, includeArchived: archived == true).ConfigureAwait(false)).ToHttp(
+        g.MapGet("/spaces/{key}/tasks/analytics/export", async (string key, bool? archived, Guid? category, TaskAnalyticsService svc, CancellationToken ct) =>
+            (await svc.ExportJsonAsync(key, ct, includeArchived: archived == true, categoryId: category).ConfigureAwait(false)).ToHttp(
                 e => Results.File(e.Data, "application/json; charset=utf-8", e.FileName)));
 
         g.MapGet("/tasks/mine", async (string? status, TaskService svc, CancellationToken ct) => Results.Ok(await svc.MineAsync(status, ct).ConfigureAwait(false)));
@@ -261,9 +281,47 @@ public static class TaskEndpoints
                 return r.Error!.ToProblem();
             }
 
-            var a = r.Value;
-            http.Response.Headers.ETag = $"\"{a.Sha256}\"";
-            return Results.File(a.Data, a.MediaType, a.FileName);
+            var file = r.Value;
+            http.Response.Headers.CacheControl = "private, max-age=300";
+            http.Response.Headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'; sandbox";
+            http.Response.Headers.ETag = $"\"{file.Sha256}\"";
+            var inline = Domain.Attachment.SupportsInlineBrowserDisplay(file.MediaType);
+            return inline
+                ? Results.File(file.Data, file.MediaType, entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue('"' + file.Sha256 + '"'))
+                : Results.File(file.Data, "application/octet-stream", fileDownloadName: file.FileName);
+        });
+        g.MapGet("/task-attachments/{id:guid}/preview", async (Guid id, TaskCollaborationService svc, HttpContext http, CancellationToken ct) =>
+        {
+            var r = await svc.DownloadAsync(id, ct).ConfigureAwait(false);
+            if (!r.IsSuccess)
+            {
+                return r.Error!.ToProblem();
+            }
+
+            var file = r.Value;
+            http.Response.Headers.CacheControl = "private, max-age=600";
+            http.Response.Headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'; sandbox";
+            var serveType = Domain.Attachment.GetPreviewServeType(file.MediaType);
+            return Results.File(file.Data, serveType, entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue('"' + file.Sha256 + '"'));
+        });
+        g.MapGet("/task-attachments/{id:guid}/preview/office", async (Guid id, TaskCollaborationService svc, HttpContext http, CancellationToken ct) =>
+        {
+            var r = await svc.DownloadAsync(id, ct).ConfigureAwait(false);
+            if (!r.IsSuccess)
+            {
+                return r.Error!.ToProblem();
+            }
+
+            var file = r.Value;
+            var html = OfficeAttachmentPreview.RenderHtml(file.Data, file.FileName);
+            if (!html.IsSuccess)
+            {
+                return html.Error!.ToProblem();
+            }
+
+            http.Response.Headers.CacheControl = "private, max-age=300";
+            http.Response.Headers.ContentSecurityPolicy = OfficeAttachmentPreview.PreviewContentSecurityPolicy;
+            return Results.Content(html.Value, "text/html; charset=utf-8");
         });
         g.MapDelete("/task-attachments/{id:guid}", async (Guid id, TaskCollaborationService svc, CancellationToken ct) =>
             (await svc.DeleteAttachmentAsync(id, ct).ConfigureAwait(false)).ToHttp());
@@ -370,6 +428,21 @@ public static class TaskEndpoints
             (await svc.ArchiveAsync(id, restore: false, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
         g.MapPost("/tasks/{id:guid}/restore", async (Guid id, TaskService svc, CancellationToken ct) =>
             (await svc.ArchiveAsync(id, restore: true, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        g.MapPost("/tasks/{id:guid}/push-microsoft-todo", async (Guid id, MicrosoftTodoService todo, CancellationToken ct) =>
+            (await todo.PushTaskAsync(id, ct).ConfigureAwait(false)).ToHttp(d => Results.Ok(d)));
+        g.MapPost("/tasks/{id:guid}/push-google-tasks", async (Guid id, GoogleTasksService google, CancellationToken ct) =>
+            (await google.PushTaskAsync(id, ct).ConfigureAwait(false)).ToHttp(d => Results.Ok(d)));
+        g.MapPost("/tasks/sync-external-todos", async (TaskExternalTodoSyncService sync, WikiAuthorizer authz, CancellationToken ct) =>
+        {
+            var principal = await authz.PrincipalAsync(ct).ConfigureAwait(false);
+            if (!principal.IsActiveMember)
+            {
+                return Results.Unauthorized();
+            }
+
+            var result = await sync.SyncInboundCompletionsAsync(principal.UserId, ct).ConfigureAwait(false);
+            return Results.Ok(result);
+        });
         g.MapDelete("/tasks/{id:guid}", async (Guid id, TaskService svc, CancellationToken ct) => (await svc.DeleteAsync(id, ct).ConfigureAwait(false)).ToHttp());
 
         g.MapGet("/me/task-filter-presets", async (TaskFilterPresetService svc, CancellationToken ct) =>
@@ -383,5 +456,69 @@ public static class TaskEndpoints
 
         g.MapPut("/me/task-filter-presets/merge", async (MergeTaskFilterPresetsRequest body, TaskFilterPresetService svc, CancellationToken ct) =>
             (await svc.MergeFromClientAsync(body, ct).ConfigureAwait(false)).ToHttp(v => Results.Ok(new { merged = v })));
+
+        g.MapPost("/task-categories/resolve-assignment", async (TaskCategoryAssignmentRequest body, TaskCategoryAssignmentService svc, CancellationToken ct) =>
+            (await svc.PreviewAsync(body, ct).ConfigureAwait(false)).ToHttp(d => Results.Ok(d)));
+
+        g.MapGet("/task-categories/tree", async (bool? includeInactive, TaskCategoryService svc, CancellationToken ct) =>
+            (await svc.GetTreeAsync(includeInactive == true, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapGet("/task-categories/{id:guid}", async (Guid id, TaskCategoryService svc, CancellationToken ct) =>
+            (await svc.GetAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPost("/task-categories", async (TaskCategoryCreateRequest body, TaskCategoryService svc, CancellationToken ct) =>
+            (await svc.CreateAsync(body, ct).ConfigureAwait(false)).ToHttp(d => Results.Created($"/api/v1/task-categories/{d.Id:D}", d)));
+
+        g.MapPut("/task-categories/{id:guid}", async (Guid id, TaskCategoryUpdateRequest body, TaskCategoryService svc, HttpContext http, CancellationToken ct) =>
+        {
+            var expected = ETags.RequireIfMatch(http.Request);
+            return expected.IsSuccess
+                ? (await svc.UpdateAsync(id, expected.Value, body, ct).ConfigureAwait(false)).ToHttp()
+                : expected.Error!.ToProblem();
+        });
+
+        g.MapPost("/task-categories/{id:guid}/move", async (Guid id, TaskCategoryMoveRequest body, TaskCategoryService svc, HttpContext http, CancellationToken ct) =>
+        {
+            var expected = ETags.RequireIfMatch(http.Request);
+            return expected.IsSuccess
+                ? (await svc.MoveAsync(id, expected.Value, body, ct).ConfigureAwait(false)).ToHttp()
+                : expected.Error!.ToProblem();
+        });
+
+        g.MapPost("/task-categories/{id:guid}/archive", async (Guid id, TaskCategoryService svc, HttpContext http, CancellationToken ct) =>
+        {
+            var expected = ETags.RequireIfMatch(http.Request);
+            return expected.IsSuccess
+                ? (await svc.ArchiveAsync(id, expected.Value, ct).ConfigureAwait(false)).ToHttp()
+                : expected.Error!.ToProblem();
+        });
+
+        g.MapGet("/task-security/catalog", () => Results.Ok(TaskSecurityAdminService.GetCatalog()));
+
+        g.MapGet("/task-security/roles", async (TaskSecurityAdminService svc, CancellationToken ct) =>
+            (await svc.ListCustomRolesAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPost("/task-security/roles", async (TaskCustomRoleWriteRequest body, TaskSecurityAdminService svc, CancellationToken ct) =>
+            (await svc.CreateCustomRoleAsync(body, ct).ConfigureAwait(false)).ToHttp(d => Results.Created($"/api/v1/task-security/roles/{d.Id:D}", d)));
+
+        g.MapPut("/task-security/roles/{id:guid}", async (Guid id, TaskCustomRoleWriteRequest body, TaskSecurityAdminService svc, HttpContext http, CancellationToken ct) =>
+        {
+            var expected = ETags.RequireIfMatch(http.Request);
+            return expected.IsSuccess
+                ? (await svc.UpdateCustomRoleAsync(id, body, expected.Value, ct).ConfigureAwait(false)).ToHttp()
+                : expected.Error!.ToProblem();
+        });
+
+        g.MapDelete("/task-security/roles/{id:guid}", async (Guid id, TaskSecurityAdminService svc, CancellationToken ct) =>
+            (await svc.DeleteCustomRoleAsync(id, ct).ConfigureAwait(false)).ToHttp());
+
+        g.MapGet("/task-security/assignments", async (TaskSecurityAdminService svc, CancellationToken ct) =>
+            (await svc.ListAssignmentsAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPost("/task-security/assignments", async (TaskRoleAssignmentWriteRequest body, TaskSecurityAdminService svc, CancellationToken ct) =>
+            (await svc.AssignAsync(body, ct).ConfigureAwait(false)).ToHttp(d => Results.Created($"/api/v1/task-security/assignments/{d.Id:D}", d)));
+
+        g.MapDelete("/task-security/assignments/{id:guid}", async (Guid id, TaskSecurityAdminService svc, CancellationToken ct) =>
+            (await svc.UnassignAsync(id, ct).ConfigureAwait(false)).ToHttp());
     }
 }

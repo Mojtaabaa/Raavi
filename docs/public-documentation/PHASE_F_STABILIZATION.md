@@ -17,9 +17,10 @@
 
 1. Tenant: set `RAAVI_Raavi__PublicDocumentation__AttachmentSigningKey` (32+ byte secret).
 2. Space admin: Settings → Public docs → enable portal → mark one published page public.
-3. Anonymous (or private window): open `/docs/{spaceKey}/{slug}` — body renders, member chrome absent.
+3. Anonymous (or private window): open `/docs/{spaceKey}/{slug}` — full HTML (meta + body) on first navigation; member chrome absent. Same for short URL `/p/{spaceKey}/{slug}`.
 4. Copy URL from admin matrix; attachment images load via token URLs.
-5. Optional: `GET /api/v1/public/docs/spaces/{key}/sitemap.xml` lists only indexable public pages.
+5. Optional: `GET /api/v1/public/docs/sitemap.xml` and per-space sitemap list only indexable public pages.
+6. Production reverse proxy: forward anonymous **GET** `/docs/*/*` and `/p/*/*` (no `previewToken`) to the Raavi API host, not only the SPA static bundle.
 
 ## Out of scope (deferred)
 

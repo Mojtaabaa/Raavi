@@ -24,6 +24,7 @@ public static class AgentsModule
         services.AddOptions<McpOptions>().Bind(configuration.GetSection(McpOptions.Section));
         services.AddMcpGatewayHealthClient();
         services.AddScoped<McpGatewayStatusService>();
+        services.AddScoped<McpOAuthMetadataService>();
         services.AddScoped<AgentOperationHandlerRegistry>();
         services.AddScoped<AgentOperationService>();
         services.TryAddScoped<IAgentOperationNotifier, NoOpAgentOperationNotifier>();
@@ -35,5 +36,9 @@ public static class AgentsModule
         AgentOperationEndpoints.MapAgentOperationEndpoints(api);
         AgentOperationEndpoints.MapAgentAdminEndpoints(api);
         AgentOperationEndpoints.MapMcpAdminEndpoints(api);
+        McpOAuthEndpoints.MapMcpOAuthApiEndpoints(api);
     }
+
+    public static void MapMcpOAuthWellKnownEndpoints(this WebApplication app) =>
+        McpOAuthEndpoints.MapMcpOAuthWellKnownEndpoints(app);
 }

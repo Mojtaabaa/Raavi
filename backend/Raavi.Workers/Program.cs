@@ -32,6 +32,7 @@ builder.Services.AddScoped<TenantFanOut<CalendarReminderJob, CalendarReminderSwe
 builder.Services.AddScoped<TenantFanOut<TaskReminderJob, TaskReminderSweepArgs>>();
 builder.Services.AddScoped<TenantFanOut<TaskRecurrenceMaterializeJob, TaskRecurrenceMaterializeArgs>>();
 builder.Services.AddScoped<TenantFanOut<TaskSlaSweepJob, TaskSlaSweepArgs>>();
+builder.Services.AddScoped<TenantFanOut<TaskExternalTodoSyncJob, TaskExternalTodoSyncArgs>>();
 builder.Services.AddMigrationModule(builder.Configuration);
 builder.Services.AddIntegrationsModule(builder.Configuration, runOutboxPoller: true);
 builder.Services.AddScoped<DatabaseMaintenanceJob>();
@@ -101,6 +102,12 @@ recurring.AddOrUpdate<TenantFanOut<TaskSlaSweepJob, TaskSlaSweepArgs>>(
     "maintenance",
     j => j.RunAsync(new TaskSlaSweepArgs(1), CancellationToken.None),
     "0 * * * *");
+
+recurring.AddOrUpdate<TenantFanOut<TaskExternalTodoSyncJob, TaskExternalTodoSyncArgs>>(
+    TaskExternalTodoSyncJob.RecurringJobId,
+    "maintenance",
+    j => j.RunAsync(new TaskExternalTodoSyncArgs(1), CancellationToken.None),
+    "*/30 * * * *");
 
 // Smart-search index (ADR-049): every 15 minutes each active tenant indexes what changed.
 recurring.AddOrUpdate<TenantFanOut<Raavi.AI.AiIndexJob, Raavi.AI.AiIndexArgs>>(

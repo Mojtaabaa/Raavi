@@ -16,7 +16,8 @@ import { SCHEMA_VERSION } from '../registry'
 import { createEditorRegistry, isSafeHref, setUploadHook } from '../setup'
 import { ensurePathRewrites, rewritePathHref } from '../pathRewrites'
 import { startLiveSession, type CollaborationTarget, type LiveSession } from '../collaboration'
-import { CommentAnchors, commentAnchorsKey, flatten, quoteRange, type AnchorHighlight, type TextQuote } from '../extensions/commentAnchors'
+import { CommentAnchors, commentAnchorsKey, flatten, quoteRange, quoteSelection, type AnchorHighlight, type TextQuote } from '../extensions/commentAnchors'
+import { PersonalHighlights, findHighlightRange, pushPersonalHighlights, type PersonalHighlight } from '../extensions/personalHighlights'
 import { PromptVariables, refreshVariableMarks } from '../extensions/promptVariables'
 import '../content.css'
 import { tenantDocChromeKey } from '@/core/runtime/tenantPresentation'
@@ -77,9 +78,11 @@ const props = withDefaults(
     /** Prompt Hub: draw {{variables}} as chips; the function returns the names that are known (others are marked as unknown). */
     variableNames?: (() => Set<string>) | null
     activeAnchor?: string | null
+    personalHighlights?: PersonalHighlight[] | null
+    activePersonalHighlight?: string | null
     label?: string
   }>(),
-  { editable: false, contentId: null, placeholder: undefined, collaboration: null, compact: false, anchors: null, activeAnchor: null, label: undefined },
+  { editable: false, contentId: null, placeholder: undefined, collaboration: null, compact: false, anchors: null, activeAnchor: null, personalHighlights: null, activePersonalHighlight: null, label: undefined },
 )
 export type EditorTextSelection = { text: string; from: number; to: number }
 const emit = defineEmits<{
@@ -89,6 +92,8 @@ const emit = defineEmits<{
   quote: [quote: TextQuote | null]
   activate: [id: string]
   located: [ids: string[]]
+  highlightClick: [id: string]
+  highlightLocated: [ids: string[]]
   selectionText: [sel: EditorTextSelection | null]
 }>()
 const { t, te, locale } = useI18n()
@@ -184,6 +189,15 @@ onMounted(async () => {
       ...registry.extensions({ views: true }),
       ...(live?.extensions ?? []),
       ...(props.anchors ? [CommentAnchors.configure({ onLocated: (ids) => emit('located', ids) })] : []),
+      ...(props.personalHighlights != null
+        ? [
+            PersonalHighlights.configure({
+              items: props.personalHighlights,
+              activeId: props.activePersonalHighlight ?? null,
+              onLocated: (ids) => emit('highlightLocated', ids),
+            }),
+          ]
+        : []),
       ...(props.variableNames ? [PromptVariables.configure({ known: props.variableNames })] : []),
     ],
     ...(live ? {} : {}),
@@ -214,7 +228,15 @@ onMounted(async () => {
   }
   if (!live && props.modelValue?.doc) trySetEditorDoc(editor.value, props.modelValue.doc as Record<string, unknown>)
   pushAnchors()
+  pushPersonalHighlightDecorations()
 })
+
+function pushPersonalHighlightDecorations() {
+  const e = editor.value
+  if (!e || props.personalHighlights == null) return
+  pushPersonalHighlights(e, props.personalHighlights, props.activePersonalHighlight ?? null)
+}
+watch(() => [props.personalHighlights, props.activePersonalHighlight], pushPersonalHighlightDecorations, { deep: true })
 
 // ── Inline comment anchors (read mode) ───────────────────────────────────────────────────────
 function pushAnchors() {
@@ -227,6 +249,13 @@ watch(() => [props.anchors, props.activeAnchor], pushAnchors, { deep: true })
 /** Clicking a highlighted passage focuses its thread; clicking a link navigates (openOnClick is off). */
 function onContentClick(e: MouseEvent) {
   const el = e.target as HTMLElement | null
+  const highlightId = el?.closest?.('[data-highlight-id]')?.getAttribute('data-highlight-id')
+  if (highlightId && props.personalHighlights != null) {
+    e.preventDefault()
+    e.stopPropagation()
+    emit('highlightClick', highlightId)
+    return
+  }
   const id = el?.closest?.('[data-thread-id]')?.getAttribute('data-thread-id')
   if (id && props.anchors) emit('activate', id)
   const anchor = el?.closest?.('a[href]') as HTMLAnchorElement | null
@@ -257,7 +286,13 @@ function onContentClick(e: MouseEvent) {
 /** A read-only view never receives ProseMirror selection updates, so the DOM selection is mapped by hand. */
 function emitQuote() {
   const e = editor.value
-  if (!e || props.editable || props.anchors == null) return
+  if (!e) return
+  if (props.editable) {
+    if (props.personalHighlights == null) return
+    emit('quote', quoteSelection(e.state))
+    return
+  }
+  if (props.anchors == null && props.personalHighlights == null) return
   const sel = window.getSelection()
   if (!sel || sel.isCollapsed || !sel.anchorNode || !sel.focusNode || !e.view.dom.contains(sel.anchorNode) || !e.view.dom.contains(sel.focusNode)) {
     emit('quote', null)
@@ -558,6 +593,21 @@ function getDocumentPlainText(): string {
 }
 
 /** Top-level block under the cursor for AI Handoff. */
+function scrollToPersonalHighlight(id: string) {
+  const e = editor.value
+  if (!e || !props.personalHighlights) return
+  const range = findHighlightRange(e, id, props.personalHighlights)
+  if (!range) return
+  try {
+    e.chain().focus().setTextSelection({ from: range.from, to: range.to }).run()
+    const dom = e.view.domAtPos(range.from)
+    const node = dom.node instanceof HTMLElement ? dom.node : dom.node.parentElement
+    node?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+  } catch {
+    /* ignore */
+  }
+}
+
 function getActiveBlockPlainText(): string {
   const ed = editor.value
   if (!ed) return ''
@@ -576,6 +626,7 @@ defineExpose({
   replaceRange,
   replaceMarkdown,
   appendMarkdown,
+  scrollToPersonalHighlight,
   getActiveBlockPlainText,
   getDocumentPlainText,
   refreshVariables: () => editor.value && refreshVariableMarks(editor.value as never),

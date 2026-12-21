@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Raavi.Application.Abstractions.Ai;
+using Raavi.Application.Abstractions.Identity;
 using Raavi.Application.Abstractions.Search;
 using Raavi.Application.Common;
 using Raavi.Wiki.ContentTypes;
 using Raavi.Wiki.Domain;
 using Raavi.Wiki.Persistence;
+using Raavi.Wiki.Security;
 
 namespace Raavi.Wiki.Application;
 
@@ -17,7 +19,14 @@ public sealed record WikiSearchResult(
     ContentStatus Status,
     double Score);
 
-public sealed record WikiSearchPage(IReadOnlyList<WikiSearchResult> Items, int Total, int Page, int PageSize);
+public sealed record WikiTaskSearchResult(Guid TaskId, string DisplayNumber, Guid SpaceId, string SpaceKey, string Title, string Status);
+
+public sealed record WikiSearchPage(
+    IReadOnlyList<WikiSearchResult> Items,
+    int Total,
+    int Page,
+    int PageSize,
+    IReadOnlyList<WikiTaskSearchResult> Tasks);
 
 /// <summary>Exact match on a page custom field value (field id → stored value; Select uses option id).</summary>
 public sealed record CustomFieldFilter(string FieldId, string Value);
@@ -39,9 +48,15 @@ public sealed record SearchFacets(
 public sealed class WikiSearchService(
     WikiDbContext db,
     IViewableContentFilter acl,
+    WikiAuthorizer authz,
+    TaskVisibilityService taskVisibility,
+    TaskPermissionService taskPermissions,
+    TaskCategoryAssignmentService categoryAssignment,
+    ICurrentUser current,
     IFullTextIndex? index = null)
 {
     private const int MaxTake = 100;
+    private const int MaxTaskHits = 20;
 
     public Task<WikiSearchPage> SearchAsync(
         string query,
@@ -49,7 +64,7 @@ public sealed class WikiSearchService(
         int page,
         int pageSize,
         CancellationToken ct) =>
-        SearchAsync(query, spaceKeys, page, pageSize, null, ct);
+        SearchAsync(query, spaceKeys, page, pageSize, null, null, ct);
 
     public async Task<WikiSearchPage> SearchAsync(
         string query,
@@ -57,6 +72,7 @@ public sealed class WikiSearchService(
         int page,
         int pageSize,
         SearchFacets? facets,
+        Guid? taskCategoryId,
         CancellationToken ct)
     {
         pageSize = Math.Clamp(pageSize, 1, MaxTake);
@@ -67,10 +83,10 @@ public sealed class WikiSearchService(
         var useIndex = index is not null && !string.IsNullOrWhiteSpace(query) && facets is null;
         if (useIndex)
         {
-            return await IndexSearchAsync(query, spaces, skip, pageSize, page, ct).ConfigureAwait(false);
+            return await IndexSearchAsync(query, spaces, skip, pageSize, page, taskCategoryId, ct).ConfigureAwait(false);
         }
 
-        return await SqlSearchAsync(query, spaces, skip, pageSize, page, facets, ct).ConfigureAwait(false);
+        return await SqlSearchAsync(query, spaces, skip, pageSize, page, facets, taskCategoryId, ct).ConfigureAwait(false);
     }
 
     private async Task<WikiSearchPage> IndexSearchAsync(
@@ -79,13 +95,15 @@ public sealed class WikiSearchService(
         int skip,
         int pageSize,
         int page,
+        Guid? taskCategoryId,
         CancellationToken ct)
     {
         // Over-fetch to account for ACL removals (take 3× then trim).
         var page1 = await index!.SearchAsync(query, spaces, skip, pageSize * 3, ct).ConfigureAwait(false);
         if (page1.Hits.Count == 0)
         {
-            return new WikiSearchPage([], 0, page, pageSize);
+            var taskOnly = await SearchTasksAsync(query, spaces, taskCategoryId, ct).ConfigureAwait(false);
+            return new WikiSearchPage([], 0, page, pageSize, taskOnly);
         }
 
         var ids = page1.Hits.Select(h => h.ContentId).Distinct().ToList();
@@ -105,7 +123,8 @@ public sealed class WikiSearchService(
                 node?.Title ?? h.Title, node?.Slug ?? string.Empty, node?.Status ?? ContentStatus.Current, h.Score);
         }).ToList();
 
-        return new WikiSearchPage(results, page1.Total, page, pageSize);
+        var taskHits = await SearchTasksAsync(query, spaces, taskCategoryId, ct).ConfigureAwait(false);
+        return new WikiSearchPage(results, page1.Total, page, pageSize, taskHits);
     }
 
     private async Task<WikiSearchPage> SqlSearchAsync(
@@ -115,6 +134,7 @@ public sealed class WikiSearchService(
         int pageSize,
         int page,
         SearchFacets? facets,
+        Guid? taskCategoryId,
         CancellationToken ct)
     {
         var titleVariants = SearchText.TitleQueryVariants(query);
@@ -138,7 +158,7 @@ public sealed class WikiSearchService(
             var allowed = await ContentIdsMatchingCustomFieldsAsync(spaceIds, facets.CustomFields, ct).ConfigureAwait(false);
             if (allowed.Count == 0)
             {
-                return new WikiSearchPage([], 0, page, pageSize);
+                return new WikiSearchPage([], 0, page, pageSize, []);
             }
 
             q = q.Where(n => allowed.Contains(n.Id));
@@ -188,7 +208,10 @@ public sealed class WikiSearchService(
 
         if (nodes.Count == 0)
         {
-            return new WikiSearchPage([], total, page, pageSize);
+            var emptyTasks = ShouldSearchTasks(facets, titleVariants.Count > 0, taskCategoryId is not null)
+                ? await SearchTasksAsync(query, spaces.Count > 0 ? spaces : await SpaceKeysFromIdsAsync(spaceIds, ct).ConfigureAwait(false), taskCategoryId, ct).ConfigureAwait(false)
+                : [];
+            return new WikiSearchPage([], total, page, pageSize, emptyTasks);
         }
 
         var nodeIds = nodes.Select(n => n.Id).ToList();
@@ -207,7 +230,143 @@ public sealed class WikiSearchService(
                 n.Title, n.Slug, n.Status, 1.0))
             .ToList();
 
-        return new WikiSearchPage(items, total, page, pageSize);
+        var taskHits = ShouldSearchTasks(facets, titleVariants.Count > 0, taskCategoryId is not null)
+            ? await SearchTasksAsync(query, spaces.Count > 0 ? spaces : await SpaceKeysFromIdsAsync(spaceIds, ct).ConfigureAwait(false), taskCategoryId, ct).ConfigureAwait(false)
+            : [];
+        return new WikiSearchPage(items, total, page, pageSize, taskHits);
+    }
+
+    private static bool ShouldSearchTasks(SearchFacets? facets, bool hasQuery, bool hasTaskCategory)
+    {
+        if (!hasQuery && !hasTaskCategory)
+        {
+            return false;
+        }
+
+        if (facets?.ContentType is { } contentType
+            && !string.Equals(contentType, PageContentProvider.Type, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (facets?.CustomFields is { Count: > 0 })
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private async Task<List<string>> SpaceKeysFromIdsAsync(List<Guid> spaceIds, CancellationToken ct)
+    {
+        if (spaceIds.Count == 0)
+        {
+            return [];
+        }
+
+        return await db.Spaces.AsNoTracking()
+            .Where(s => spaceIds.Contains(s.Id))
+            .Select(s => s.Key)
+            .ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<WikiTaskSearchResult>> SearchTasksAsync(string query, IReadOnlyList<string> spaceKeys, Guid? taskCategoryId, CancellationToken ct)
+    {
+        var titleVariants = SearchText.TitleQueryVariants(query);
+        var hasText = titleVariants.Count > 0;
+        if (!hasText && taskCategoryId is null)
+        {
+            return [];
+        }
+
+        List<Guid> spaceIds = [];
+        if (spaceKeys.Count > 0)
+        {
+            spaceIds = await db.Spaces.AsNoTracking()
+                .Where(s => spaceKeys.Contains(s.Key))
+                .Select(s => s.Id)
+                .ToListAsync(ct).ConfigureAwait(false);
+            if (spaceIds.Count == 0)
+            {
+                return [];
+            }
+        }
+
+        var me = current.UserId;
+        var q = taskVisibility.ApplyViewFilter(
+            db.WorkTasks.AsNoTracking().Where(t => t.ArchivedAt == null),
+            me);
+        if (spaceIds.Count > 0)
+        {
+            q = q.Where(t => spaceIds.Contains(t.SpaceId));
+        }
+
+        if (taskCategoryId is { } rootCategory)
+        {
+            var subtree = await categoryAssignment.CollectSubtreeCategoryIdsAsync(rootCategory, ct).ConfigureAwait(false);
+            if (subtree.Count == 0)
+            {
+                return [];
+            }
+
+            q = q.Where(t => t.PrimaryCategoryId != null && subtree.Contains(t.PrimaryCategoryId.Value));
+        }
+
+        if (hasText)
+        {
+            var numberQuery = query.Trim();
+            int? taskNumber = null;
+            if (numberQuery.StartsWith("TASK-", StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(numberQuery.AsSpan(5), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var num))
+            {
+                taskNumber = num;
+            }
+
+            q = q.Where(t => titleVariants.Any(v => t.Title.Contains(v) || (t.Notes != null && t.Notes.Contains(v)))
+                || (taskNumber != null && t.Number == taskNumber)
+                || t.Number.ToString(System.Globalization.CultureInfo.InvariantCulture) == numberQuery);
+        }
+        var rows = await q.OrderByDescending(t => t.UpdatedAt).Take(MaxTaskHits * 3).ToListAsync(ct).ConfigureAwait(false);
+        if (rows.Count == 0)
+        {
+            return [];
+        }
+
+        var parents = await taskPermissions.CategoryAncestorsAsync(ct).ConfigureAwait(false);
+        var grants = await taskPermissions.GetGrantsAsync(ct).ConfigureAwait(false);
+        var rightsCache = new Dictionary<Guid, SpaceRights>();
+        var keyMap = await db.Spaces.AsNoTracking()
+            .Where(s => rows.Select(r => r.SpaceId).Distinct().Contains(s.Id))
+            .ToDictionaryAsync(s => s.Id, s => s.Key, ct).ConfigureAwait(false);
+        var results = new List<WikiTaskSearchResult>();
+        foreach (var task in rows)
+        {
+            if (!rightsCache.TryGetValue(task.SpaceId, out var spaceRights))
+            {
+                var spaceEntity = await db.Spaces.AsNoTracking().FirstAsync(s => s.Id == task.SpaceId, ct).ConfigureAwait(false);
+                spaceRights = await authz.GetSpaceRightsAsync(spaceEntity, ct).ConfigureAwait(false);
+                rightsCache[task.SpaceId] = spaceRights;
+            }
+
+            if (!TaskPermissionService.CanViewTask(grants, task, spaceRights, parents))
+            {
+                continue;
+            }
+
+            results.Add(new WikiTaskSearchResult(
+                task.Id,
+                TaskDisplayNumber.Format(task.Number),
+                task.SpaceId,
+                keyMap.GetValueOrDefault(task.SpaceId, string.Empty),
+                task.Title,
+                task.Status.ToString()));
+            if (results.Count >= MaxTaskHits)
+            {
+                break;
+            }
+        }
+
+        return results;
     }
 
     private async Task<HashSet<Guid>> ContentIdsMatchingCustomFieldsAsync(

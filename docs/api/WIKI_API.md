@@ -36,6 +36,9 @@ Paths under `/api/v1`, **tenant host only**, signed-in members (`AuthenticatedUs
 | GET | `/content/{id}/versions` | Version list (diff/restore: Phase 5) |
 | GET/PUT | `/content/{id}/restrictions` | `{view:[{subjectType, subjectId}], edit:[…]}`; View is inherited by descendants, Edit applies to the node; editors must stay included (`400 restriction.excludes_self`); space administrators may manage restrictions of pages they cannot read (recovery) |
 | POST | `/content/{id}/labels` | `{name}` → labels; `DELETE /content/{id}/labels/{name}` |
+| GET | `/content/{id}/confluence?probe=&token=` | Confluence link for migrated pages (`sourceSystem` starts with `confluence:`). `{sourceContentId, sourceSystem, confluenceUrl, latestImportedVersion?, remoteVersion?, hasWorkspaceToken, canSync, hasRemoteUpdate, remoteProbeFailed}`; `probe=true` calls Confluence when the workspace connection has a stored token (tenant admin saves it under Migration). `canSync` = stored token + Edit on the page. Optional `token` query is for emergencies only. `404 confluence.not_linked` when not linked |
+| POST | `/content/{id}/confluence/sync` | `{token?}` pulls the current Confluence version if newer than the latest imported source version (Edit on the page; workspace or request token). `{changed, versionsImported, remoteVersion, warnings[]}` |
+| POST | `/confluence/resolve-page` | `{pageUrl, token?}` → `{contentId, spaceKey, title, canonicalUrl}` for a Confluence URL when a linked Raavi page exists; `404 confluence.page_not_migrated` otherwise |
 
 ## Comments, watching, notifications (Phase 7a, ADR-024)
 
@@ -76,10 +79,10 @@ Errors: `task.transition_forbidden` (409), `task.transition_unknown` (400). Comp
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/spaces/{key}/tasks?status=&assignee=&archived=&limit=&after=` | View on the space; open first, then by priority/due (max 500). Plain **array** by default; with `limit` or `after` → `{ items, nextCursor, limit }`. `archived=true` includes soft-archived |
+| GET | `/spaces/{key}/tasks?status=&assignee=&archived=&category=&limit=&after=` | View on the space; open first, then by priority/due (max 500). `category` = task category id (includes descendants). Plain **array** by default; with `limit` or `after` → `{ items, nextCursor, limit }`. `archived=true` includes soft-archived |
 | GET | `/spaces/{key}/tasks/inbox?status=&sourceKind=Native\|Jira\|All&archived=` | Unified list rows `{ sourceKind, task?, external? }` (Jira from task links; default **Native** when omitted) |
 | GET | `/tasks/mine/inbox?status=&sourceKind=` | Assigned tasks across viewable spaces + linked Jira |
-| GET | `/spaces/{key}/tasks/board?status=&assignee=&priority=&dueBefore=&dueAfter=&q=&archived=` | Kanban columns from the latest published workflow; tasks match by **status key** across pinned versions; up to **50** cards per column + `total` + optional `nextCursor` |
+| GET | `/spaces/{key}/tasks/board?status=&assignee=&priority=&dueBefore=&dueAfter=&q=&archived=&category=` | Kanban columns from the latest published workflow; tasks match by **status key** across pinned versions; `category` filters by primary category subtree; up to **50** cards per column + `total` + optional `nextCursor` |
 | GET | `/spaces/{key}/tasks/timeline?from=&to=&status=&root=&archived=` | Gantt-lite tree for tasks overlapping the window (+ undated bucket); FS dependencies included; window ≤ **400** days |
 | GET | `/spaces/{key}/workload?from=&to=&bucket=week\|day&userIds=&archived=` | Per-member capacity vs allocated estimate share vs actual time; window ≤ **90** days (`Raavi:Tasks:Workload`) |
 | GET/PUT | `/tasks/{id}/allocations` | View / replace per-assignee minutes; PUT needs **If-Match** on the task. Errors: `task.allocation_exceeds_estimate`, `task.allocation_user_invalid`, `task.allocation_observer`, `task.allocation_no_estimate` |
@@ -91,7 +94,10 @@ Errors: `task.transition_forbidden` (409), `task.transition_unknown` (400). Comp
 | GET/POST | `/spaces/{key}/task-templates` | List / create templates (Edit on space) |
 | GET/PUT/DELETE | `/task-templates/{id}` | Template detail / update / remove |
 | POST | `/tasks/{id}/save-as-template` | Snapshot task into a new template (Edit) |
-| POST | `/spaces/{key}/tasks/from-template/{templateId}` | Create task + apply payload (optional title override) |
+| POST | `/tasks/{id}/push-microsoft-todo` | View on task; creates item in user's Microsoft To Do (Outlook calendar link with Tasks scope) |
+| GET | `/integrations/microsoft/todo/tasks` | Signed-in user's open To Do items (Outlook link required) |
+| GET | `/integrations/google/tasks` | Signed-in user's open Google Tasks (Google calendar link required) |
+| POST | `/spaces/{key}/tasks/from-template/{templateId}` | Create task + apply payload (title, dates, assignee, optional `primaryCategoryId`/`visibility` overrides). Payload may include `primaryCategoryId`, `visibility`, checklists, reminders, estimates |
 | POST | `/spaces/{key}/tasks/bulk` | Edit; `{operation, taskIds[]}` (≤32). `archive` \| `restore` \| `complete` \| `reopen` \| `transition` (with `toStatusId`/`transitionKey`) \| `priority` (with `priority`) |
 | DELETE | `/task-dependencies/{id}` | Edit |
 | POST | `/spaces/{key}/tasks` | `{title, notes?, assigneeId?, assignees?[{userId,role,isPrimary}], priority?, dueDate?, startDate?, parentTaskId?, estimates?, contentId?}`; Edit on an active space. Dual-write: `assigneeId` ↔ primary Responsible. Errors: `task.assignee_invalid`, `task.assignee_no_access`, `task.content_invalid`, `task.title_invalid`, `task.priority_invalid`, `task.parent_invalid`, `task.role_invalid` |
@@ -114,7 +120,10 @@ Errors: `task.transition_forbidden` (409), `task.transition_unknown` (400). Comp
 | GET/POST | `/tasks/{id}/comments?skip=&take=&sort=&includeDeleted=` | Paginated Raavi-doc comments; soft-deleted hidden unless `includeDeleted=true` (**Edit**). Mentions filtered to workspace members with View |
 | PUT/DELETE | `/task-comments/{id}` | Author (Comment) or Edit; **If-Match** on PUT; soft-delete cascades comment-linked attachments |
 | GET/POST | `/tasks/{id}/attachments` | List / multipart upload (sniff + size limit); View / Comment\|Edit |
-| GET/DELETE | `/task-attachments/{id}` | Download bytes (View) / soft-delete (owner or Edit); soft-deleted → 404 |
+| GET/DELETE | `/task-attachments/{id}` | Download bytes (View); images/PDF inline / soft-delete (owner or Edit); soft-deleted → 404 |
+| GET | `/task-attachments/{id}/preview` | Inline preview (image, SVG sandbox iframe, PDF, audio, video, text/json/xml) with sandbox CSP (View) |
+| GET | `/task-attachments/{id}/preview/office` | HTML preview for `.docx` / `.xlsx` / `.pptx` (≤25 MB; Excel: all sheets + worksheet drawings; Word/PPT: embedded raster images per slide; sanitized; View) |
+| GET | `/attachments/{id}/preview/office` | Same for page attachments (View) |
 | GET | `/tasks/{id}/watchers` · PUT `/tasks/{id}/watch` · POST `/tasks/{id}/watchers` | Watch state; add-watcher needs Edit + View on space for target |
 | GET | `/tasks/{id}/activity?limit=` | Task-scoped activity feed (View) |
 | GET/POST | `/tasks/{id}/time?userId=&from=&to=` | Time summary + entries; POST logs effort minutes. Summary includes `actualSpentMatchesEntries` (cache vs sum) |
@@ -179,6 +188,10 @@ Raavi owns Page–Issue relationships; Jira owns issue fields. Requires an enabl
 | POST | `/tasks/{taskId}/jira-links/{linkId}/refresh` | Refresh cached issue fields |
 | DELETE | `/tasks/{taskId}/jira-links/{linkId}` | Soft unlink |
 | GET | `/integrations/jira/issues/{connectorId}/{issueId}/pages` | Related pages the caller may View |
+| GET | `/integrations/jira/migrated-pages/resolve?sourceSystem=&sourceContentId=` | Confluence migration id → `{contentId, spaceKey, title, canonicalUrl}` when the caller may **View** the page; `404` if unknown or invisible |
+| GET | `/integrations/templar/migrated-pages/resolve` | Same map for Templar (`X-Templar-Api-Key`); no content ACL |
+| GET | `/integrations/templar/migrated-pages/resolve-by-url?url=&sourceSystem=` | Parse Confluence URL → Raavi page (integration) |
+| POST | `/integrations/templar/page-issue-links` | Templar: persist imported Jira link on a Raavi page after issue create (API key) |
 
 Request to the receiver: `POST` JSON `{id, type, occurredAt, tenant, data}` with ids only; headers `X-Raavi-Event`, `X-Raavi-Delivery` (event id), `X-Raavi-Signature: t=<unix>,v1=<hex(HMAC-SHA256(secret, "<t>.<body>"))>`. 2xx = delivered; 5xx/408/429/timeouts are retried by the outbox; other 4xx are final; 20 consecutive failures switch the webhook off. Global configuration (`sandbox/config/integrations.json`): `AllowedWebhookHosts` (empty = webhooks off), `TimeoutSeconds`. Errors: `webhook.name_invalid|url_invalid|host_not_allowed|host_forbidden|events_invalid|not_found|too_many`.
 
@@ -366,8 +379,8 @@ Occurrence DTO: `{eventId, spaceKey, spaceName, title, location, allDay, startDa
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/quick-find?q=&limit=` | Spaces and current content by title (full text: Phase 7) |
-| GET | `/search?q=&spaces=&page=&pageSize=&authorId=&updatedAfter=&updatedBefore=&contentType=&labels=&cf=` | View-filtered full text (OpenSearch when configured and no facets). Repeat `cf={fieldId}:{value}` for AND filters on page custom fields (exact match; Select values are option ids). Empty `q` is allowed when facets or `cf` are set. |
+| GET | `/quick-find?q=&limit=` | Spaces and current content by title; **tasks** by title, notes, `TASK-{n}` or plain number (visibility-filtered). Task objects include `categoryPath`. Full-text page body: Phase 7 / smart search. |
+| GET | `/search?q=&spaces=&page=&pageSize=&authorId=&updatedAfter=&updatedBefore=&contentType=&labels=&cf=&taskCategory=` | View-filtered full text (OpenSearch when configured and no facets). Repeat `cf={fieldId}:{value}` for AND filters on page custom fields (exact match; Select values are option ids). `taskCategory` filters the task hit list to the category subtree (`PrimaryCategoryId`). Empty `q` is allowed when facets, `cf`, or `taskCategory` are set. Task hits also match `TASK-{n}` or plain display numbers. |
 | GET | `/labels?prefix=` | Labels used on at least one page the caller can view (legacy string list) |
 | GET | `/labels/{slug}` | Label detail (displayName, children, related, usageCount, aliases) |
 | GET | `/labels/search?tags=&tagMode=any\|all&includeDescendants=&spaceKey=&skip=&take=` | Multi-label page search → `{items,total}` (view-filtered) |
@@ -395,9 +408,14 @@ Requires `rights.canAdminister` on the space (404 if not).
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/spaces/{key}/public-portal` | Portal shell: `enabled`, branding fields, chrome toggles, `portalRevision`, `tenantFeatureEnabled` |
-| PUT | `/spaces/{key}/public-portal` | Same body as GET fields (except revision timestamps); enabling does **not** publish pages; `homePageContentId` must be an explicit public page when portal is on |
+| PUT | `/spaces/{key}/public-portal` | Same body as GET fields (except revision timestamps) incl. `seoSiteName`, `defaultOgImageUrl`; enabling does **not** publish pages; `homePageContentId` must be an explicit public page when portal is on |
 | GET | `/spaces/{key}/public-pages` | Matrix: wiki publish state, `isPublic`, `allowSearchIndexing`, `viewRestrictionsBlockPublic`, meta |
-| PUT | `/content/{id}/public-settings` | `{isPublic, allowSearchIndexing, metaDescription}`; `400 public_docs.wiki_not_published` without `CurrentVersionId`; `400 public_docs.restrictions_block` when view restrictions exist |
+| GET | `/content/{id}/seo` | Per-page SEO (any wiki page; `canEdit`); `suggestedMetaDescription`, `defaultCanonicalPath`, quality hints (`titleLength`, `titleLong`, `descriptionLength`, `descriptionShort`, `descriptionLong`, `imagesMissingAlt`) |
+| PUT | `/content/{id}/seo` | `{seoTitle, metaDescription, canonicalUrl, ogImageUrl, robotsNoArchive}` (absolute https URLs); does not toggle public access |
+| GET | `/content/{id}/highlights` | Personal read highlights (text-quote selectors; not stored in page JSON) |
+| PUT | `/content/{id}/highlights` | Replace `{items: [{id, color, exact, prefix, suffix, savedAtVersionId?, createdAt}]}`; requires view on page (draft or published) |
+| POST | `/me/highlights/merge-guest` | After sign-in, merges rows keyed by `raavi_hl_guest` cookie into the member account (viewable pages only); `{pagesMerged, highlightsAdded}`; no cookie → zeros |
+| PUT | `/content/{id}/public-settings` | `{isPublic, allowSearchIndexing, metaDescription, seoTitle?, canonicalUrl?, ogImageUrl?, robotsNoArchive?}`; `400 public_docs.wiki_not_published` without `CurrentVersionId`; `400 public_docs.restrictions_block` when view restrictions exist |
 | POST | `/spaces/{key}/public-portal/preview-token` | `{contentId}` → `{token, expiresAt}` HMAC preview (same signing key as attachment tokens) |
 
 Outbox: `wiki.public.portal_updated`, `wiki.public.page_published`, `wiki.public.page_unpublished`.
@@ -411,13 +429,16 @@ Prefix `/api/v1/public/docs`. No session. **404** for wrong tenant, disabled fea
 | GET | `/spaces` | Spaces with portal enabled |
 | GET | `/spaces/{spaceKey}` | Portal chrome + `portalRevision` (`ETag`) |
 | GET | `/spaces/{spaceKey}/navigation` | Tree of explicitly public pages only |
-| GET | `/spaces/{spaceKey}/pages/{slug}` | Title, Raavi JSON body (`CurrentVersionId`), breadcrumbs, `attachmentTokens`, meta; optional `?previewToken=` (member preview; `isPreview: true`) |
+| GET | `/spaces/{spaceKey}/pages/{slug}` | Title, Raavi JSON body (`CurrentVersionId`), breadcrumbs, `attachmentTokens`, `meta`, `seo` (resolved OG/canonical); optional `?previewToken=` (member preview; `isPreview: true`) |
+| GET | `/spaces/{spaceKey}/pages/{slug}/html` | Full HTML document (SSR) for crawlers |
+| GET/PUT | `/spaces/{spaceKey}/pages/{slug}/highlights` | Anonymous guest highlights (`raavi_hl_guest` cookie); same body as member highlights |
 | HEAD | same | `ETag`: version + portal + settings revision |
 | GET | `/attachments/{token}` | HMAC attachment stream; `?disposition=attachment` for download |
 | GET | `/spaces/{spaceKey}/search?q=&limit=` | SQL search over public corpus only; `Cache-Control: private` |
-| GET | `/robots.txt` | Plain text crawl policy |
-| GET | `/spaces/{spaceKey}/sitemap.xml` | Public + `allowSearchIndexing` pages only |
+| GET | `/robots.txt` | Plain text crawl policy (`Sitemap:` line, optional `Raavi:PublicDocumentation:RobotsDisallowPaths`) |
+| GET | `/sitemap.xml` | Sitemap index (per-space sitemaps) |
+| GET | `/spaces/{spaceKey}/sitemap.xml` | Space landing (when portal enabled) + public indexable pages |
 
-SPA routes: `/docs`, `/docs/{spaceKey}`, `/docs/{spaceKey}/{slug}` (`meta.bare`, no AppShell).
+SSR (document HTML): `GET|HEAD /docs/{spaceKey}/{slug}` and `GET|HEAD /p/{spaceKey}/{slug}` on the **tenant host** (IIS `web.config` and Vite dev forward these document navigations to the API; canonical URLs remain `/docs/...`). Also `GET /spaces/{spaceKey}/pages/{slug}/html`. SPA client routes: `/docs`, `/docs/{spaceKey}`, `/docs/{spaceKey}/{slug}` (`meta.bare`, no AppShell); `/p/...` redirects client-side to `public-docs-page` after first load.
 
 Config: `Raavi:PublicDocumentation:*` in sandbox config; `AttachmentSigningKey` via env `RAAVI_Raavi__PublicDocumentation__AttachmentSigningKey` (required for attachment + preview tokens).

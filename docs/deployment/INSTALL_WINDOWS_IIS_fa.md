@@ -160,7 +160,7 @@ $a = "$env:windir\System32\inetsrv\appcmd.exe"
 
 ۲. **Site** با نام `RaaviWeb`: مسیر فیزیکی `D:\Raavi\web`، bindingهای https برای `admin.example.com` و `*.example.com` با گواهی wildcard. pool با No Managed Code کافی است.
 
-۳. فایل `D:\Raavi\web\web.config` (همراه بسته و با منبع `deployment/iis/web.config`) بقیهٔ کار را می‌کند: مسیرهای `api/`، `hubs/` و `health/` را به `http://127.0.0.1:5180` می‌فرستد، برای هر آدرس دیگری که فایل نیست `index.html` می‌دهد، Content-Security-Policy را می‌گذارد و فقط فایل‌های هش‌دارِ پوشهٔ `assets/` را cache می‌کند. مسیر `/internal/*` **عمداً** پروکسی نمی‌شود. اگر API روی آدرس دیگری گوش می‌دهد، دو URL داخل همین فایل را عوض کنید (و بعد از هر ارتقا دوباره اعمالش کنید).
+۳. فایل `D:\Raavi\web\web.config` (همراه بسته و با منبع `deployment/iis/web.config`) بقیهٔ کار را می‌کند: مسیرهای `api/`، `hubs/` و `health/` را به `http://127.0.0.1:5180` می‌فرستد؛ درخواست‌های **GET/HEAD** روی `/docs/{فضا}/{صفحه}` و `/p/{فضا}/{صفحه}` را برای HTML عمومی (سئو) هم به API می‌فرستد؛ برای هر آدرس دیگری که فایل نیست `index.html` می‌دهد؛ Content-Security-Policy را می‌گذارد و فقط فایل‌های هش‌دارِ پوشهٔ `assets/` را cache می‌کند. مسیر `/internal/*` **عمداً** پروکسی نمی‌شود. اگر API روی آدرس دیگری گوش می‌دهد، URLهای پروکسی داخل همین فایل را عوض کنید (و بعد از هر ارتقا دوباره اعمالش کنید).
 
 ۴. هیچ‌وقت `sandbox\` را داخل پوشهٔ وب نگذارید؛ برنامه اگر داخل ریشهٔ وب باشد شروع نمی‌شود.
 

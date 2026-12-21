@@ -75,6 +75,15 @@ public static class WikiEndpoints
         g.MapPost("/spaces/{key}/confluence-import", async (string key, ConfluenceImportPageRequest body, Guid? parentId, ConfluencePageImportService svc, CancellationToken ct) =>
             (await svc.ImportAsync(key, parentId, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
+        g.MapGet("/content/{id:guid}/confluence", async (Guid id, bool probe, string? token, ConfluencePageSyncService svc, CancellationToken ct) =>
+            (await svc.GetLinkAsync(id, probe, token, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPost("/content/{id:guid}/confluence/sync", async (Guid id, ConfluencePageSyncRequest body, ConfluencePageSyncService svc, CancellationToken ct) =>
+            (await svc.SyncAsync(id, body.Token, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPost("/confluence/resolve-page", async (ResolveConfluencePageRequest body, ConfluencePageSyncService svc, CancellationToken ct) =>
+            (await svc.ResolveByUrlAsync(body.PageUrl, body.Token, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
         g.MapPost("/spaces/{key}/file-import", async (string key, IFormFile file, Guid? parentId, FilePageImportService svc, CancellationToken ct) =>
             {
                 await using var stream = file.OpenReadStream();
@@ -289,6 +298,7 @@ public static class WikiEndpoints
             string? contentType,
             string? labels,
             [Microsoft.AspNetCore.Mvc.FromQuery(Name = "cf")] string[]? customFields,
+            Guid? taskCategory,
             WikiSearchService svc,
             CancellationToken ct) =>
         {
@@ -301,7 +311,7 @@ public static class WikiEndpoints
                 facets = new SearchFacets(authorId, updatedAfter, updatedBefore, contentType, labelList, cf);
             }
 
-            return Results.Ok(await svc.SearchAsync(q ?? string.Empty, spaceList, page ?? 1, pageSize ?? 20, facets, ct).ConfigureAwait(false));
+            return Results.Ok(await svc.SearchAsync(q ?? string.Empty, spaceList, page ?? 1, pageSize ?? 20, facets, taskCategory, ct).ConfigureAwait(false));
         });
 
         static IReadOnlyList<CustomFieldFilter>? ParseCustomFieldFilters(string[]? raw)
@@ -463,9 +473,10 @@ public static class WikiEndpoints
             var file = result.Value;
             http.Response.Headers.CacheControl = "private, max-age=300";
             http.Response.Headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'; sandbox";
-            return file.Inline
+            var inline = Domain.Attachment.SupportsInlineBrowserDisplay(file.MediaType);
+            return inline
                 ? Results.File(file.Data, file.MediaType, entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue('"' + file.Sha256 + '"'))
-                : Results.File(file.Data, file.MediaType == "application/pdf" ? file.MediaType : "application/octet-stream", fileDownloadName: file.FileName);
+                : Results.File(file.Data, "application/octet-stream", fileDownloadName: file.FileName);
         });
 
         // Preview: always serves inline (images/PDFs are viewable in browser).
@@ -480,10 +491,27 @@ public static class WikiEndpoints
             var file = result.Value;
             http.Response.Headers.CacheControl = "private, max-age=600";
             http.Response.Headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'; sandbox";
-            var serveType = file.MediaType is "application/pdf" || file.MediaType.StartsWith("image/", StringComparison.Ordinal)
-                ? file.MediaType
-                : "application/octet-stream";
+            var serveType = Domain.Attachment.GetPreviewServeType(file.MediaType);
             return Results.File(file.Data, serveType, entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue('"' + file.Sha256 + '"'));
+        });
+        g.MapGet("/attachments/{id:guid}/preview/office", async (Guid id, AttachmentService svc, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await svc.DownloadAsync(id, ct).ConfigureAwait(false);
+            if (!result.IsSuccess)
+            {
+                return result.Error!.ToProblem();
+            }
+
+            var file = result.Value;
+            var html = OfficeAttachmentPreview.RenderHtml(file.Data, file.FileName);
+            if (!html.IsSuccess)
+            {
+                return html.Error!.ToProblem();
+            }
+
+            http.Response.Headers.CacheControl = "private, max-age=300";
+            http.Response.Headers.ContentSecurityPolicy = OfficeAttachmentPreview.PreviewContentSecurityPolicy;
+            return Results.Content(html.Value, "text/html; charset=utf-8");
         });
 
         // Quota: how many bytes the tenant has used and the configured limit.
@@ -637,6 +665,22 @@ public static class WikiEndpoints
         g.MapPut("/me/favorite-pages/merge", async (MergeFavoritePagesRequest body, PageFavoriteService svc, CancellationToken ct) =>
             (await svc.MergeFromClientAsync(body.ContentIds ?? [], ct).ConfigureAwait(false)).ToHttp(n => Results.Ok(new { merged = n })));
 
+        g.MapGet("/content/{id:guid}/highlights", async (Guid id, PageHighlightService svc, CancellationToken ct) =>
+            (await svc.GetForMemberAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPut("/content/{id:guid}/highlights", async (Guid id, PutPageHighlightsRequest body, PageHighlightService svc, CancellationToken ct) =>
+            (await svc.ReplaceForMemberAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPost("/me/highlights/merge-guest", async (PageHighlightService svc, HttpContext http, CancellationToken ct) =>
+        {
+            if (!GuestHighlightCookie.TryRead(http, out var guestId))
+            {
+                return Results.Ok(new MergeGuestHighlightsResultDto(0, 0));
+            }
+
+            return (await svc.MergeGuestAsync(guestId, ct).ConfigureAwait(false)).ToHttp(Results.Ok);
+        });
+
         // ── Templates ──────────────────────────────────────────────────────────────────────────
         g.MapGet("/templates", async (TemplateService svc, CancellationToken ct) => Results.Ok(await svc.ListGlobalAsync(ct).ConfigureAwait(false)));
 
@@ -673,6 +717,12 @@ public static class WikiEndpoints
 
         g.MapPut("/content/{id:guid}/public-settings", async (Guid id, UpdatePagePublicSettingsRequest body, PublicDocumentationAdminService svc, CancellationToken ct) =>
             (await svc.UpdatePageSettingsAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapGet("/content/{id:guid}/seo", async (Guid id, PublicDocumentationAdminService svc, CancellationToken ct) =>
+            (await svc.GetPageSeoAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        g.MapPut("/content/{id:guid}/seo", async (Guid id, UpdatePageSeoRequest body, PublicDocumentationAdminService svc, CancellationToken ct) =>
+            (await svc.UpdatePageSeoAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
         g.MapPost("/spaces/{key}/public-portal/preview-token", async (string key, CreatePublicPreviewTokenRequest body, PublicDocumentationAdminService svc, CancellationToken ct) =>
             (await svc.CreatePreviewTokenAsync(key, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));

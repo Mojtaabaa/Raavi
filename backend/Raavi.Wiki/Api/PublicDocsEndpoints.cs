@@ -40,6 +40,23 @@ public static class PublicDocsEndpoints
                 return Results.Ok(dto);
             }));
 
+        g.MapGet("/spaces/{spaceKey}/pages/{slug}/html", async (
+                string spaceKey,
+                string slug,
+                string? previewToken,
+                PublicDocumentationHtmlService html,
+                HttpContext http,
+                CancellationToken ct) =>
+            {
+                var origin = $"{http.Request.Scheme}://{http.Request.Host}";
+                var pathBase = http.Request.PathBase.Value ?? string.Empty;
+                return (await html.RenderPageHtmlAsync(spaceKey, slug, previewToken, origin, pathBase, ct).ConfigureAwait(false)).ToHttp(body =>
+                {
+                    http.Response.Headers.CacheControl = "public, max-age=60";
+                    return Results.Content(body, "text/html; charset=utf-8");
+                });
+            });
+
         g.MapGet("/attachments/{token}", async (string token, PublicAttachmentTokenService svc, HttpContext http, CancellationToken ct) =>
         {
             var result = await svc.DownloadAsync(token, ct).ConfigureAwait(false);
@@ -57,11 +74,18 @@ public static class PublicDocsEndpoints
                 : Results.File(file.Data, file.MediaType == "application/pdf" ? file.MediaType : "application/octet-stream", fileDownloadName: file.FileName);
         });
 
-        g.MapGet("/robots.txt", async (PublicDocumentationService svc, CancellationToken ct) =>
-            Results.Text(await svc.BuildRobotsTxtAsync(ct).ConfigureAwait(false), "text/plain; charset=utf-8"));
+        g.MapGet("/robots.txt", async (PublicDocumentationService svc, HttpContext http, CancellationToken ct) =>
+            Results.Text(await svc.BuildRobotsTxtAsync(PublicDocsApiBase(http), ct).ConfigureAwait(false), "text/plain; charset=utf-8"));
+
+        g.MapGet("/sitemap.xml", async (PublicDocumentationService svc, HttpContext http, CancellationToken ct) =>
+            (await svc.BuildSitemapIndexXmlAsync(PublicDocsApiBase(http), ct).ConfigureAwait(false)).ToHttp(xml =>
+            {
+                http.Response.Headers.CacheControl = "public, max-age=300";
+                return Results.Content(xml, "application/xml; charset=utf-8");
+            }));
 
         g.MapGet("/spaces/{spaceKey}/sitemap.xml", async (string spaceKey, PublicDocumentationService svc, HttpContext http, CancellationToken ct) =>
-            (await svc.BuildSitemapXmlAsync(spaceKey, $"{http.Request.Scheme}://{http.Request.Host}{http.Request.PathBase}", ct).ConfigureAwait(false)).ToHttp(xml =>
+            (await svc.BuildSitemapXmlAsync(spaceKey, SpaDocsBase(http), ct).ConfigureAwait(false)).ToHttp(xml =>
             {
                 http.Response.Headers.CacheControl = "public, max-age=300";
                 return Results.Content(xml, "application/xml; charset=utf-8");
@@ -73,6 +97,18 @@ public static class PublicDocsEndpoints
                 http.Response.Headers.CacheControl = "private, no-store";
                 return Results.Ok(dto);
             }));
+
+        g.MapGet("/spaces/{spaceKey}/pages/{slug}/highlights", async (string spaceKey, string slug, PageHighlightService highlights, HttpContext http, CancellationToken ct) =>
+        {
+            var guestId = GuestHighlightCookie.Ensure(http);
+            return (await highlights.GetForPublicGuestAsync(spaceKey, slug, guestId, ct).ConfigureAwait(false)).ToHttp(Results.Ok);
+        });
+
+        g.MapPut("/spaces/{spaceKey}/pages/{slug}/highlights", async (string spaceKey, string slug, PutPageHighlightsRequest body, PageHighlightService highlights, HttpContext http, CancellationToken ct) =>
+        {
+            var guestId = GuestHighlightCookie.Ensure(http);
+            return (await highlights.ReplaceForPublicGuestAsync(spaceKey, slug, guestId, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok);
+        });
 
         g.MapMethods("/spaces/{spaceKey}/pages/{slug}", ["HEAD"], async (string spaceKey, string slug, PublicDocumentationService svc, HttpContext http, CancellationToken ct) =>
         {
@@ -86,4 +122,10 @@ public static class PublicDocsEndpoints
             return Results.Ok();
         });
     }
+
+    private static string PublicDocsApiBase(HttpContext http) =>
+        $"{http.Request.Scheme}://{http.Request.Host}{http.Request.PathBase}/api/v1/public/docs";
+
+    private static string SpaDocsBase(HttpContext http) =>
+        $"{http.Request.Scheme}://{http.Request.Host}{http.Request.PathBase}";
 }

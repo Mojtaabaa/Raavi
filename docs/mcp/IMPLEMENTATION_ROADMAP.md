@@ -18,7 +18,7 @@ Aligned with the implementation prompt; status as of 2026-11-28.
 | **8** | Wiki custom fields + comment + append agent ops | **Done** (2026-12-06) |
 | **9** | Read composites (My Day, EKOS page, prompt render bundle) | **Done** (2026-12-07) — [PHASE_9_IMPLEMENTATION_REPORT.md](PHASE_9_IMPLEMENTATION_REPORT.md) |
 | **10** | Publish + page restrictions agent ops | **Done** (2026-12-07) — [PHASE_10_IMPLEMENTATION_REPORT.md](PHASE_10_IMPLEMENTATION_REPORT.md) |
-| **11** | MCP OAuth (remote HTTP) | **Planned** — [PHASE_11_IMPLEMENTATION_PLAN.md](PHASE_11_IMPLEMENTATION_PLAN.md); ADR-060 addendum |
+| **11** | MCP OAuth (remote HTTP) | **11a–11b done** — [PHASE_11A_IMPLEMENTATION_REPORT.md](PHASE_11A_IMPLEMENTATION_REPORT.md), [PHASE_11B_IMPLEMENTATION_REPORT.md](PHASE_11B_IMPLEMENTATION_REPORT.md); **11c–11f** in [PHASE_11_IMPLEMENTATION_PLAN.md](PHASE_11_IMPLEMENTATION_PLAN.md) |
 
 ## Backlog (not scheduled)
 

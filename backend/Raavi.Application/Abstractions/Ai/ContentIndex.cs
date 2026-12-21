@@ -59,3 +59,34 @@ public interface IDiscoveryContentFilter
 {
     Task<IReadOnlySet<Guid>> FilterAsync(IReadOnlyCollection<Guid> contentIds, DiscoveryContentFilter filter, CancellationToken cancellationToken);
 }
+
+/// <summary>Non-archived task identity for smart-search indexing (Wiki module; index job only).</summary>
+public sealed record IndexableTaskVersion(Guid TaskId, Guid SpaceId, int Revision, DateTimeOffset UpdatedAt);
+
+/// <summary>Task plain text for the smart-search index.</summary>
+public sealed record IndexableTask(Guid TaskId, Guid SpaceId, int Revision, string DisplayNumber, string Title, string SpaceKey, string Text, DateTimeOffset UpdatedAt);
+
+/// <summary>Lists active tasks for embedding/keyword chunks (no user context).</summary>
+public interface ITaskIndexSource
+{
+    Task<IReadOnlyList<IndexableTaskVersion>> ListActiveAsync(int skip, int take, CancellationToken cancellationToken);
+
+    Task<IndexableTask?> ReadAsync(Guid taskId, CancellationToken cancellationToken);
+}
+
+/// <summary>Query-time task visibility for smart search (current user).</summary>
+public interface IViewableTaskFilter
+{
+    Task<IReadOnlySet<Guid>> FilterAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken);
+
+    /// <summary>Keeps tasks whose primary category is in the subtree (including root).</summary>
+    Task<IReadOnlySet<Guid>> FilterByCategorySubtreeAsync(IReadOnlyCollection<Guid> taskIds, Guid rootCategoryId, CancellationToken cancellationToken);
+}
+
+/// <summary>Which hit kinds smart search returns (default: pages and tasks when page facets are empty).</summary>
+public enum SmartSearchScope
+{
+    All,
+    Pages,
+    Tasks,
+}

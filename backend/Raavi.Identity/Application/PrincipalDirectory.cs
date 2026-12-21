@@ -170,9 +170,11 @@ public sealed class PrincipalDirectory(IdentityDbContext db, MembershipService m
 
         var users = await (from m in db.Members.AsNoTracking()
                            join u in db.Users.AsNoTracking() on m.UserId equals u.Id
+                           join a in db.Avatars.AsNoTracking() on u.Id equals a.UserId into avatars
+                           from a in avatars.DefaultIfEmpty()
                            where m.Status == MembershipStatus.Active && (u.DisplayName.Contains(q) || (u.Email != null && u.Email.Contains(q)))
                            orderby u.DisplayName
-                           select new DirectoryEntry(DirectoryEntryKind.User, u.Id, u.DisplayName, u.Email))
+                           select new DirectoryEntry(DirectoryEntryKind.User, u.Id, u.DisplayName, u.Email, a != null ? a.Version : (int?)null))
             .Take(take).ToListAsync(cancellationToken).ConfigureAwait(false);
         var groups = await db.Groups.AsNoTracking().Where(g => g.Name.Contains(q)).OrderBy(g => g.Name)
             .Select(g => new DirectoryEntry(DirectoryEntryKind.Group, g.Id, g.Name, g.Description))

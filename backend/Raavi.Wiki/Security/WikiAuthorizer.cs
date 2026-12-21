@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Content;
 using Raavi.Application.Abstractions.Identity;
+using Raavi.Wiki.Application;
 using Raavi.Wiki.Domain;
 using Raavi.Wiki.Persistence;
 
@@ -48,7 +49,12 @@ public sealed class WikiActor(ICurrentUser currentUser)
 /// Content-scope grants apply to Edit/Comment after space grants and restrictions. Shared links use a separate anonymous endpoint.
 /// Not yet: role subjects, anonymous membership principal, EffectiveViewAcl materialization.
 /// </summary>
-public sealed class WikiAuthorizer(WikiDbContext db, IPrincipalDirectory directory, WikiActor currentUser, IContentProviderRegistry providers) : IPermissionEvaluator
+public sealed class WikiAuthorizer(
+    WikiDbContext db,
+    IPrincipalDirectory directory,
+    WikiActor currentUser,
+    IContentProviderRegistry providers,
+    ITaskCategoryAuthorization taskCategoryAuthorization) : IPermissionEvaluator
 {
     /// <summary>Actions that may be granted on a space.</summary>
     public static readonly PermissionAction[] SpaceActions =
@@ -345,6 +351,16 @@ public sealed class WikiAuthorizer(WikiDbContext db, IPrincipalDirectory directo
                     _ => spaceRights.Can(action),
                 };
                 return ok ? AuthorizationDecision.Allow() : AuthorizationDecision.Deny("forbidden");
+            }
+
+            case PermissionScope.TaskCategory:
+            {
+                if (resource.TaskCategoryId is not { } categoryId)
+                {
+                    return AuthorizationDecision.Deny("not_found");
+                }
+
+                return await taskCategoryAuthorization.AuthorizeAsync(categoryId, action, cancellationToken).ConfigureAwait(false);
             }
 
             default:

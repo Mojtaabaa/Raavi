@@ -5,7 +5,7 @@
       "Session": {
         "CookieName": "__Host-raavi",
         "IdleTimeoutMinutes": 60,
-        "AbsoluteTimeoutHours": 12,
+        "AbsoluteTimeoutHours": 168,
         "SameSite": "Lax"
       },
       "Local": {

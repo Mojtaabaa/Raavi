@@ -27,6 +27,7 @@ import { useLocaleStore } from '@/stores/locale'
 import MigrationReportPanel from './MigrationReportPanel.vue'
 import Steps from 'primevue/steps'
 import { keyMapSuggestionLines, mergeKeyMapText } from '@/core/api/migrationKeyMap'
+import { TECHNICAL_HELP_PATH } from '@/app/helpUrls'
 
 const { t, te } = useI18n()
 const toast = useToast()
@@ -217,6 +218,9 @@ async function load() {
 async function show(job: MigrationJob, resetDetail = true) {
   const finishedNow = selected.value && isActive(selected.value.status) && !isActive(job.status)
   selected.value = job
+  if (finishedNow && job.mode === 'DeltaExecute' && job.status === 'Completed') {
+    void loadConnection()
+  }
   if (resetDetail) {
     report.value = null
     events.value = []
@@ -434,6 +438,9 @@ onBeforeUnmount(() => {
       <section class="sync" data-testid="confluence-sync">
         <h3>{{ t('migration.sync.title') }}</h3>
         <p class="muted">{{ t('migration.sync.intro') }}</p>
+        <p class="muted small">
+          <a class="sync-doc-link" :href="`${TECHNICAL_HELP_PATH}#confluence`" target="_blank" rel="noopener">{{ t('migration.sync.technicalGuide') }}</a>
+        </p>
         <p v-if="connLastDeltaSync" class="muted small">{{ t('migration.sync.lastAt', { time: when(connLastDeltaSync) }) }}</p>
         <p v-else class="muted small">{{ t('migration.sync.never') }}</p>
         <label for="sync-spaces">{{ t('migration.spaces') }}</label>
@@ -635,6 +642,7 @@ fieldset { border: 1px solid var(--raavi-border); border-radius: var(--raavi-rad
 .sync { display: grid; gap: var(--raavi-space-2); margin-block-start: var(--raavi-space-3); padding-block-start: var(--raavi-space-3); border-block-start: 1px solid var(--raavi-border); max-inline-size: 28rem; }
 .sync h3 { margin: 0; font-size: 1rem; }
 .sync-actions { display: flex; gap: var(--raavi-space-2); flex-wrap: wrap; }
+.sync-doc-link { color: var(--raavi-link); }
 .wide { inline-size: 100%; }
 .wizard-steps { margin-block-end: var(--raavi-space-3); }
 .wizard-nav { display: flex; gap: var(--raavi-space-2); flex-wrap: wrap; justify-content: flex-end; margin-block-start: var(--raavi-space-2); }

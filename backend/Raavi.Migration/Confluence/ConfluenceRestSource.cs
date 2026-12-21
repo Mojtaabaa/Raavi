@@ -248,7 +248,7 @@ public sealed class ConfluenceRestSource : IConfluenceSourceProvider, IDisposabl
     public async Task<SourcePageContent> GetCurrentPageByIdAsync(string sourceContentId, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceContentId);
-        using var doc = await GetAsync($"rest/api/content/{Uri.EscapeDataString(sourceContentId)}?expand=body.storage,space", cancellationToken).ConfigureAwait(false);
+        using var doc = await GetAsync($"rest/api/content/{Uri.EscapeDataString(sourceContentId)}?expand=body.storage,space,version", cancellationToken).ConfigureAwait(false);
         return ReadPageContent(doc.RootElement, sourceContentId);
     }
 
@@ -256,7 +256,7 @@ public sealed class ConfluenceRestSource : IConfluenceSourceProvider, IDisposabl
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(spaceKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
-        var path = $"rest/api/content?spaceKey={Uri.EscapeDataString(spaceKey)}&title={Uri.EscapeDataString(title)}&expand=body.storage,space";
+        var path = $"rest/api/content?spaceKey={Uri.EscapeDataString(spaceKey)}&title={Uri.EscapeDataString(title)}&expand=body.storage,space,version";
         using var doc = await GetAsync(path, cancellationToken).ConfigureAwait(false);
         var results = doc.RootElement.GetProperty("results");
         if (results.GetArrayLength() == 0)
@@ -274,7 +274,8 @@ public sealed class ConfluenceRestSource : IConfluenceSourceProvider, IDisposabl
             : string.Empty;
         var spaceKey = root.TryGetProperty("space", out var sp) && sp.TryGetProperty("key", out var sk) ? sk.GetString() ?? string.Empty : string.Empty;
         var title = root.GetProperty("title").GetString() ?? string.Empty;
-        return new SourcePageContent(sourceContentId, spaceKey, title, body);
+        var version = root.TryGetProperty("version", out var ver) && ver.TryGetProperty("number", out var num) ? num.GetInt32() : 0;
+        return new SourcePageContent(sourceContentId, spaceKey, title, body, version);
     }
 
     public async IAsyncEnumerable<SourceVersion> StreamVersionsAsync(string sourceContentId, [EnumeratorCancellation] CancellationToken cancellationToken, IReadOnlySet<int>? skip = null)

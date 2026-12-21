@@ -160,6 +160,12 @@ public static class CalendarEndpoints
         g.MapDelete("/calendar/connections/{provider}", async (string provider, PersonalCalendarService svc, CancellationToken ct) =>
             (await svc.DisconnectAsync(provider, ct).ConfigureAwait(false)).ToHttp());
 
+        g.MapGet("/integrations/google/tasks", async (GoogleTasksService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListMineAsync(ct).ConfigureAwait(false)));
+
+        g.MapGet("/integrations/microsoft/todo/tasks", async (MicrosoftTodoService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListMineAsync(ct).ConfigureAwait(false)));
+
         g.MapPost("/calendar/scheduling-assistant", async (SchedulingRequest body, SchedulingAssistant svc, CancellationToken ct) =>
             (await svc.FindSlotsAsync(body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
     }

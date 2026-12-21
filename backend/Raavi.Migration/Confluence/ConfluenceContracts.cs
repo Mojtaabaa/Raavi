@@ -29,7 +29,7 @@ public sealed record SourceSpace(string Key, string Name, string? Description, D
 public sealed record SourcePage(string SourceContentId, string SpaceKey, string Title, string? ParentSourceContentId, int Position, int CurrentVersionNumber, IReadOnlyList<string> Labels, string ContentType = "page");
 
 /// <summary>Current body of one page (single-page import).</summary>
-public sealed record SourcePageContent(string SourceContentId, string SpaceKey, string Title, string StorageFormatBody);
+public sealed record SourcePageContent(string SourceContentId, string SpaceKey, string Title, string StorageFormatBody, int VersionNumber);
 
 /// <summary>One historical version of a page. <see cref="AuthorKey"/> is the source user key/username; never an invented user.</summary>
 public sealed record SourceVersion(

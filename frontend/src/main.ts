@@ -3,8 +3,9 @@ import { createPinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import ToastService from 'primevue/toastservice'
 import ConfirmationService from 'primevue/confirmationservice'
+import Tooltip from 'primevue/tooltip'
 import 'vazirmatn/Vazirmatn-Variable-font-face.css'
-import '@fontsource-variable/inter'
+import '@fontsource-variable/inter/wght.css'
 import 'primeicons/primeicons.css'
 import '@/core/theme/tokens.css'
 import App from '@/app/App.vue'
@@ -32,6 +33,7 @@ app.use(PrimeVue, {
 })
 app.use(ToastService)
 app.use(ConfirmationService)
+app.directive('tooltip', Tooltip)
 
 installErrorReporter()
 app.config.errorHandler = (err, _instance, info) => {

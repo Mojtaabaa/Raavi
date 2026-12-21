@@ -26,6 +26,8 @@ import MoveDialog from '../components/MoveDialog.vue'
 import RestrictionsDialog from '../components/RestrictionsDialog.vue'
 import ContentGrantsDialog from '../components/ContentGrantsDialog.vue'
 import ShareLinksDialog from '../components/ShareLinksDialog.vue'
+import PageSeoDialog from '../components/PageSeoDialog.vue'
+import { applyMemberPageHead } from '@/modules/public-docs/applyPublicPageHead'
 import { useSpaceContext } from '../spaceContext'
 import { useCrumbsStore } from '@/stores/crumbs'
 import { spaceTrail } from '@/core/navigation/trail'
@@ -48,6 +50,11 @@ import { textToDoc } from '@/core/api/prompts'
 import { commentsApi } from '@/core/api/comments'
 import CollectionPickerDialog from '../components/CollectionPickerDialog.vue'
 import type { AnchorHighlight, TextQuote } from '@/modules/editor/extensions/commentAnchors'
+import type { HighlightColor } from '@/modules/editor/extensions/personalHighlights'
+import { usePersonalHighlights } from '../composables/usePersonalHighlights'
+import PersonalHighlightButtons from '../components/PersonalHighlightButtons.vue'
+import PersonalHighlightsPanel from '../components/PersonalHighlightsPanel.vue'
+import ConfluencePagePanel from '../components/ConfluencePagePanel.vue'
 
 const { t, te } = useI18n()
 const route = useRoute()
@@ -73,6 +80,7 @@ const moveOpen = ref(false)
 const restrictOpen = ref(false)
 const grantsOpen = ref(false)
 const shareOpen = ref(false)
+const seoOpen = ref(false)
 const newLabel = ref('')
 const labelSuggestions = ref<string[]>([])
 const pageLabelSuggestions = ref<{ slug: string; displayName: string; source: string }[]>([])
@@ -112,6 +120,59 @@ function onQuote(q: TextQuote | null) {
 const promptsOpen = ref(false)
 const handoffOpen = ref(false)
 const documentBodyRef = ref<InstanceType<typeof DocumentBody> | null>(null)
+
+const highlightContentId = computed(() => (page.value?.contentType === 'page' ? page.value.id : null))
+const {
+  items: personalHighlightItems,
+  addFromQuote: addPersonalHighlightFromQuote,
+  remove: removePersonalHighlight,
+  clearAll: clearPersonalHighlights,
+  removeOrphans: removePersonalHighlightOrphans,
+} = usePersonalHighlights({ contentId: highlightContentId, versionId: computed(() => null) })
+const highlightLocatedIds = ref<string[]>([])
+const activePersonalHighlight = ref<string | null>(null)
+const highlightsPanelOpen = ref(false)
+
+function applyPersonalHighlight(color: HighlightColor) {
+  if (!selection.value) return
+  addPersonalHighlightFromQuote(selection.value, color)
+  highlightsPanelOpen.value = true
+  selection.value = null
+  selectionRect.value = null
+}
+
+function jumpToPersonalHighlight(id: string) {
+  activePersonalHighlight.value = id
+  documentBodyRef.value?.scrollToPersonalHighlight(id)
+}
+
+function onPersonalHighlightClick(id: string) {
+  confirm.require({
+    message: t('wiki.highlights.removeClickConfirm'),
+    accept: () => {
+      removePersonalHighlight(id)
+      if (activePersonalHighlight.value === id) activePersonalHighlight.value = null
+      toast.add({ severity: 'info', summary: t('wiki.highlights.removed'), life: 2500 })
+    },
+  })
+}
+
+function confirmClearHighlights() {
+  confirm.require({
+    message: t('wiki.highlights.clearConfirm'),
+    accept: () => {
+      clearPersonalHighlights()
+      activePersonalHighlight.value = null
+    },
+  })
+}
+
+function pruneHighlightOrphans() {
+  const removed = removePersonalHighlightOrphans(highlightLocatedIds.value)
+  if (removed > 0) {
+    toast.add({ severity: 'info', summary: t('wiki.highlights.removed'), life: 2500 })
+  }
+}
 
 function handoffContent(mode: HandoffContentType): string {
   if (!page.value) return ''
@@ -247,6 +308,14 @@ async function load() {
     // A page moved to another space is shown under its new space.
     if (r.value.spaceKey !== route.params.key) await router.replace({ name: 'page', params: { key: r.value.spaceKey, id: r.value.id, slug: r.value.slug || undefined } })
     await loadPageLabelSuggestions()
+    if (r.value.contentType === 'page' && r.value.version > 0) {
+      try {
+        const seo = await wikiApi.pageSeo(r.value.id)
+        applyMemberPageHead(r.value.title, seo.seoTitle)
+      } catch {
+        applyMemberPageHead(r.value.title)
+      }
+    }
     if (r.value.contentType === 'page') {
       void touchRecentPageRemote(host.tenant?.slug, auth.me?.id, {
         id: r.value.id,
@@ -298,6 +367,9 @@ const actions = computed(() => {
   if (p.rights.canRestrict) items.push({ label: t('wiki.page.contentGrants'), icon: 'pi pi-shield', command: () => (grantsOpen.value = true) })
   if (p.rights.canRestrict && p.contentType === 'page' && p.version > 0) {
     items.push({ label: t('wiki.page.shareLink'), icon: 'pi pi-share-alt', command: () => (shareOpen.value = true) })
+  }
+  if (p.contentType === 'page' && p.version > 0 && p.rights.canEdit) {
+    items.push({ label: t('wiki.seo.menu'), icon: 'pi pi-globe', command: () => (seoOpen.value = true) })
   }
   if (p.contentType === 'page' && p.version > 0) items.push({ label: t('wiki.page.history'), icon: 'pi pi-history', command: () => void router.push({ name: 'page-history', params: { key: p.spaceKey, id: p.id } }) })
   if (p.contentType === 'page' && p.version > 0) {
@@ -468,6 +540,17 @@ function onMoved(p: Page, newEtag: string | null) {
         />
         <Button
           v-if="page.contentType === 'page'"
+          icon="pi pi-palette"
+          text
+          rounded
+          size="small"
+          :aria-pressed="highlightsPanelOpen"
+          :aria-label="t('wiki.highlights.togglePanel')"
+          data-testid="highlights-panel-toggle"
+          @click="highlightsPanelOpen = !highlightsPanelOpen"
+        />
+        <Button
+          v-if="page.contentType === 'page'"
           icon="pi pi-folder-plus"
           text
           rounded
@@ -524,19 +607,41 @@ function onMoved(p: Page, newEtag: string | null) {
       <RouterLink :to="{ name: 'page-history', params: { key: page.spaceKey, id: page.id } }">{{ t('wiki.page.history') }}</RouterLink>
     </Message>
 
+    <ConfluencePagePanel
+      v-if="page.contentType === 'page'"
+      :content-id="page.id"
+      :can-edit="page.rights.canEdit"
+      @synced="load"
+    />
+
     <PageAssistant v-if="page.contentType === 'page' && page.status === 'Current'" :page-id="page.id" />
     <WikiAskPanel v-if="page.contentType === 'page' && page.status === 'Current'" :space-key="page.spaceKey" />
+
+    <PersonalHighlightsPanel
+      v-if="page.contentType === 'page' && highlightsPanelOpen"
+      :items="personalHighlightItems"
+      :located-ids="highlightLocatedIds"
+      :active-id="activePersonalHighlight"
+      @select="jumpToPersonalHighlight"
+      @remove="(id) => removePersonalHighlight(id)"
+      @clear="confirmClearHighlights"
+      @prune-orphans="pruneHighlightOrphans"
+    />
 
     <DocumentBody
       v-if="page.contentType === 'page'"
       ref="documentBodyRef"
       :doc="page.body"
-      :anchors="discussable ? bodyAnchors : null"
+      :anchors="discussable ? bodyAnchors : []"
       :active-anchor="bodyActiveAnchor"
+      :personal-highlights="personalHighlightItems"
+      :active-personal-highlight="activePersonalHighlight"
       :show-line-numbers="showLineNums"
       @quote="onQuote"
       @activate="(id) => (activeThread = id === JIRA_LOCATE_ID ? null : id)"
       @located="(ids) => (located = ids)"
+      @highlight-click="onPersonalHighlightClick"
+      @highlight-located="(ids) => (highlightLocatedIds = ids)"
     />
     <CollectionPickerDialog
       v-if="page.contentType === 'page'"
@@ -555,12 +660,21 @@ function onMoved(p: Page, newEtag: string | null) {
       :content-title="page.title"
       :get-content="handoffContent"
     />
-    <div v-if="selection && discussable && (page.rights.canComment || page.rights.canEdit)" class="selection-bar" role="region" :aria-label="t('comments.selection')" :style="selectionRect ? { position: 'absolute', top: selectionRect.top + 'px', left: selectionRect.left + 'px', insetBlockEnd: 'unset' } : {}">
+    <div
+      v-if="selection && page.contentType === 'page'"
+      class="selection-bar"
+      role="region"
+      :aria-label="t('wiki.highlights.selection')"
+      :style="selectionRect ? { position: 'absolute', top: selectionRect.top + 'px', left: selectionRect.left + 'px', insetBlockEnd: 'unset' } : {}"
+    >
+      <PersonalHighlightButtons @pick="applyPersonalHighlight" />
+      <template v-if="discussable && (page.rights.canComment || page.rights.canEdit)">
       <Button v-if="page.rights.canComment" size="small" icon="pi pi-comment" :label="t('comments.commentOnSelection')" data-testid="comment-selection" @click="commentOnSelection" />
       <Button v-if="page.rights.canEdit" size="small" icon="pi pi-ticket" :label="t('jiraLinks.create')" data-testid="jira-selection-create" @click="createJiraFromSelection" />
       <Button v-if="page.rights.canEdit" size="small" text icon="pi pi-link" :label="t('jiraLinks.linkExisting')" data-testid="jira-selection-link" @click="linkJiraFromSelection" />
       <Button v-if="page.rights.canEdit" size="small" icon="pi pi-check-square" :label="t('tasks.pagePanel.createFromSelection')" data-testid="task-selection-create" @click="createTaskFromSelection" />
       <Button size="small" icon="pi pi-external-link" :label="t('handoff.button')" data-testid="selection-handoff" @click="handoffOpen = true" />
+      </template>
       <span class="muted" dir="auto">“{{ selection.exact.length > 80 ? selection.exact.slice(0, 80) + '…' : selection.exact }}”</span>
     </div>
 
@@ -650,6 +764,11 @@ function onMoved(p: Page, newEtag: string | null) {
       v-model:visible="shareOpen"
       :content-id="page.id"
     />
+    <PageSeoDialog
+      v-if="page.contentType === 'page' && page.version > 0 && page.rights.canEdit"
+      v-model:visible="seoOpen"
+      :content-id="page.id"
+    />
   </article>
 </template>
 
@@ -658,6 +777,10 @@ function onMoved(p: Page, newEtag: string | null) {
 .crumbs ol { list-style: none; display: flex; flex-wrap: wrap; gap: var(--raavi-space-1); margin: 0; padding: 0; font-size: 0.9rem; }
 .crumbs li + li::before { content: '/'; margin-inline-end: var(--raavi-space-1); color: var(--raavi-text-muted); }
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--raavi-space-3); flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .head { flex-direction: column; }
+  .head :deep(.p-button) { flex: 0 1 auto; }
+}
 h1 { margin: 0; font-size: 1.8rem; overflow-wrap: anywhere; }
 .tools { display: flex; gap: var(--raavi-space-2); align-items: center; }
 .meta { display: flex; flex-wrap: wrap; gap: var(--raavi-space-2); align-items: center; margin: 0; font-size: 0.9rem; }

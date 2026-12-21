@@ -4,15 +4,18 @@ import { useRoute } from 'vue-router'
 
 /** A header menu button that opens a list of links: closes on Escape, on a click outside and when the route changes. */
 export interface NavItem {
-  to: { name: string }
   label: string
   icon: string
+  /** In-app route. Omit when {@link href} is set. */
+  to?: { name: string }
+  /** Static or external URL (e.g. shipped help HTML). Opens in a new tab. */
+  href?: string
 }
 const props = defineProps<{ items: NavItem[]; label: string; icon: string; toggleTestid?: string; listTestid?: string }>()
 const route = useRoute()
 const open = ref(false)
 const root = ref<HTMLElement | null>(null)
-const active = computed(() => props.items.some((i) => route?.name === i.to.name))
+const active = computed(() => props.items.some((i) => i.to && route?.name === i.to.name))
 
 const onDocumentClick = (e: MouseEvent) => {
   if (open.value && root.value && !root.value.contains(e.target as Node)) open.value = false
@@ -35,7 +38,8 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
     </button>
     <ul v-if="open" class="list" :aria-label="label" :data-testid="listTestid">
       <li v-for="item in items" :key="item.label">
-        <RouterLink :to="item.to" class="nav-link" active-class="active"><i :class="item.icon" aria-hidden="true" /> <span>{{ item.label }}</span></RouterLink>
+        <a v-if="item.href" class="nav-link" :href="item.href" target="_blank" rel="noopener"><i :class="item.icon" aria-hidden="true" /> <span>{{ item.label }}</span></a>
+        <RouterLink v-else-if="item.to" :to="item.to" class="nav-link" active-class="active"><i :class="item.icon" aria-hidden="true" /> <span>{{ item.label }}</span></RouterLink>
       </li>
     </ul>
   </div>

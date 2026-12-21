@@ -119,6 +119,10 @@ html[data-theme='materialdark'] .p-card { background: #2b2930; }
 .p-datatable-table-container { overflow-x: auto; }
 .p-datatable { max-inline-size: 100%; }
 img, video, canvas { max-inline-size: 100%; }
+@media (max-width: 640px) {
+  .p-selectbutton { display: flex; flex-wrap: wrap; max-inline-size: 100%; }
+  .p-dialog { max-inline-size: 95vw; }
+}
 /* Grid pages: one column that may shrink below its content (otherwise a long word or a wide child widens the whole page on a phone). */
 .page { grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
 .page > * { min-inline-size: 0; }

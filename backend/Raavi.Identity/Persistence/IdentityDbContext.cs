@@ -49,6 +49,8 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
     public DbSet<PersonalAccessToken> PersonalAccessTokens => Set<PersonalAccessToken>();
 
+    public DbSet<McpOAuthClient> McpOAuthClients => Set<McpOAuthClient>();
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         SyncMembershipIndex();
@@ -295,6 +297,20 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             b.HasIndex(x => new { x.UserId, x.TenantId });
             b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
+
+        modelBuilder.Entity<McpOAuthClient>(b =>
+        {
+            b.ToTable("McpOAuthClients");
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.ClientId).HasMaxLength(McpOAuthClient.MaxClientIdLength).IsUnicode(false);
+            b.Property(x => x.DisplayName).HasMaxLength(McpOAuthClient.MaxDisplayNameLength);
+            b.Property(x => x.OpenIddictApplicationId).HasMaxLength(450);
+            b.Property(x => x.RedirectUrisJson).HasMaxLength(McpOAuthClient.MaxRedirectUrisJsonLength);
+            b.Property(x => x.AllowedScopesJson).HasMaxLength(McpOAuthClient.MaxScopesJsonLength);
+            b.HasIndex(x => x.ClientId).IsUnique();
+        });
+
+        modelBuilder.UseOpenIddict();
 
         base.OnModelCreating(modelBuilder);
     }

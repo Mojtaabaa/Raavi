@@ -111,12 +111,19 @@ public static class AiModule
 
         // Smart search works with keywords alone (no AI needed); with an embedding model it becomes hybrid. Results are filtered by the caller's own View right.
         members.MapGet("/search", async (
-            string? q, string? space, int? take,
+            string? q, string? space, int? take, string? scope, Guid? taskCategory,
             Guid? ownerUserId, Guid? reviewOwnerUserId, string? classification, string? lifecycleStatus, bool? reviewDue,
             string? relationshipType, string? contentType, DateTimeOffset? updatedFrom, DateTimeOffset? updatedTo,
             RagService svc, CancellationToken ct) =>
             (await svc.SearchAsync(q, space, take ?? 10, new DiscoveryContentFilter(
-                ownerUserId, reviewOwnerUserId, classification, lifecycleStatus, reviewDue, relationshipType, contentType, updatedFrom, updatedTo), ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+                ownerUserId, reviewOwnerUserId, classification, lifecycleStatus, reviewDue, relationshipType, contentType, updatedFrom, updatedTo), ParseSmartSearchScope(scope), taskCategory, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        static SmartSearchScope ParseSmartSearchScope(string? value) => value?.Trim().ToLowerInvariant() switch
+        {
+            "pages" or "page" => SmartSearchScope.Pages,
+            "tasks" or "task" => SmartSearchScope.Tasks,
+            _ => SmartSearchScope.All,
+        };
         members.MapPost("/ask", async (AskRequest body, RagService svc, CancellationToken ct) => (await svc.AskAsync(body.Question, body.Space, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
         admin.MapGet("/index", async (RagService svc, CancellationToken ct) => Results.Ok(await svc.IndexStatusAsync(ct).ConfigureAwait(false)));

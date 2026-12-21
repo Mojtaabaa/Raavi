@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
 import Tag from 'primevue/tag'
@@ -37,6 +37,12 @@ function syncErrorDetail(link: PageJiraLink) {
 }
 const links = ref<PageJiraLink[]>([])
 const loading = ref(false)
+
+const heading = computed(() =>
+  loading.value || links.value.length === 0
+    ? t('jiraLinks.title')
+    : t('jiraLinks.titleWithCount', { n: links.value.length }),
+)
 const error = ref<string | null>(null)
 const createOpen = ref(false)
 const linkOpen = ref(false)
@@ -152,9 +158,9 @@ defineExpose({ openCreate, openLink, reload: load })
 </script>
 
 <template>
-  <section class="jira-links" :aria-label="t('jiraLinks.title')">
+  <section class="jira-links" :aria-label="heading">
     <header>
-      <h2>{{ t('jiraLinks.title') }}</h2>
+      <h2>{{ heading }}</h2>
       <div v-if="canEdit" class="actions">
         <Button size="small" icon="pi pi-plus" :label="t('jiraLinks.create')" data-testid="jira-create" @click="openCreate" />
         <Button size="small" text icon="pi pi-link" :label="t('jiraLinks.linkExisting')" data-testid="jira-link" @click="openLink" />

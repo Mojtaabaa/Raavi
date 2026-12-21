@@ -30,4 +30,23 @@ public sealed class TaskTemplateTests(SqlServerFixture fx)
         Assert.Single(lists);
         Assert.Equal(1, lists[0].GetProperty("items").GetArrayLength());
     }
+
+    [Fact]
+    public async Task Template_captures_category_and_applies_on_create()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var cat = await ReadAsync(await admin.PostAsync("api/v1/task-categories", new { name = "Hiring" }));
+        var catId = cat.GetProperty("id").GetGuid();
+
+        var created = await ReadAsync(await admin.PostAsync($"api/v1/spaces/{key}/tasks", new { title = "Base", primaryCategoryId = catId }));
+        var taskId = created.GetProperty("id").GetGuid();
+        var saved = await ReadAsync(await admin.PostAsync($"api/v1/tasks/{taskId}/save-as-template", new { name = "Hire tpl" }));
+        var templateId = saved.GetProperty("id").GetGuid();
+        Assert.Equal(catId, saved.GetProperty("payload").GetProperty("primaryCategoryId").GetGuid());
+
+        var fromTpl = await ReadAsync(await admin.PostAsync($"api/v1/spaces/{key}/tasks/from-template/{templateId}", new { title = "New hire" }));
+        Assert.Equal(catId, fromTpl.GetProperty("primaryCategoryId").GetGuid());
+        Assert.Equal("Hiring", fromTpl.GetProperty("categoryPath").EnumerateArray().First().GetString());
+    }
 }

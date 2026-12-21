@@ -7,7 +7,7 @@ import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import { useToast } from 'primevue/usetoast'
 import ErrorHelp from '@/app/ErrorHelp.vue'
-import { aiApi, type AskAnswer, type SearchHit } from '@/core/api/ai'
+import { aiApi, type AskAnswer, type SearchHit, type TaskSearchHit } from '@/core/api/ai'
 import { ApiError } from '@/core/api/http'
 import { errorMessage } from '@/core/api/errors'
 import { wikiApi, type SpaceSummary } from '@/core/api/wiki'
@@ -17,6 +17,7 @@ import { storeToRefs } from 'pinia'
 import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
 import { askAnswerToHandoffText, searchHitsToHandoffText } from '@/modules/handoff/services/contentPrep'
 import { savedSearchesApi, type SavedSearchDto, type SavedSearchQuery } from '@/core/api/savedSearches'
+import TaskCategoryPicker from '@/modules/tasks/TaskCategoryPicker.vue'
 
 /**
  * Smart search: finds passages by words (and by meaning when the workspace has an embedding model) among the pages the person may read,
@@ -40,9 +41,19 @@ const reviewDue = ref(route.query.reviewDue === 'true')
 const relationshipType = ref(typeof route.query.relationshipType === 'string' ? route.query.relationshipType : '')
 const ownedByMe = ref(route.query.ownedByMe === 'true')
 const reviewOwnerMe = ref(route.query.reviewOwnerMe === 'true')
+type SearchHitScope = 'all' | 'pages' | 'tasks'
+function parseSearchScope(raw: unknown): SearchHitScope {
+  const s = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
+  if (s === 'pages' || s === 'page') return 'pages'
+  if (s === 'tasks' || s === 'task') return 'tasks'
+  return 'all'
+}
+const searchScope = ref<SearchHitScope>(parseSearchScope(route.query.scope))
+const taskCategoryId = ref<string | null>(typeof route.query.taskCategory === 'string' ? route.query.taskCategory : null)
 const spaces = ref<SpaceSummary[]>([])
 const aiAvailable = ref(false)
 const hits = ref<SearchHit[]>([])
+const taskHits = ref<TaskSearchHit[]>([])
 const searchMode = ref<'keyword' | 'hybrid' | null>(null)
 const answer = ref<AskAnswer | null>(null)
 const activeSource = ref<number | null>(null)
@@ -72,6 +83,16 @@ const activeFilterChips = computed(() => {
   if (reviewDue.value) chips.push({ key: 'reviewDue', label: t('smartSearch.reviewDueOnly') })
   if (ownedByMe.value) chips.push({ key: 'ownedByMe', label: t('smartSearch.ownedByMe') })
   if (reviewOwnerMe.value) chips.push({ key: 'reviewOwnerMe', label: t('smartSearch.reviewOwnerMe') })
+  if (searchScope.value !== 'all') {
+    chips.push({
+      key: 'scope',
+      label:
+        searchScope.value === 'tasks'
+          ? t('smartSearch.scopeTasks')
+          : t('smartSearch.scopePages'),
+    })
+  }
+  if (taskCategoryId.value) chips.push({ key: 'taskCategory', label: t('smartSearch.taskCategoryFilter') })
   return chips
 })
 
@@ -85,6 +106,8 @@ function clearFilterChip(key: string) {
     case 'reviewDue': reviewDue.value = false; break
     case 'ownedByMe': ownedByMe.value = false; break
     case 'reviewOwnerMe': reviewOwnerMe.value = false; break
+    case 'scope': searchScope.value = 'all'; break
+    case 'taskCategory': taskCategoryId.value = null; break
   }
   if (mode.value === 'search' && (q.value.trim().length >= 2 || labelFilter.value.trim())) void run()
 }
@@ -118,6 +141,8 @@ function snapshotQuery(): SavedSearchQuery {
     relationshipType: relationshipType.value || null,
     ownedByMe: ownedByMe.value,
     reviewOwnerMe: reviewOwnerMe.value,
+    scope: searchScope.value === 'all' ? undefined : searchScope.value,
+    taskCategory: taskCategoryId.value,
   }
 }
 
@@ -133,6 +158,8 @@ const canSaveQuery = computed(() => {
     || s.reviewDue
     || s.ownedByMe
     || s.reviewOwnerMe
+    || !!s.taskCategory
+    || (s.scope && s.scope !== 'all')
   if (!has) return false
   if (s.mode === 'ask') return (s.q?.length ?? 0) >= 2
   return true
@@ -151,7 +178,9 @@ function applyQuery(query: SavedSearchQuery) {
   relationshipType.value = query.relationshipType ?? ''
   ownedByMe.value = !!query.ownedByMe
   reviewOwnerMe.value = !!query.reviewOwnerMe
-  filtersOpen.value = !!(query.space || query.tags || query.classification || query.lifecycle || query.relationshipType || query.reviewDue || query.ownedByMe || query.reviewOwnerMe)
+  searchScope.value = parseSearchScope(query.scope ?? 'all')
+  taskCategoryId.value = query.taskCategory ?? null
+  filtersOpen.value = !!(query.space || query.tags || query.classification || query.lifecycle || query.relationshipType || query.reviewDue || query.ownedByMe || query.reviewOwnerMe || query.taskCategory)
   if (canSaveQuery.value) void run()
 }
 
@@ -269,6 +298,8 @@ async function run() {
       ...(relationshipType.value ? { relationshipType: relationshipType.value } : {}),
       ...(ownedByMe.value ? { ownedByMe: 'true' } : {}),
       ...(reviewOwnerMe.value ? { reviewOwnerMe: 'true' } : {}),
+      ...(searchScope.value !== 'all' ? { scope: searchScope.value } : {}),
+      ...(taskCategoryId.value ? { taskCategory: taskCategoryId.value } : {}),
     },
   })
   try {
@@ -281,6 +312,7 @@ async function run() {
         take: 100,
       })
       if (mine !== seq) return
+      taskHits.value = []
       hits.value = labeled.items.map((i) => ({
         contentId: i.id,
         title: i.title,
@@ -298,6 +330,8 @@ async function run() {
     if (mode.value === 'search') {
       const r = await aiApi.search(text, {
         space: space.value || undefined,
+        scope: searchScope.value,
+        taskCategory: taskCategoryId.value || undefined,
         classification: classification.value || undefined,
         lifecycleStatus: lifecycleStatus.value || undefined,
         reviewDue: reviewDue.value ? true : undefined,
@@ -319,6 +353,7 @@ async function run() {
         next = next.filter((h) => allow.has(h.contentId))
       }
       hits.value = next
+      taskHits.value = r.tasks
       searchMode.value = r.mode
       answer.value = null
     } else {
@@ -327,13 +362,17 @@ async function run() {
       answer.value = r
       activeSource.value = null
       hits.value = []
+      taskHits.value = []
     }
     searched.value = true
   } catch (e) {
     if (mine === seq) {
       error.value = e
       searched.value = true
-      if (mode.value === 'search') hits.value = []
+      if (mode.value === 'search') {
+        hits.value = []
+        taskHits.value = []
+      }
       else {
         answer.value = null
         activeSource.value = null
@@ -350,7 +389,7 @@ watch(q, () => {
   clearTimeout(timer)
   timer = setTimeout(run, 350)
 })
-watch([mode, space, classification, lifecycleStatus, relationshipType, reviewDue, ownedByMe, reviewOwnerMe], () => {
+watch([mode, space, searchScope, taskCategoryId, classification, lifecycleStatus, relationshipType, reviewDue, ownedByMe, reviewOwnerMe], () => {
   answer.value = null
   activeSource.value = null
   hits.value = []
@@ -359,7 +398,16 @@ watch([mode, space, classification, lifecycleStatus, relationshipType, reviewDue
 })
 onBeforeUnmount(() => clearTimeout(timer))
 
+function applyRouteQuery(query: typeof route.query) {
+  if (typeof query.q === 'string') q.value = query.q
+  if (typeof query.space === 'string') space.value = query.space
+  searchScope.value = parseSearchScope(query.scope)
+  taskCategoryId.value = typeof query.taskCategory === 'string' ? query.taskCategory : null
+  if (taskCategoryId.value || searchScope.value !== 'all') filtersOpen.value = true
+}
+
 onMounted(async () => {
+  applyRouteQuery(route.query)
   input.value?.focus()
   aiAvailable.value = (await aiApi.status().catch(() => ({ available: false }))).available
   if (!aiAvailable.value && mode.value === 'ask') mode.value = 'search'
@@ -368,8 +416,18 @@ onMounted(async () => {
   if (canSaveQuery.value) void run()
 })
 
+watch(
+  () => route.query,
+  (query) => {
+    applyRouteQuery(query)
+    if (mode.value === 'search' && q.value.trim().length >= 2) void run()
+  },
+)
+
 const known = computed(() => (error.value instanceof ApiError ? errorMessage(error.value, t, te) : error.value ? t('errors.generic') : ''))
 const pageLink = (h: { contentId: string; spaceKey: string }) => ({ name: 'page', params: { key: h.spaceKey, id: h.contentId } })
+const sourceLink = (s: NonNullable<AskAnswer['sources']>[number]) =>
+  s.taskId ? { name: 'tasks', query: { task: s.taskId } } : pageLink(s)
 const sourceByNumber = computed(() => {
   const map = new Map<number, NonNullable<AskAnswer['sources']>[number]>()
   for (const s of answer.value?.sources ?? []) map.set(s.number, s)
@@ -395,6 +453,14 @@ function focusSource(n: number, ev?: Event) {
   el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   el?.querySelector<HTMLElement>('a')?.focus({ preventScroll: true })
 }
+
+const classicWikiSearchQuery = computed(() => {
+  const query: Record<string, string> = {}
+  if (q.value.trim()) query.q = q.value.trim()
+  if (space.value) query.spaces = space.value
+  if (taskCategoryId.value) query.taskCategory = taskCategoryId.value
+  return query
+})
 </script>
 
 <template>
@@ -403,7 +469,7 @@ function focusSource(n: number, ev?: Event) {
       <h1>{{ t('smartSearch.title') }}</h1>
       <p class="muted">{{ t('smartSearch.intro') }}</p>
       <p class="cross muted small">
-        <RouterLink :to="{ name: 'wiki-search', query: q.trim() ? { q: q.trim() } : {} }" data-testid="smart-to-classic">
+        <RouterLink :to="{ name: 'wiki-search', query: classicWikiSearchQuery }" data-testid="smart-to-classic">
           {{ t('smartSearch.classicSearch') }}
         </RouterLink>
         · {{ t('smartSearch.classicHint') }}
@@ -510,9 +576,19 @@ function focusSource(n: number, ev?: Event) {
           <input v-model="reviewOwnerMe" type="checkbox" data-testid="smart-review-owner-me" />
           {{ t('smartSearch.reviewOwnerMe') }}
         </label>
+        <div v-if="mode === 'search'" class="task-cat-filter" data-testid="smart-task-category-wrap">
+          <span class="muted small">{{ t('smartSearch.taskCategory') }}</span>
+          <TaskCategoryPicker v-model="taskCategoryId" input-id="smart-task-cat" />
+        </div>
       </template>
       <Button v-if="mode === 'ask'" type="submit" icon="pi pi-send" :label="t('smartSearch.send')" :loading="busy" :disabled="q.trim().length < 2" data-testid="smart-send" />
     </form>
+
+    <div v-if="mode === 'search'" class="scope-seg" role="group" :aria-label="t('smartSearch.hitScope')">
+      <button type="button" :class="{ on: searchScope === 'all' }" :aria-pressed="searchScope === 'all'" data-testid="scope-all" @click="searchScope = 'all'; if (q.trim().length >= 2) void run()">{{ t('smartSearch.scopeAll') }}</button>
+      <button type="button" :class="{ on: searchScope === 'pages' }" :aria-pressed="searchScope === 'pages'" data-testid="scope-pages" @click="searchScope = 'pages'; if (q.trim().length >= 2) void run()">{{ t('smartSearch.scopePages') }}</button>
+      <button type="button" :class="{ on: searchScope === 'tasks' }" :aria-pressed="searchScope === 'tasks'" data-testid="scope-tasks" @click="searchScope = 'tasks'; if (q.trim().length >= 2) void run()">{{ t('smartSearch.scopeTasks') }}</button>
+    </div>
 
     <div v-if="mode === 'search' && spaceFacets.length > 1 && hits.length" class="facet-row">
       <span class="muted small">{{ t('smartSearch.facetSpaces') }}:</span>
@@ -573,12 +649,12 @@ function focusSource(n: number, ev?: Event) {
         <li
           v-for="s in answer.sources"
           :id="`source-${s.number}`"
-          :key="s.contentId"
+          :key="s.taskId ?? s.contentId"
           :class="{ active: activeSource === s.number, cited: s.cited, uncited: s.cited === false }"
           :data-testid="`source-${s.number}`"
         >
           <span class="num" aria-hidden="true">[{{ s.number }}]</span>
-          <RouterLink :to="pageLink(s)" dir="auto">{{ s.title }}</RouterLink>
+          <RouterLink :to="sourceLink(s)" dir="auto">{{ s.title }}</RouterLink>
           <span class="space"><code dir="ltr">{{ s.spaceKey }}</code></span>
           <span v-if="s.cited" class="badge" data-testid="cited-badge">{{ t('smartSearch.cited') }}</span>
           <span v-else class="badge muted-badge">{{ t('smartSearch.notCited') }}</span>
@@ -588,6 +664,23 @@ function focusSource(n: number, ev?: Event) {
     </article>
 
     <!-- Results -->
+    <section v-if="taskHits.length" class="task-hits" data-testid="task-hits">
+      <h2 class="task-hits-title">{{ t('smartSearch.tasks') }}</h2>
+      <ul class="hits">
+        <li v-for="th in taskHits" :key="th.taskId" class="hit">
+          <RouterLink
+            :to="{ name: 'space-tasks', params: { spaceKey: th.spaceKey }, query: { task: th.taskId } }"
+            class="title"
+            dir="auto"
+          >
+            {{ th.displayNumber }} — {{ th.title }}
+          </RouterLink>
+          <span class="space"><code dir="ltr">{{ th.spaceKey }}</code></span>
+          <p v-if="th.snippet" class="snippet" dir="auto">{{ th.snippet }}</p>
+        </li>
+      </ul>
+    </section>
+
     <ul v-if="hits.length" class="hits" data-testid="hits">
       <li v-for="h in hits" :key="h.contentId" class="hit">
         <RouterLink :to="pageLink(h)" class="title" dir="auto" data-testid="hit">{{ h.title }}</RouterLink>
@@ -596,7 +689,13 @@ function focusSource(n: number, ev?: Event) {
         <p class="snippet" dir="auto"><template v-for="(p, i) in parts(h.snippet)" :key="i"><mark v-if="p.hit">{{ p.text }}</mark><template v-else>{{ p.text }}</template></template></p>
       </li>
     </ul>
-    <p v-else-if="searched && !busy && !error && mode === 'search'" class="empty muted" data-testid="no-hits">{{ t('smartSearch.none') }}</p>
+    <p
+      v-else-if="searched && !busy && !error && mode === 'search' && !hits.length && !taskHits.length"
+      class="empty muted"
+      data-testid="no-hits"
+    >
+      {{ t('smartSearch.none') }}
+    </p>
     <p v-else-if="!searched && !busy" class="tip muted">{{ t('smartSearch.tip') }}</p>
 
     <Dialog v-model:visible="saveOpen" modal :header="t('smartSearch.saveSearch')" :style="{ inlineSize: 'min(22rem, 95vw)' }">
@@ -663,6 +762,10 @@ mark { background: color-mix(in srgb, #f5c400 40%, transparent); color: inherit;
 .handoff-row { display: flex; flex-wrap: wrap; gap: var(--raavi-space-2); align-items: center; }
 .cross { margin: 0.35rem 0 0; }
 .bar .on { color: var(--p-primary-color); }
+.scope-seg { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-block-end: var(--raavi-space-1); }
+.scope-seg button { font: inherit; font-size: 0.82rem; border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); padding: 0.25rem 0.55rem; background: var(--raavi-surface); cursor: pointer; }
+.scope-seg button.on { border-color: var(--p-primary-color); background: color-mix(in srgb, var(--p-primary-color) 12%, transparent); }
+.task-cat-filter { display: grid; gap: 0.25rem; min-inline-size: 12rem; }
 .facet-row { display: flex; flex-wrap: wrap; gap: 0.35rem 0.5rem; align-items: center; }
 .facet-chip { font: inherit; font-size: 0.82rem; border: 1px solid var(--raavi-border); border-radius: 999px; padding: 0.2rem 0.6rem; background: var(--raavi-surface); cursor: pointer; }
 .facet-chip.on { border-color: var(--p-primary-color); background: color-mix(in srgb, var(--p-primary-color) 12%, transparent); }

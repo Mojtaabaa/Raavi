@@ -27,7 +27,7 @@ export function registerAdminTools(
       'get_indexing_status',
       {
         description:
-          'Workspace administrator: smart-search / RAG index status (`GET /ai/index`). Never returns API keys.',
+          'Workspace administrator: smart-search / RAG index status (`GET /ai/index`). Returns page and task chunk counts, pending pages/tasks, embedding model, and last indexed timestamps. Never returns API keys.',
         inputSchema: {},
       },
       async () => {

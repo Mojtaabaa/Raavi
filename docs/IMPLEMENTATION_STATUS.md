@@ -1,6 +1,227 @@
 # Implementation Status
 
-**Last updated:** 2026-12-06 (P2.03c; P3.04 workflow designer complete)
+**Last updated:** 2026-12-21 (release 0.30.11.29)
+
+### 2026-12-21 — Release 0.30.11.29 (tasks KPI polish)
+- Clear list filters; open/done split on KPI bar; grid loading state; attachment KPI jumps to More tab in detail modal.
+- Package `artifacts/raavi-0.30.11.29.zip`.
+
+### 2026-12-21 — Release 0.30.11.28 (tasks polish + EF warning)
+- Attachment column/KPI; TaskWorkflowPanel; grid count; `WorkTask.Visibility` HasSentinel.
+- Package `artifacts/raavi-0.30.11.28.zip`.
+
+### 2026-12-21 — Release 0.30.11.27 (tasks dashboard + grid)
+- Unified `TaskListGrid` (sort, paginate, space columns); richer `TaskInboxKpiBar`; metrics single-pass; debounced search; detail cache; async detail dialog.
+- Package `artifacts/raavi-0.30.11.27.zip`.
+
+### 2026-12-20 — Release 0.30.11.26 (task detail modal + KPI)
+- `TaskDetailDialog` read-only tabs; edit only via button; `TaskInboxKpiBar` on list views; lazy More tab.
+- Package `artifacts/raavi-0.30.11.26.zip`.
+
+### 2026-12-20 — Release 0.30.11.25 (font + inbox grid)
+- Vazirmatn/Inter via npm font-face (Vite `/assets/` URLs; fixes browser sanitizer + broken `/node_modules/` path).
+- `/tasks` inbox: DataTable grid, quick search, title click opens task (checkbox separate).
+- User guide `#u-tasks`; package `artifacts/raavi-0.30.11.25.zip`.
+
+### 2026-12-20 — Release 0.30.11.24 (tasks UX + frontend perf)
+- Task wizard create, tabbed edit, inbox copy, board move, assignee-only complete, tooltips; reminder `dueDate` body; text attachment sniff.
+- Vite: vendor code splitting, gzip sidecars; docs user + technical fa updated.
+- Package: `artifacts/raavi-0.30.11.24.zip` (build via `New-ReleasePackage.ps1`).
+
+### 2026-12-20 — Release 0.30.11.23 (UI tasks)
+- Bulk category tree import; principal picker avatars; `/tasks` create + advanced query; `attachmentCount` on task list API.
+- Guide `docs/user-guide/fa/index.html` (index path `/admin/ai`, task create paths).
+- Package: `artifacts/raavi-0.30.11.23.zip` (~134.5 MB, 1360 files, commit `40d5f8c`, built 2026-12-20 UTC).
+
+### 2026-12-20 — Release 0.30.11.21 (shippable)
+
+- Hotfix: EF migration `20261220052508_TaskExternalTodoLinks` + Wiki snapshot (fixes Migrator `PendingModelChangesWarning` on upgrade).
+- Guides: `RELEASE_0.30.11.21_UPGRADE_fa.md`, `RELEASE_NOTES_fa.md`; TM2 doc points to 0.30.11.21.
+- Package: `artifacts/raavi-0.30.11.21.zip` (~135 MB, 1357 files).
+
+### 2026-12-20 — Release 0.30.11.20 (superseded)
+
+- First 0.30.11.20 zip lacked Wiki snapshot sync; use **0.30.11.21** for production.
+
+### 2026-12-19 — Office preview: Excel drawings + PPT images
+
+### 2026-12-19 — Office preview: Excel drawings + PPT images
+
+- Worksheet drawing parts (floating pictures on xlsx); all embedded blips per PowerPoint slide (multi-image gallery); tests for xlsx drawing + pptx dual image.
+
+### 2026-12-19 — Office preview enhancements
+
+- Excel: all workbook sheets; Word: embedded raster images as sandboxed `data:` URIs; CSP `img-src data:`.
+
+### 2026-12-19 — Office attachment preview
+
+- `OfficeAttachmentPreview` (Open XML → sanitized HTML): Word paragraphs/tables, PowerPoint slide text.
+- `GET …/preview/office` on page and task attachments; `AttachmentInlinePreview` iframe for `.docx`/`.xlsx`/`.pptx`.
+- Tests: `OfficeAttachmentPreviewTests`, task collaboration docx path.
+
+### 2026-12-19 — Rich attachment previews
+
+- `Attachment.ResolveMediaType` + `GetPreviewServeType` / `SupportsInlineBrowserDisplay` (magic bytes, extensions, UTF-8 text) shared by page + task attachment download/preview.
+- Frontend `AttachmentInlinePreview.vue` + `attachmentPreview.ts` (image, SVG iframe, PDF, audio, video, text with truncation).
+- Task collaboration panel uses shared preview component; vitest `attachmentPreview.test.ts`.
+
+### 2026-12-19 — Task attachment UX
+
+- `GET /api/v1/task-attachments/{id}/preview` (sandbox CSP); multi-file upload in collaboration panel.
+
+### 2026-12-19 — Task management priority backlog (P16)
+
+- `docs/deployment/RELEASE_TM2_PREVIEW_UPGRADE_fa.md` — operator checklist for branch deploy (migrations, smoke, package build); linked from `RELEASE_NOTES_fa.md`.
+- Task categories admin: info banner + link to `/help/technical/fa/#tm2`.
+
+### 2026-12-19 — Task management priority backlog (P15)
+
+- Smart search ↔ wiki search cross-links preserve `q`, space (`space`/`spaces`), and `taskCategory` (+ `scope=tasks` on wiki → smart when category set).
+
+### 2026-12-19 — Confluence / integration backlog (P14)
+
+- `docs/technical/fa/index.html`: Confluence delta/ops + TM2 migrator section; links to `CONFLUENCE_OPERATIONS_fa.md` / `TM2_DATABASE_UPGRADE_fa.md`.
+- Migration admin: link to technical help; refresh `lastDeltaSyncAt` when a `DeltaExecute` job completes; `migration.test.ts` connection mock.
+
+### 2026-12-19 — Confluence / integration backlog (P13)
+
+- Operator doc `docs/deployment/CONFLUENCE_OPERATIONS_fa.md`; `CONFLUENCE_MIGRATION.md` §8 link; Jira/Templar resolve APIs in `WIKI_API.md`.
+- `CONFLUENCE_MIGRATED_JIRA_LINKS.md` gaps 2/4 aligned with shipped APIs.
+- Confluence panel UI: attachment version limitation note (en/fa); `ConfluencePageSyncTests` covers `GET …/jira/migrated-pages/resolve`.
+
+### 2026-12-19 — Task management priority backlog (P12)
+
+- Operator doc: `docs/deployment/TM2_DATABASE_UPGRADE_fa.md` (Wiki/AI/Identity migrations, Workers, index smoke).
+- Task list + analytics: deep link to **`/wiki/search`** with `taskCategory` (+ space) beside smart search.
+
+### 2026-12-19 — Task management priority backlog (P11)
+
+- Quick find task hits: match **notes**; DTO **`categoryPath`**; palette shows `displayNumber` + category breadcrumb.
+- Tests: `TaskQuickFindTests.Quick_find_matches_notes_and_returns_category_path`.
+
+### 2026-12-19 — Task management priority backlog (P10)
+
+- Classic wiki search `GET /api/v1/search` accepts `taskCategory` (subtree on `PrimaryCategoryId`); task hits match titles/notes and `TASK-{n}` / display numbers.
+- `/wiki/search` facet panel: task category picker + shareable `taskCategory` query; `TaskCategoryFilterTests.Wiki_search_task_hits_respect_category_subtree`.
+
+### 2026-12-19 — Task management priority backlog (P9)
+
+- Analytics and task list link to smart search with `scope=tasks` + `taskCategory` (+ space); category names in analytics chart are clickable.
+- Smart search applies `taskCategory` / `scope` from URL on load and when the route changes.
+
+### 2026-12-19 — Task management priority backlog (P8)
+
+- Smart search: `taskCategory` query + UI picker; subtree filter on live + indexed task hits (`IViewableTaskFilter.FilterByCategorySubtreeAsync`).
+- Task CSV export adds **Category** and **Visibility** columns (tests updated).
+
+### 2026-12-19 — Task management priority backlog (P7)
+
+- `GET /ai/search?scope=all|pages|tasks` controls page vs task hits; `scope=tasks` still returns tasks when page discovery facets are set.
+- Smart search UI scope toggles + saved-search `scope`; i18n en/fa.
+
+### 2026-12-19 — Task management priority backlog (P6)
+
+- MCP `get_indexing_status` description + `TOOL_CATALOG` documents task index fields; ADR-049 updated.
+- Frontend `ai.test.ts` covers AI settings index panel (task stats + index run).
+
+### 2026-12-19 — Task management priority backlog (P5)
+
+- `GET /ai/index` reports task index counts (`tasks`, `tasksToIndex`, `taskChunks`, …); rebuild clears `IndexedTasks` + task chunks.
+- `RagService` caches one query embedding per HTTP request (search/ask no longer double-call the embed API).
+- AI settings UI shows task index stats when present.
+
+### 2026-12-19 — Task management priority backlog (P4)
+
+- Smart search merges keyword + vector (RRF) on indexed task chunks; Ask wiki includes permitted task passages as numbered sources (`taskId` in API).
+- External todo links removed when Graph/Google returns 404/410 (push, complete, inbound poll).
+
+### 2026-12-19 — Task management priority backlog (P3)
+
+- Smart search indexes active tasks into `ai.Chunks` (`TaskId`, `IndexedTasks`) with embeddings when configured; hits merged with live SQL task search.
+- Inbound sync reopens Raavi when Microsoft/Google un-complete; `WikiActor.ActAs` for background transitions.
+- Hangfire `system:task-external-todo-sync` every 30 minutes per tenant.
+
+### 2026-12-19 — Task management priority backlog (P2)
+
+- Inbound external todo sync (`SyncInboundCompletionsAsync`); `POST /tasks/sync-external-todos`; runs before mine To Do panels.
+- Smart search returns `tasks` via `ITaskSmartSearchSource` (keyword, RBAC); SPA + full-text search parity.
+- Kanban `GET .../tasks/board/columns/{statusId}?cursor=` + Load more per lane.
+
+### 2026-12-19 — Task management priority backlog (P1 continue)
+
+- External todo links (`TaskExternalTodoLink`); push upsert + complete-on-done (Graph / Google PATCH).
+- Wiki full-text search returns task hits (RBAC + visibility); category admin tree drag-drop + `move` API client.
+- `/tasks/mine` includes scoped `task.view`; analytics `?category=` + `byCategory` breakdown.
+- Migration `20261219103000_TaskExternalTodoLinks`; tests `TaskMineScopedViewTests`.
+
+### 2026-12-19 — Task management priority backlog (P0–P2 slice)
+
+- Roadmap Phase 0 discovery table aligned with TM2 delivery.
+- RBAC: `task.assign` assign-only updates; transitions use scoped `task.edit`; bulk per-item edit; archive scoped.
+- Quick find: tasks by title / `TASK-n` / number; Command palette uses API hits.
+- Google Tasks push (`POST /tasks/{id}/push-google-tasks`); tests `TaskQuickFindTests`.
+
+### 2026-12-19 — Task Management 2.0 (Phase 5)
+
+### 2026-12-19 — Task Management 2.0 (Phase 5)
+
+- `IPermissionEvaluator` for `TaskCategory` + `TaskPrincipalGrantsResolver` (breaks WikiAuthorizer cycle).
+- Task create/edit honor scoped `task.create` / `task.edit`; MCP create supports `primaryCategoryId`.
+- Microsoft Graph To Do: list panel + push from task; Outlook OAuth `Tasks.ReadWrite`.
+- SPA: Microsoft To Do panel on `/tasks`, push button in task editor.
+
+### 2026-12-19 — Task Management 2.0 (Phase 4 templates)
+
+### 2026-12-19 — Task Management 2.0 (Phase 4 templates)
+
+- Task template JSON payload stores `primaryCategoryId` + `visibility`; create-from-template wires `TaskRequest` (category assignee/workflow inheritance).
+- List summaries include `primaryCategoryId`; SPA filters templates when category filter is active.
+- Tests: extended `TaskTemplateTests`.
+
+### 2026-12-19 — Task Management 2.0 (Phase 3+)
+
+- `TaskDto`: `primaryCategoryId`, `categoryPath`; list/board query `?category=` (subtree).
+- Category default workflow applied on create via `TaskCategoryAssignmentService` + `TaskWorkflowService`.
+- Analytics/timeline/workload honor confidential visibility; analytics export gated on `task.export`.
+- SPA: category filter + kanban; i18n `tasks.categories.clearFilter`.
+- Tests: `TaskCategoryFilterTests`; analytics outsider case in `TaskVisibilityTests`.
+
+### 2026-12-19 — Task Management 2.0 (Phase 3)
+
+- `WorkTaskVisibility`, confidential participant-only view (`TaskVisibilityService`), list/get 404 for outsiders.
+- Tenant-scoped `TASK-{n}` via `TaskNumberSequence`; DTO `number` / `displayNumber`; CSV column; SPA picker + list key.
+- Tests: `TaskVisibilityTests`.
+
+### 2026-12-19 — Task Management 2.0 (Phase 1 RBAC)
+
+- `TaskPermissions` catalog, custom roles + scoped assignments (`TaskCustomRoles`, `TaskPrincipalRoleAssignments`, RLS).
+- `TaskPermissionService` wired to category admin, task delete/export, DTO `rights.canDelete`.
+- API `/api/v1/task-security/*`; admin SPA `/admin/task-security`; tests `TaskSecurityTests`.
+- Roadmap: Phase 2 categories + assignment + admin UI marked complete in `TASK_MANAGEMENT_2.0_MASTER_ROADMAP.md`.
+
+### 2026-12-14 — Task Management 2.0 (Phase 2.1 started)
+
+- Master roadmap: `docs/task-management/TASK_MANAGEMENT_2.0_MASTER_ROADMAP.md`
+- Tenant `TaskCategories` table + CRUD/tree API (`/api/v1/task-categories/*`); tests `TaskCategoryTests`
+
+### 2026-12-14 — Release 0.30.11.19
+
+- Templar S2S `migrated-pages/resolve-by-url`; `AbsoluteTimeoutHours` default 168; knowledge graph label layout.
+- Package: `artifacts/raavi-0.30.11.19.zip`; upgrade `docs/deployment/RELEASE_0.30.11.19_UPGRADE_fa.md`. Templar **0.30.7** paired.
+
+### 2026-12-13 — Release 0.30.11.18
+
+- Administration menu + system nav link to `/help/technical/fa/` (static HTML shipped in `web/help/technical/fa/` each release).
+- Mobile CSS pass: AppShell, Tasks, Calendar, PageView, global SelectButton/dialog max-width, safe-area already in tokens.
+- Package: `artifacts/raavi-0.30.11.18.zip`; upgrade notes `docs/deployment/RELEASE_0.30.11.18_UPGRADE_fa.md`.
+
+### 2026-12-13 — Tasks UX, Google sync (partial), technical guide
+
+- **Tasks:** smart list filters (My day / Planned / Important) on `/tasks` mine view; Google Tasks read-only panel + `GET /api/v1/integrations/google/tasks`.
+- **Calendar:** OAuth scopes `calendar` + `tasks`; `GoogleCalendarPushService` pushes non-recurring personal events to Google `primary` (create/update/cancel/delete best-effort); reconnect hint in profile UI.
+- **Docs:** Persian technical guide `docs/technical/fa/index.html` shipped to `web/help/technical/fa/` in release scripts; user guide cross-link + task/calendar notes.
+- **Config:** `Raavi:Calendar:Google` / Outlook placeholders in `sandbox-defaults/config/calendar.json` (both sandbox trees).
+- **Still partial:** full two-way Google for recurring series; Google Tasks write/sync into `WorkTask`; comprehensive automated tests for Google push.
 
 ### P2.03 — Page custom fields (2026-12-06)
 
@@ -248,9 +469,11 @@ Home **روز من / My day**: overdue & due-today tasks, upcoming tasks, 7-day 
 
 - Agent ops `wiki.page.publish`, `wiki.page.restrictions.set`; MCP `publish_page`, `set_page_restrictions`; Approval Center previews — [PHASE_10_IMPLEMENTATION_REPORT.md](mcp/PHASE_10_IMPLEMENTATION_REPORT.md).
 
-### MCP Phase 11 — design (2026-12-07)
+### MCP Phase 11 — OAuth (2026-12-07)
 
-- OAuth 2.1 + PKCE for remote HTTP MCP (OpenIddict in Identity); PAT/STDIO unchanged — ADR-060 addendum; [PHASE_11_IMPLEMENTATION_PLAN.md](mcp/PHASE_11_IMPLEMENTATION_PLAN.md).
+- **Design:** ADR-060 addendum; [PHASE_11_IMPLEMENTATION_PLAN.md](mcp/PHASE_11_IMPLEMENTATION_PLAN.md).
+- **11a:** RFC 9728 `/.well-known/oauth-protected-resource` + `/api/v1/mcp/oauth/challenge` — [PHASE_11A_IMPLEMENTATION_REPORT.md](mcp/PHASE_11A_IMPLEMENTATION_REPORT.md).
+- **11b:** OpenIddict authorize/token (PKCE), `identity.McpOAuthClients`, admin CRUD, JWT bearer on API — [PHASE_11B_IMPLEMENTATION_REPORT.md](mcp/PHASE_11B_IMPLEMENTATION_REPORT.md).
 
 ### MCP Phases 6.5–8 (2026-12-06)
 
@@ -260,11 +483,19 @@ Home **روز من / My day**: overdue & due-today tasks, upcoming tasks, 7-day 
 - **7c:** `get_my_captures`, `list_notifications`, `get_recent_pages`.
 - **8:** Agent ops `wiki.page.custom_fields.set`, `wiki.page.comment.add`, `wiki.page.append` + MCP tools; `RaaviDocument.AppendPlainText`; Approval Center previews.
 
+### Release 0.30.11.16 — package (2026-12-09)
+
+Includes **0.30.11.15**. **Per-page SEO** API + dialog + portal sitemap/robots; **SSR HTML** for public `/docs` and `/p` (IIS `web.config` proxy rule). **Personal read highlights** (member + guest cookie), list panel, merge on login. Wiki migrations: `PagePublicSeo`, `ContentPagePersonalHighlights`. Operator: `docs/deployment/RELEASE_0.30.11.16_UPGRADE_fa.md`; user guide footer **0.30.11.16**. Package built **2026-12-09**: `artifacts\raavi-0.30.11.16.zip` (~134 MB, 1332 files; `release.json` commit `40d5f8c`). Backend: `dotnet build` Release OK. Frontend: `npm run build` OK.
+
+**Last updated:** 2026-12-09 (release **0.30.11.16** — public SEO + personal highlights)
+
+### Release 0.30.11.15 — package (2026-12-07)
+
+Includes **0.30.11.14**. MCP Phase **11a** (RFC 9728 protected resource metadata) + **11b** (OpenIddict authorize/token, PKCE, `identity.McpOAuthClients`, admin API, JWT bearer). Identity migration `McpOAuthOpenIddict`. Operator: `docs/deployment/RELEASE_0.30.11.15_UPGRADE_fa.md`; user guide footer **0.30.11.15**. Package built **2026-12-07**: `artifacts\raavi-0.30.11.15.zip` (~134 MB, 1328 files; `release.json` commit `40d5f8c`). Backend: `dotnet build` Release OK; `McpOAuth*` tests green.
+
 ### Release 0.30.11.14 — package (2026-12-06)
 
 Includes **0.30.11.13**. EKOS stage: **page custom fields**, **page request form** + **follow-up** (publish request, approval, playbook tasks), **workflow `schedule.cron`** (15‑minute sweep, webhook-only), **smart-search index** includes custom field text, knowledge-queue filters/sync, template library revisions, systems knowledge hub. Wiki migrations: `TemplateLibraryCategoryRevisions`, `PageCustomFields`, `PageRequestForm`, `PageRequestFollowUpAndWorkflowCron`, `PageRequestFollowUpSync`. Operator: `docs/deployment/RELEASE_0.30.11.14_UPGRADE_fa.md`; user guide footer **0.30.11.14**. Package rebuilt **2026-12-07**: `artifacts\raavi-0.30.11.14.zip` (~128 MB, 1215 files; `release.json` commit `9d87b8b` — MCP phases 6.5–10, space playbook library, migration `SpaceRequestPlaybooks`). Backend: `dotnet build` OK; targeted PageRequest + Workflow domain tests green. Frontend: `npm run build` OK; Vitest 331+ passed (workflows + knowledge-records harness fix).
-
-**Last updated:** 2026-12-07 (release **0.30.11.14** — playbook library, MCP phase 10)
 
 ### Release 0.30.11.13 — package (2026-12-05)
 
@@ -291,6 +522,10 @@ Clipboard + new-tab workflow (no provider APIs): installation `Raavi:Handoff:Def
 `POST /api/v1/spaces/{key}/file-import` (multipart `file`, ≤25 MB, `.pdf` / `.docx`) converts text into a validated `raavi.doc` for the create-draft flow; UI on **Create content** (`wiki.draft.fileImport`). Package **PdfPig** (MIT). **`PdfExtractedTextNormalizer`** fixes reversed Persian/Arabic glyph order from many PDFs. Not preserved: images, tables, rich layout; legacy `.doc` not supported. Tests: `FilePageImportTests` (2), `PdfExtractedTextNormalizerTests`.
 
 **Last updated:** 2026-11-27 (release 0.30.11.9: delta sync + ADR-012 + page share/grants UI)
+
+### Release 0.30.11.17 — Confluence per-page refresh (2026-12-13)
+
+Migrated pages: panel on view/edit (`GET /content/{id}/confluence`, `POST …/sync`), quick-find (`POST /confluence/resolve-page`); workspace token from `migration.ConfluenceConnections` only (no PAT in member UI). Package `artifacts/raavi-0.30.11.17.zip`; `RELEASE_0.30.11.17_UPGRADE_fa.md`; `WIKI_API.md` + `CONFLUENCE_MIGRATION.md` §6c; `/help/fa/`; `ConfluencePageSyncTests`.
 
 ### Confluence incremental sync (2026-11-26)
 
@@ -438,7 +673,9 @@ ADR-057 Accepted. Default open/done workflow per space; transitions-only status 
 
 ### Public documentation portal — Phases B–F complete (2026-11-13)
 
-ADR-058 Accepted. Anonymous portal (`/docs/**`, `/api/v1/public/docs/*`), admin (`SpacePublicDocsPanel`, wiki admin API), HMAC attachments + SQL search, SEO sitemap/robots, preview tokens. Docs: [WIKI_API.md](api/WIKI_API.md), user guide fa `#a-public-docs`, [PHASE_F_STABILIZATION.md](public-documentation/PHASE_F_STABILIZATION.md). Regression (2026-11-13): `PublicDocumentationTests` (8); `dotnet build`/`dotnet test` **594** passed; `npm run build`; `npm test` **267** passed.
+**2026-12-09 — Personal read highlights:** per-user SQL (`ContentPagePersonalHighlights`) + anonymous guest cookie (`raavi_hl_guest`) on public pages; text-quote decorations on view, draft edit, and `/docs`/`/p`; list panel (jump, clear, orphan prune), click-to-remove, active highlight, `POST /me/highlights/merge-guest` on login. API: `GET/PUT /content/{id}/highlights`, `GET/PUT /api/v1/public/docs/spaces/{key}/pages/{slug}/highlights`. Migration: `20261209143000_ContentPagePersonalHighlights`. Tests: `PageHighlightTests` (incl. guest merge).
+
+ADR-058 Accepted. Anonymous portal (`/docs/**`, `/api/v1/public/docs/*`), admin (`SpacePublicDocsPanel`, wiki admin API), HMAC attachments + SQL search, preview tokens. **2026-12-08 — Public page SEO (layers 1–4):** per-page SEO fields (`GET/PUT /api/v1/content/{id}/seo`) with quality hints (`titleLength`, `imagesMissingAlt`, …), portal defaults (site name, default OG image), JSON/API meta + OG/Twitter/JSON-LD on public pages, sitemap index + space home in sitemap, configurable `RobotsDisallowPaths`, **SSR** at `GET /docs/{spaceKey}/{slug}` and `GET /p/{spaceKey}/{slug}` (+ `/api/v1/public/docs/spaces/{spaceKey}/pages/{slug}/html`; Vite dev proxies `/docs` and `/p` document navigations to the API). UI: `PageSeoDialog` (SERP/social preview, length meters, alt warning). Migration: `20261208123000_PagePublicSeo`. Docs: [WIKI_API.md](api/WIKI_API.md), user guide fa `#a-seo`, [PHASE_F_STABILIZATION.md](public-documentation/PHASE_F_STABILIZATION.md). Regression: `PublicDocumentationTests` (SSR `/docs` + `/p`, page SEO, images missing alt), `PublicPageSeoHelperTests`. IIS SPA `deployment/iis/web.config` proxies public page GET/HEAD to API.
 
 ### Enterprise Task Management — C0 Stage C architecture (2026-11-12)
 

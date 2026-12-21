@@ -11,6 +11,12 @@ import { errorMessage } from '@/core/api/errors'
 import { useCrumbsStore } from '@/stores/crumbs'
 import { spaceTrail } from '@/core/navigation/trail'
 import { layoutKnowledgeGraph } from '../graph/layoutKnowledgeGraph'
+import {
+  estimateLabelHalfWidth,
+  placeEdgeLabel,
+  placeNodeLabel,
+  truncateGraphLabel,
+} from '../graph/knowledgeGraphLabel'
 
 const { t, te } = useI18n()
 const route = useRoute()
@@ -27,17 +33,33 @@ const depthOptions = [1, 2, 3].map((value) => ({ value, label: String(value) }))
 
 const rootKey = computed(() => graph.value?.nodes.find((n) => n.isRoot)?.nodeKey ?? '')
 
+const canvasSize = computed(() => {
+  const count = graph.value?.nodes.length ?? 0
+  return {
+    w: 900,
+    h: Math.max(520, 440 + Math.max(0, count - 4) * 16),
+  }
+})
+
 const layout = computed(() => {
   if (!graph.value) return null
-  const w = 900
-  const h = 520
+  const { w, h } = canvasSize.value
+  const labelWidths = new Map(
+    graph.value.nodes.map((n) => [n.nodeKey, estimateLabelHalfWidth(n.title)] as const),
+  )
   return layoutKnowledgeGraph(
     graph.value.nodes.map((n) => n.nodeKey),
     graph.value.edges.map((e) => ({ sourceNodeKey: e.sourceNodeKey, targetNodeKey: e.targetNodeKey })),
     rootKey.value,
     w,
     h,
+    labelWidths,
   )
+})
+
+const graphCenter = computed(() => {
+  const { w, h } = canvasSize.value
+  return { x: w / 2, y: h / 2 }
 })
 
 function labelType(v: string) {
@@ -79,13 +101,23 @@ watch(depth, load)
 watch(() => route.params.id, load)
 onMounted(load)
 
-function edgeMid(e: KnowledgeGraphEdge) {
+function edgeLabelPos(e: KnowledgeGraphEdge) {
   const pos = layout.value
-  if (!pos) return { x: 0, y: 0 }
+  if (!pos) return null
   const s = pos.get(e.sourceNodeKey)
   const t = pos.get(e.targetNodeKey)
-  if (!s || !t) return { x: 0, y: 0 }
-  return { x: (s.x + t.x) / 2, y: (s.y + t.y) / 2 }
+  if (!s || !t) return null
+  return placeEdgeLabel(s.x, s.y, t.x, t.y)
+}
+
+function nodeLabelPos(n: KnowledgeGraphNode) {
+  const pos = layout.value
+  if (!pos) return null
+  const p = pos.get(n.nodeKey)
+  if (!p) return null
+  const r = n.isRoot ? 14 : 10
+  const { x, y } = graphCenter.value
+  return placeNodeLabel(p.x, p.y, x, y, r, n.isRoot)
 }
 </script>
 
@@ -115,7 +147,12 @@ function edgeMid(e: KnowledgeGraphEdge) {
     <div v-if="loading" class="muted">{{ t('common.loading') }}</div>
     <template v-else-if="graph && layout">
       <div class="canvas-wrap" role="img" :aria-label="t('wiki.graph.ariaCanvas')">
-        <svg class="canvas" viewBox="0 0 900 520" width="100%" height="auto">
+        <svg
+          class="canvas"
+          :viewBox="`0 0 ${canvasSize.w} ${canvasSize.h}`"
+          width="100%"
+          height="auto"
+        >
           <defs>
             <marker id="kg-arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
               <path d="M0,0 L8,4 L0,8 Z" fill="var(--p-text-muted-color)" />
@@ -131,23 +168,32 @@ function edgeMid(e: KnowledgeGraphEdge) {
               class="edge"
               marker-end="url(#kg-arrow)"
             />
-            <text :x="edgeMid(e).x" :y="edgeMid(e).y - 6" class="edge-label" text-anchor="middle">{{ labelType(e.relationshipType) }}</text>
+            <text
+              v-if="edgeLabelPos(e)"
+              :x="edgeLabelPos(e)!.x"
+              :y="edgeLabelPos(e)!.y"
+              class="edge-label"
+              text-anchor="middle"
+              dominant-baseline="middle"
+            >{{ labelType(e.relationshipType) }}</text>
           </g>
           <g v-for="n in graph.nodes" :key="n.nodeKey">
-            <circle
-              v-if="layout.get(n.nodeKey)"
-              :cx="layout.get(n.nodeKey)!.x"
-              :cy="layout.get(n.nodeKey)!.y"
-              :r="n.isRoot ? 14 : 10"
-              :class="['node', n.isRoot ? 'root' : '', n.kind === 'Content' ? 'content' : 'external']"
-            />
-            <text
-              v-if="layout.get(n.nodeKey)"
-              :x="layout.get(n.nodeKey)!.x"
-              :y="layout.get(n.nodeKey)!.y + 24"
-              class="node-label"
-              text-anchor="middle"
-            >{{ n.title }}</text>
+            <template v-if="layout.get(n.nodeKey) && nodeLabelPos(n)">
+              <title>{{ n.title }}</title>
+              <circle
+                :cx="layout.get(n.nodeKey)!.x"
+                :cy="layout.get(n.nodeKey)!.y"
+                :r="n.isRoot ? 14 : 10"
+                :class="['node', n.isRoot ? 'root' : '', n.kind === 'Content' ? 'content' : 'external']"
+              />
+              <text
+                :x="nodeLabelPos(n)!.x"
+                :y="nodeLabelPos(n)!.y"
+                class="node-label"
+                :text-anchor="nodeLabelPos(n)!.textAnchor"
+                dominant-baseline="middle"
+              >{{ truncateGraphLabel(n.title) }}</text>
+            </template>
           </g>
         </svg>
       </div>
@@ -174,11 +220,27 @@ function edgeMid(e: KnowledgeGraphEdge) {
 .actions { display: flex; align-items: center; gap: var(--raavi-space-2); flex-wrap: wrap; }
 .canvas-wrap { border: 1px solid var(--p-content-border-color); border-radius: var(--p-border-radius-md); background: var(--p-content-background); padding: var(--raavi-space-2); margin-block-end: var(--raavi-space-4); }
 .edge { stroke: var(--p-content-border-color); stroke-width: 1.5; }
-.edge-label { font-size: 0.65rem; fill: var(--p-text-muted-color); pointer-events: none; }
+.edge-label {
+  font-size: 0.65rem;
+  fill: var(--p-text-muted-color);
+  pointer-events: none;
+  paint-order: stroke fill;
+  stroke: var(--p-content-background);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
 .node.content { fill: var(--p-primary-color); }
 .node.external { fill: var(--p-orange-500); }
 .node.root { stroke: var(--p-text-color); stroke-width: 2; }
-.node-label { font-size: 0.75rem; fill: var(--p-text-color); pointer-events: none; }
+.node-label {
+  font-size: 0.72rem;
+  fill: var(--p-text-color);
+  pointer-events: none;
+  paint-order: stroke fill;
+  stroke: var(--p-content-background);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
 .list-alt ul { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--raavi-space-2); }
 .warn { color: var(--p-orange-600); margin-block-end: var(--raavi-space-2); }
 .sr-only { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }

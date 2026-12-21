@@ -24,13 +24,13 @@ const inbox = (items: ReturnType<typeof task>[]) => items.map((t) => ({ sourceKi
 const me = { id: 'u1', displayName: 'Sara', email: 's@x.io', preferredLocale: 'en', hostKind: 'tenant', isTenantAdministrator: false, isSystemAdministrator: false, provider: 'local' }
 const space = (canCreate: boolean) => ({ id: 's1', key: 'ENG', name: 'Engineering', description: null, type: 'Team', status: 'Active', homePageId: 'home', updatedAt: '2026-11-07T08:00:00Z', createdBy: 'u1', createdByName: 'Sara', createdAt: '2026-11-07T08:00:00Z', revision: 1, requirePublishApproval: false, rights: { canView: true, canCreate, canAdminister: false, canManageTemplates: false } })
 const task = (id: string, title: string, over: Record<string, unknown> = {}) => ({
-  id, spaceKey: 'ENG', spaceName: 'Engineering', contentId: null, title, notes: null, status: 'Open', workflowStatus: null, priority: 'Normal',
+  id, number: 1, displayNumber: 'TASK-1', visibility: 'Organizational', primaryCategoryId: null, categoryPath: [], spaceKey: 'ENG', spaceName: 'Engineering', contentId: null, title, notes: null, status: 'Open', workflowStatus: null, priority: 'Normal',
   assigneeId: 'u1', assigneeName: 'Sara', assignees: [{ userId: 'u1', name: 'Sara', role: 'Responsible', isPrimary: true }],
   dueDate: null, startDate: null, parentTaskId: null, originalEstimateMinutes: null, remainingEstimateMinutes: null,
   actualSpentMinutes: null, progressPercent: null, blockCompleteWhenOpenChildren: true, blockCompleteWhenMandatoryIncomplete: true,
   childCount: 0, openChildCount: 0, checklistProgressPercent: null,
   isOverdue: false, completedAt: null, archivedAt: null, createdAt: '2026-11-07T08:00:00Z', createdByName: 'Ali', revision: 1,
-  rights: { canEdit: true, canComplete: true, canDelete: true }, ...over,
+  rights: { canEdit: true, canComplete: true, canReopen: true, canDelete: true }, ...over,
 })
 
 describe('tasks', () => {
@@ -74,18 +74,20 @@ describe('tasks', () => {
     })
     const w = await open('/tasks', f)
 
-    const rows = w.findAll('[data-testid="task"]')
+    expect(w.find('[data-testid="task-inbox-grid"]').exists()).toBe(true)
+    const rows = w.findAll('[data-testid="task-inbox-grid"] tbody tr')
     expect(rows).toHaveLength(2)
-    expect(rows[0]!.text()).toContain('Ship it')
-    expect(rows[0]!.text()).toContain('Overdue')
-    expect(rows[1]!.text()).toContain('Operations') // other spaces are named and linked
+    const gridText = w.find('[data-testid="task-inbox-grid"]').text()
+    expect(gridText).toContain('Ship it')
+    expect(gridText).toContain('Overdue')
+    expect(gridText).toContain('Operations') // other spaces are named and linked
     expect(w.find('[data-testid="new-task"]').exists()).toBe(false) // tasks are created inside a space
     expect(f.calls.find((c) => c.url.startsWith('/api/v1/tasks/mine/inbox'))!.url).toContain('status=Open')
 
-    await rows[0]!.get('input[type="checkbox"]').setValue(true)
+    await rows[0]!.find('input[type="checkbox"]').setValue(true)
     await flushPromises()
     expect(f.calls.some((c) => c.method === 'POST' && c.url === '/api/v1/tasks/t1/complete')).toBe(true)
-    expect(w.findAll('[data-testid="task"]')).toHaveLength(1) // the Open filter drops it
+    expect(w.findAll('[data-testid="task-inbox-grid"] tbody tr')).toHaveLength(1) // the Open filter drops it
   })
 
   it('board view loads columns from the board API', async () => {
@@ -113,6 +115,7 @@ describe('tasks', () => {
       'GET /api/v1/spaces/ENG/tasks/board': () => json(board),
     })
     const w = await open('/spaces/ENG/tasks?view=board', f)
+    for (let i = 0; i < 10; i++) await flushPromises()
     expect(w.find('[data-testid="task-board"]').exists()).toBe(true)
     expect(w.find('[data-testid="card"]').text()).toContain('Kanban card')
   })
@@ -148,6 +151,7 @@ describe('tasks', () => {
       'GET /api/v1/spaces/ENG/workload': () => json(workload),
     })
     const w = await open('/spaces/ENG/tasks?view=workload', f)
+    for (let i = 0; i < 10; i++) await flushPromises()
     expect(w.find('[data-testid="task-workload"]').exists()).toBe(true)
     expect(w.text()).toContain('Sara')
     expect(f.calls.some((c) => c.url.includes('/workload?'))).toBe(true)
@@ -170,17 +174,25 @@ describe('tasks', () => {
     const title = document.body.querySelector<HTMLInputElement>('[data-testid="task-title"]')!
     title.value = 'Plan the launch'
     title.dispatchEvent(new Event('input'))
-    const due = document.body.querySelector<HTMLInputElement>('#task-due')!
+    document.body.querySelector<HTMLButtonElement>('[data-testid="wizard-next"]')!.click()
+    await flushPromises()
+    const due = document.body.querySelector<HTMLInputElement>('#wiz-due')!
     due.value = '2030-03-04'
     due.dispatchEvent(new Event('input'))
     await flushPromises()
+    for (let i = 0; i < 3; i++) {
+      document.body.querySelector<HTMLButtonElement>('[data-testid="wizard-next"]')!.click()
+      await flushPromises()
+    }
     document.body.querySelector<HTMLButtonElement>('[data-testid="save-task"]')!.click()
     for (let i = 0; i < 3; i++) await flushPromises()
     const post = f.calls.find((c) => c.method === 'POST' && c.url === '/api/v1/spaces/ENG/tasks')!
     expect(post.body).toEqual({
       title: 'Plan the launch', notes: null, assigneeId: null, dueDate: '2030-03-04', startDate: null,
       contentId: null, priority: 'Normal', progressPercent: null, originalEstimateMinutes: null, remainingEstimateMinutes: null, parentTaskId: null,
+      primaryCategoryId: null,
       blockCompleteWhenOpenChildren: true, blockCompleteWhenMandatoryIncomplete: true, assignees: [],
+      visibility: 'Organizational', setVisibility: true,
     })
   })
 
@@ -220,14 +232,23 @@ describe('tasks', () => {
       }),
     })
     const w = await open('/spaces/ENG/tasks', f)
-    const editBtn = w.get('[data-testid="task"]').findAll('button').find((b) => b.html().includes('pi-pencil'))!
-    await editBtn.trigger('click')
+    await w.get('[data-testid="task-open"]').trigger('click')
+    await flushPromises()
+    document.body.querySelector<HTMLButtonElement>('[data-testid="task-detail-edit"]')!.click()
+    await flushPromises()
+    const peopleTab = [...document.body.querySelectorAll<HTMLElement>('[role="tab"]')].find((el) => el.textContent?.includes('People'))!
+    peopleTab.click()
+    await flushPromises()
+    expect(document.body.querySelectorAll('[data-testid="task-assignee-row"]')).toHaveLength(2)
+    const moreTab = [...document.body.querySelectorAll<HTMLElement>('[role="tab"]')].find((el) => el.textContent?.includes('More'))!
+    moreTab.click()
     await flushPromises()
     expect(document.body.querySelector('[data-testid="task-collaboration"]')).toBeTruthy()
     expect(document.body.querySelector('[data-testid="task-comments-empty"]')?.textContent).toContain('No comments')
     expect(document.body.querySelector('[data-testid="task-time-total"]')?.textContent).toContain('Logged')
     expect(document.body.querySelector('[data-testid="task-time-form"]')).toBeTruthy()
-    expect(document.body.querySelectorAll('[data-testid="task-assignee-row"]')).toHaveLength(2)
+    peopleTab.click()
+    await flushPromises()
     document.body.querySelectorAll<HTMLButtonElement>('[data-testid="task-unassign"]')[0]!.click()
     await flushPromises()
     document.body.querySelector<HTMLButtonElement>('[data-testid="save-task"]')!.click()
@@ -242,15 +263,16 @@ describe('tasks', () => {
     const f = fakeFetch({
       ...base,
       'GET /api/v1/spaces/ENG': () => new Response(JSON.stringify(space(false)), { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"r1"' } }),
-      'GET /api/v1/spaces/ENG/tasks/inbox': () => json(inbox([task('t1', 'Read only', { rights: { canEdit: false, canComplete: false, canDelete: false } })])),
+      'GET /api/v1/spaces/ENG/tasks/inbox': () => json(inbox([task('t1', 'Read only', { rights: { canEdit: false, canComplete: false, canReopen: false, canDelete: false } })])),
     })
     const w = await open('/spaces/ENG/tasks', f)
     expect(w.find('[data-testid="new-task"]').exists()).toBe(false)
-    const row = w.get('[data-testid="task"]')
-    expect(row.get('input[type="checkbox"]').attributes('disabled')).toBeDefined()
-    expect(row.find('[data-testid="add-child"]').exists()).toBe(false)
-    expect(row.find('[data-testid="archive-task"]').exists()).toBe(false)
-    expect(row.findAll('button').find((b) => b.html().includes('pi-pencil'))).toBeUndefined()
+    const grid = w.get('[data-testid="task-inbox-grid"]')
+    const row = grid.find('tbody tr')
+    expect(row.find('input[type="checkbox"]').attributes('disabled')).toBeDefined()
+    expect(grid.find('[data-testid="add-child"]').exists()).toBe(false)
+    expect(grid.find('[data-testid="archive-task"]').exists()).toBe(false)
+    expect(grid.find('button .pi-pencil').exists()).toBe(false)
 
     const f2 = fakeFetch({ ...base, 'GET /api/v1/tasks/mine/inbox': () => problem(500, 'internal') })
     wrapper?.unmount()

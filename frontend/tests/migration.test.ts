@@ -57,6 +57,8 @@ function routes(extra: Record<string, Parameters<typeof fakeFetch>[0][string]> =
     'GET /api/v1/migrations/confluence/j1/report': () => json(report),
     'GET /api/v1/migrations/confluence/j1/events': () => json(events),
     'GET /api/v1/migrations/confluence/j1/failed-pages': () => json([]),
+    'GET /api/v1/migrations/confluence/connection': () =>
+      json({ baseUrl: 'https://wiki.example.test/', hasToken: true, lastDeltaSyncAt: '2026-12-01T10:00:00Z', syncSpaces: ['ENG'] }),
     ...extra,
   })
 }
@@ -94,6 +96,7 @@ describe('Confluence migration page', () => {
   it('lists jobs and shows the selected job with its report, unmapped authors and log', async () => {
     const { w } = await open(routes())
     expect(w.get('[data-testid="confluence-migration"]').text()).toContain('wiki.example.test')
+    expect(w.get('[data-testid="confluence-sync"]').text()).toContain('Last successful sync')
     expect(w.text()).toContain('Completed')
 
     await w.get('tbody tr').trigger('click')

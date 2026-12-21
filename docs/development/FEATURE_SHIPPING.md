@@ -30,6 +30,7 @@ npm test
 |-----|------|
 | `docs/IMPLEMENTATION_STATUS.md` | One short bullet for the release |
 | `docs/deployment/RELEASE_<version>_UPGRADE_fa.md` | DB migration, config, operator steps |
+| `docs/deployment/RELEASE_TM2_PREVIEW_UPGRADE_fa.md` | Large in-flight feature set before a stamped package (TM2-style) |
 | `docs/user-guide/fa/index.html` | Any **user-visible** workflow change |
 | `docs/product/FEATURE_MATRIX.md` | New product capability (optional but preferred) |
 | ADR under `docs/architecture/adr/` | Architecture or security boundary change only |

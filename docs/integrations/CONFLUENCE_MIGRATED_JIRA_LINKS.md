@@ -21,9 +21,9 @@
 ## Gaps
 
 1. ~~Migration without Jira import~~ — with **Import Jira links** enabled: in-page `jira` macros + **Jira remote-link scan** (JQL, capped by `Raavi:Migration:JiraRemoteLinkScanMaxIssues`) create `PageIssueLink` rows with source `Imported`.
-2. **No canonical map** exposed for other systems: `(confluence source system, confluence content id)` → `Raavi contentId` (data exists on `content.Nodes` as `SourceSystem` + `SourceId` but no integration API).
+2. ~~**No canonical map**~~ — **API (2026-12):** `GET /api/v1/integrations/jira/migrated-pages/resolve?sourceSystem=&sourceContentId=` (session, view permission on page); Templar server: `GET /api/v1/integrations/templar/migrated-pages/resolve` and `resolve-by-url` (`X-Templar-Api-Key`). Members: `POST /api/v1/confluence/resolve-page`.
 3. **Raavi → Templar delivery** may be webhook-only in production; Templar ingest must be configured (`Raavi:ApiToken`, URL).
-4. **Templar → Raavi** is **not** defined: new issues created in Templar with a “wiki page” still target Confluence URLs; nothing calls Raavi to persist `PageIssueLink` or emit from Raavi’s outbox.
+4. **Templar → Raavi (partial):** `POST /api/v1/integrations/templar/page-issue-links` imports a link after create in Jira (API key). Templar UI still defaults Confluence URLs until it calls resolve + this endpoint.
 
 ## Identity rules
 
@@ -61,20 +61,25 @@
 
 ## Phase B — Raavi: resolve migrated page API
 
-**Route (service/integration):**  
-`GET /api/v1/integrations/confluence-pages/{sourceContentId}/raavi-page`  
-or `POST /api/v1/integrations/resolve-wiki-page` with `{ confluenceBaseUrl?, pageId?, spaceKey?, title? }` → `{ contentId, canonicalUrl, spaceKey }` or 404.
+**Shipped (Templar S2S):**
 
-Auth: tenant member + **View** on target page (else 404). Used by Templar and by migration dry-run tools.
+| Route | Auth | Notes |
+|-------|------|-------|
+| `GET /api/v1/integrations/templar/migrated-pages/resolve?sourceSystem=&sourceContentId=` | `X-Templar-Api-Key` | Confluence content id → Raavi page |
+| `GET /api/v1/integrations/templar/migrated-pages/resolve-by-url?url=&sourceSystem=` | same | `viewpage?pageId=`, `/spaces/.../pages/{id}`, or `/display/SPACE/Title` |
 
-Store lookup via `Nodes` where `SourceSystem` matches migration system key and `SourceId = pageId`.
+**Member API (wiki):** `POST /api/v1/spaces/{spaceKey}/confluence-pages/resolve` (requires View on resolved page).
+
+Lookup uses `content.Nodes` (`SourceSystem` + `SourceId`, or space key + title for display URLs).
 
 ## Phase C — Templar: Confluence → Raavi resolution
+
+**Shipped (display rewrite):** when `Raavi:Enabled`, tenant URL + `TemplarInboundApiKey` are configured, and `PreferRaaviOverConfluenceUrls` is true (default), Templar rewrites **Linked pages** (Jira remotelinks), issue **description** (text + rendered HTML), and **comments** to Raavi `canonicalUrl` whenever resolve succeeds. Jira still stores the original Confluence URL; only the API response seen by the UI changes. Title resolution for generic “Wiki Page” stubs prefers Raavi before live Confluence REST.
 
 When displaying or creating wiki remote links:
 
 1. Parse Confluence `pageId` from URL/globalId (existing code).
-2. Call Raavi **resolve** API (config: `Raavi:BaseUrl`, `Raavi:ApiToken`, tenant mapping).
+2. Call Raavi **resolve** API (`Raavi:TenantApiBaseUrl`, `Raavi:TemplarInboundApiKey`, `ConfluenceSourceSystem`).
 3. If resolved → use `canonicalPageUrl` + Raavi page id for projection; on **new issue** flow, POST ingest is **insufficient** — Templar must either:
    - **C1 (recommended):** call new Raavi endpoint `POST /api/v1/pages/{contentId}/jira-links` with service key (HMAC) after Jira issue exists, **or**
    - **C2:** only create Jira remote link to Raavi URL; Raavi **polling** job (heavy, not recommended).

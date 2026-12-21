@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import UserAvatar from '@/app/UserAvatar.vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Tag from 'primevue/tag'
-import { tasksApi, type Task, type TaskBoard, type TaskPriority } from '@/core/api/tasks'
+import Button from 'primevue/button'
+import { tasksApi, type Task, type TaskBoardColumn, type TaskPriority } from '@/core/api/tasks'
 import { errorMessage } from '@/core/api/errors'
 import { formatDate } from '@/core/i18n/locales'
 import { useLocaleStore } from '@/stores/locale'
@@ -13,6 +14,7 @@ const props = defineProps<{
   spaceKey: string
   filter: 'Open' | 'Done' | 'All'
   showArchived: boolean
+  categoryId?: string | null
 }>()
 
 const emit = defineEmits<{ fail: [unknown] }>()
@@ -20,8 +22,9 @@ const emit = defineEmits<{ fail: [unknown] }>()
 const { t, te } = useI18n()
 const locale = useLocaleStore()
 
-const board = ref<TaskBoard | null>(null)
+const lanes = ref<TaskBoardColumn[]>([])
 const loading = ref(true)
+const loadingMore = ref<string | null>(null)
 const dragging = ref<Task | null>(null)
 const moving = ref(false)
 
@@ -32,7 +35,12 @@ async function load() {
   loading.value = true
   try {
     const status = props.filter === 'All' ? undefined : props.filter
-    board.value = await tasksApi.board(props.spaceKey, { status, archived: props.showArchived })
+    const board = await tasksApi.board(props.spaceKey, {
+      status,
+      archived: props.showArchived,
+      category: props.categoryId ?? undefined,
+    })
+    lanes.value = board.columns.map((c) => ({ ...c, items: [...c.items] }))
   } catch (e) {
     emit('fail', e)
   } finally {
@@ -41,9 +49,27 @@ async function load() {
 }
 
 onMounted(load)
-watch(() => [props.filter, props.showArchived, props.spaceKey] as const, load)
+watch(() => [props.filter, props.showArchived, props.spaceKey, props.categoryId] as const, load)
 
-const columns = computed(() => board.value?.columns ?? [])
+async function loadMore(col: TaskBoardColumn) {
+  if (!col.nextCursor || loadingMore.value) return
+  loadingMore.value = col.status.id
+  try {
+    const status = props.filter === 'All' ? undefined : props.filter
+    const page = await tasksApi.boardColumn(props.spaceKey, col.status.id, {
+      cursor: col.nextCursor,
+      status,
+      archived: props.showArchived,
+      category: props.categoryId ?? undefined,
+    })
+    col.items.push(...page.items)
+    col.nextCursor = page.nextCursor
+  } catch (e) {
+    emit('fail', e)
+  } finally {
+    loadingMore.value = null
+  }
+}
 
 function canDrag(task: Task) {
   return task.rights.canComplete && !task.archivedAt
@@ -78,10 +104,10 @@ const priorityLabel = (p: TaskPriority) => t(`tasks.priority${p || 'Normal'}`)
 
 <template>
   <p v-if="loading" class="muted" role="status">{{ t('common.loading') }}</p>
-  <p v-else-if="!columns.length" class="muted" data-testid="board-empty">{{ t('tasks.noneSpace') }}</p>
+  <p v-else-if="!lanes.length" class="muted" data-testid="board-empty">{{ t('tasks.noneSpace') }}</p>
   <div v-else class="board" data-testid="task-board" :aria-busy="moving">
     <section
-      v-for="col in columns"
+      v-for="col in lanes"
       :key="col.status.id"
       class="lane"
       :aria-label="col.status.name"
@@ -116,6 +142,16 @@ const priorityLabel = (p: TaskPriority) => t(`tasks.priority${p || 'Normal'}`)
           </span>
         </p>
       </article>
+      <Button
+        v-if="col.nextCursor"
+        text
+        size="small"
+        class="load-more"
+        :loading="loadingMore === col.status.id"
+        :label="t('tasks.boardLoadMore', { n: col.total - col.items.length })"
+        data-testid="board-load-more"
+        @click="loadMore(col)"
+      />
     </section>
   </div>
 </template>

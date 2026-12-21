@@ -50,6 +50,7 @@ public static class WikiModule
         services.AddScoped<PublicAttachmentTokenService>();
         services.AddScoped<PublicPreviewTokenService>();
         services.AddScoped<PublicDocumentationService>();
+        services.AddScoped<PublicDocumentationHtmlService>();
         services.AddScoped<PublicDocumentationAdminService>();
         services.AddScoped<PublicSearchService>();
         services.AddScoped<SpaceService>();
@@ -86,6 +87,7 @@ public static class WikiModule
         services.AddScoped<IAgentOperationHandler, Application.AgentOperations.ContentGovernanceUpdateAgentOperationHandler>();
         services.Replace(ServiceDescriptor.Scoped<IAgentOperationNotifier, Application.AgentOperations.WikiAgentOperationNotifier>());
         services.AddScoped<ConfluencePageImportService>();
+        services.AddScoped<ConfluencePageSyncService>();
         services.AddScoped<FilePageImportService>();
         services.Configure<WebImport.WebImportOptions>(configuration.GetSection(WebImport.WebImportOptions.Section));
         WebImport.PublicWebFetcherHttpClient.Configure(services, configuration);
@@ -105,6 +107,9 @@ public static class WikiModule
         services.AddScoped<Raavi.Application.Abstractions.Ai.IPageEditGate, PageEditGate>();
         services.AddScoped<Raavi.Application.Abstractions.Ai.ISpaceInfoReader, SpaceInfoReader>();
         services.AddScoped<Raavi.Application.Abstractions.Ai.IContentIndexSource, ContentIndexSource>();
+        services.AddScoped<Raavi.Application.Abstractions.Ai.ITaskSmartSearchSource, TaskSmartSearchSource>();
+        services.AddScoped<Raavi.Application.Abstractions.Ai.ITaskIndexSource, TaskIndexSource>();
+        services.AddScoped<Raavi.Application.Abstractions.Ai.IViewableTaskFilter, ViewableTaskFilter>();
         services.AddScoped<Raavi.Application.Abstractions.Ai.IViewableContentFilter, ViewableContentFilter>();
         services.AddScoped<Raavi.Application.Abstractions.Ai.IDiscoveryContentFilter, DiscoveryContentFilterService>();
         services.AddScoped<DiscoveryService>();
@@ -161,6 +166,14 @@ public static class WikiModule
         services.AddScoped<TaskWorkflowAdminService>();
         services.AddScoped<TaskTransitionService>();
         services.AddScoped<TaskService>();
+        services.AddScoped<TaskPrincipalGrantsResolver>();
+        services.AddScoped<TaskPermissionService>();
+        services.AddScoped<ITaskCategoryAuthorization, TaskCategoryAuthorization>();
+        services.AddScoped<TaskNumberService>();
+        services.AddScoped<TaskVisibilityService>();
+        services.AddScoped<TaskSecurityAdminService>();
+        services.AddScoped<TaskCategoryService>();
+        services.AddScoped<TaskCategoryAssignmentService>();
         services.AddScoped<TaskInboxService>();
         services.AddScoped<TaskChecklistService>();
         services.AddScoped<TaskCollaborationService>();
@@ -172,6 +185,7 @@ public static class WikiModule
         services.AddScoped<TaskTemplateService>();
         services.AddScoped<TaskBulkService>();
         services.AddScoped<TaskSlaSweepJob>();
+        services.AddScoped<TaskExternalTodoSyncJob>();
         services.AddScoped<TaskContentLinkService>();
         services.AddScoped<TaskAllocationService>();
         services.AddScoped<TaskWorkloadService>();
@@ -183,6 +197,10 @@ public static class WikiModule
         services.AddOptions<OutlookCalendarOptions>().Bind(configuration.GetSection(OutlookCalendarOptions.Section));
         services.AddOptions<GoogleCalendarOptions>().Bind(configuration.GetSection(GoogleCalendarOptions.Section));
         services.AddScoped<PersonalCalendarService>();
+        services.AddScoped<GoogleCalendarPushService>();
+        services.AddScoped<GoogleTasksService>();
+        services.AddScoped<MicrosoftTodoService>();
+        services.AddScoped<TaskExternalTodoSyncService>();
         services.AddScoped<Raavi.Application.Abstractions.Calendar.ICalendarOverlaySource, OutlookCalendarOverlay>();
         services.AddScoped<Raavi.Application.Abstractions.Calendar.ICalendarOverlaySource, GoogleCalendarOverlay>();
         services.AddScoped<CalendarService>();
@@ -212,6 +230,7 @@ public static class WikiModule
         services.AddScoped<NotificationService>();
         services.AddScoped<InboxDispositionService>();
         services.AddScoped<PageFavoriteService>();
+        services.AddScoped<PageHighlightService>();
         services.AddScoped<UserFavoritesService>();
         services.AddScoped<HomeLayoutService>();
         services.AddScoped<QuickCaptureService>();

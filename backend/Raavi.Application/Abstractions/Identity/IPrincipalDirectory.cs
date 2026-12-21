@@ -19,7 +19,7 @@ public enum DirectoryEntryKind
 public sealed record PrincipalContact(Guid UserId, string DisplayName, string? VerifiedEmail, string? PreferredLocale);
 
 /// <summary>A user or group of the current tenant, for permission pickers and author display.</summary>
-public sealed record DirectoryEntry(DirectoryEntryKind Kind, Guid Id, string DisplayName, string? Detail);
+public sealed record DirectoryEntry(DirectoryEntryKind Kind, Guid Id, string DisplayName, string? Detail, int? AvatarVersion = null);
 
 /// <summary>
 /// Read-only directory of the current tenant's principals, implemented by the Identity module and consumed by other

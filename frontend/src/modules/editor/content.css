@@ -73,3 +73,14 @@ html.raavi-dark .raavi-doc mark { background: color-mix(in srgb, #fde68a 25%, tr
 .raavi-doc .raavi-variable.control { background: color-mix(in srgb, var(--p-orange-500, #f59e0b) 22%, transparent); }
 .raavi-doc .raavi-variable.unknown { background: color-mix(in srgb, var(--p-red-500, #dc2626) 20%, transparent); text-decoration: underline wavy var(--p-red-500, #dc2626); }
 [data-thread-id] { scroll-margin-block-start: calc(var(--raavi-header-offset, 56px) + 1rem); }
+.raavi-doc .raavi-personal-highlight {
+  cursor: pointer;
+  border-radius: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  scroll-margin-block-start: calc(var(--raavi-header-offset, 56px) + 1rem);
+}
+.raavi-doc .raavi-personal-highlight.active {
+  outline: 2px solid var(--p-primary-color);
+  outline-offset: 1px;
+}

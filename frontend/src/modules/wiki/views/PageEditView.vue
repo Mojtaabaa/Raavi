@@ -34,11 +34,17 @@ import { useSpaceContext } from '../spaceContext'
 import PageQuickTaskDialog from '../components/PageQuickTaskDialog.vue'
 import PageCustomFieldsPanel from '../components/PageCustomFieldsPanel.vue'
 import WebImportDialog from '../components/WebImportDialog.vue'
+import ConfluencePagePanel from '../components/ConfluencePagePanel.vue'
 import { markdownToRaaviDoc } from '@/modules/editor/markdownToDoc'
 import PagePromptsDialog from '@/modules/prompts/PagePromptsDialog.vue'
 import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
 import { docToPlainText } from '@/modules/handoff/services/contentPrep'
 import type { HandoffContentType } from '@/modules/handoff/services/contentPrep'
+import type { TextQuote } from '@/modules/editor/extensions/commentAnchors'
+import type { HighlightColor } from '@/modules/editor/extensions/personalHighlights'
+import { usePersonalHighlights } from '../composables/usePersonalHighlights'
+import PersonalHighlightButtons from '../components/PersonalHighlightButtons.vue'
+import PersonalHighlightsPanel from '../components/PersonalHighlightsPanel.vue'
 
 /**
  * Create (title, type, template → private draft page) or edit the shared draft of a page (ADR-019). Every change is
@@ -68,6 +74,7 @@ const editorRef = ref<{
   replaceMarkdown: (from: number, to: number, text: string) => void
   appendMarkdown: (text: string) => void
   getActiveBlockPlainText: () => string
+  scrollToPersonalHighlight: (id: string) => void
 } | null>(null)
 const textSel = ref<EditorTextSelection | null>(null)
 const aiAvailable = ref(false)
@@ -196,6 +203,66 @@ const isCreate = computed(() => route.name === 'page-create')
 const key = computed(() => String(route.params.key))
 const parentId = computed(() => (typeof route.query.parentId === 'string' ? route.query.parentId : null))
 const id = computed(() => String(route.params.id ?? ''))
+
+const editHighlightQuote = ref<TextQuote | null>(null)
+const {
+  items: personalHighlightItems,
+  addFromQuote: addPersonalHighlightFromQuote,
+  remove: removePersonalHighlight,
+  clearAll: clearPersonalHighlights,
+  removeOrphans: removePersonalHighlightOrphans,
+} = usePersonalHighlights({
+  contentId: computed(() => (id.value && !isCreate.value ? id.value : null)),
+  versionId: computed(() => null),
+})
+
+function onEditHighlightQuote(q: TextQuote | null) {
+  editHighlightQuote.value = q
+}
+
+const highlightLocatedIds = ref<string[]>([])
+const activePersonalHighlight = ref<string | null>(null)
+const highlightsPanelOpen = ref(false)
+
+function applyEditHighlight(color: HighlightColor) {
+  if (!editHighlightQuote.value) return
+  addPersonalHighlightFromQuote(editHighlightQuote.value, color)
+  highlightsPanelOpen.value = true
+  editHighlightQuote.value = null
+}
+
+function jumpToPersonalHighlight(id: string) {
+  activePersonalHighlight.value = id
+  editorRef.value?.scrollToPersonalHighlight(id)
+}
+
+function onPersonalHighlightClick(id: string) {
+  confirm.require({
+    message: t('wiki.highlights.removeClickConfirm'),
+    accept: () => {
+      removePersonalHighlight(id)
+      if (activePersonalHighlight.value === id) activePersonalHighlight.value = null
+      toast.add({ severity: 'info', summary: t('wiki.highlights.removed'), life: 2500 })
+    },
+  })
+}
+
+function confirmClearHighlights() {
+  confirm.require({
+    message: t('wiki.highlights.clearConfirm'),
+    accept: () => {
+      clearPersonalHighlights()
+      activePersonalHighlight.value = null
+    },
+  })
+}
+
+function pruneHighlightOrphans() {
+  const removed = removePersonalHighlightOrphans(highlightLocatedIds.value)
+  if (removed > 0) {
+    toast.add({ severity: 'info', summary: t('wiki.highlights.removed'), life: 2500 })
+  }
+}
 
 const loaded = ref(false)
 const page = ref<Page | null>(null)
@@ -860,6 +927,14 @@ function close() {
         <InputText id="page-title" v-model="title" required maxlength="255" dir="auto" class="title" :aria-label="t('wiki.page.titleLabel')" />
       </div>
       <span class="save-state" :class="saveState" role="status" data-testid="save-state">{{ saveLabel }}</span>
+      <Button
+        text
+        icon="pi pi-palette"
+        :label="t('wiki.highlights.togglePanel')"
+        :aria-pressed="highlightsPanelOpen"
+        data-testid="highlights-panel-toggle"
+        @click="highlightsPanelOpen = !highlightsPanelOpen"
+      />
       <Button text :label="t('wiki.draft.preview')" icon="pi pi-eye" @click="previewOpen = true" />
       <Button v-if="page?.rights.canEdit" text icon="pi pi-bookmark" :label="t('prompts.page.button')" data-testid="edit-page-prompts" @click="promptsOpen = true" />
       <Button v-if="page?.rights.canEdit" text icon="pi pi-external-link" :label="t('handoff.button')" data-testid="edit-page-handoff" @click="handoffOpen = true" />
@@ -892,6 +967,13 @@ function close() {
 
     <PageCustomFieldsPanel v-if="page" :content-id="id" :can-edit="!!page.rights.canEdit" />
 
+    <ConfluencePagePanel
+      v-if="page && page.contentType === 'page'"
+      :content-id="page.id"
+      :can-edit="!!page.rights.canEdit"
+      @synced="reloadDraft"
+    />
+
     <div v-if="textSel && page?.rights.canEdit" class="ai-bar" data-testid="editor-ai-bar">
       <span class="muted">{{ t('editor.ai.selected', { n: textSel.text.length }) }}</span>
       <Button size="small" text icon="pi pi-bookmark" :label="t('prompts.page.button')" data-testid="edit-selection-prompts" @click="promptsOpen = true" />
@@ -913,6 +995,17 @@ function close() {
       </template>
     </div>
 
+    <PersonalHighlightsPanel
+      v-if="!isCreate && highlightsPanelOpen"
+      :items="personalHighlightItems"
+      :located-ids="highlightLocatedIds"
+      :active-id="activePersonalHighlight"
+      @select="jumpToPersonalHighlight"
+      @remove="(hid) => removePersonalHighlight(hid)"
+      @clear="confirmClearHighlights"
+      @prune-orphans="pruneHighlightOrphans"
+    />
+
     <RaaviEditor
       :key="editorKey"
       ref="editorRef"
@@ -921,10 +1014,19 @@ function close() {
       :content-id="id"
       :collaboration="live"
       :placeholder="t('editor.placeholder')"
+      :personal-highlights="isCreate ? null : personalHighlightItems"
+      :active-personal-highlight="isCreate ? null : activePersonalHighlight"
       @reset="onLiveReset"
       @revoked="liveRevoked = true"
       @selection-text="onSelectionText"
+      @quote="onEditHighlightQuote"
+      @highlight-click="onPersonalHighlightClick"
+      @highlight-located="(ids) => (highlightLocatedIds = ids)"
     />
+
+    <div v-if="editHighlightQuote && !isCreate" class="edit-highlight-bar" role="region" :aria-label="t('wiki.highlights.selection')">
+      <PersonalHighlightButtons @pick="applyEditHighlight" />
+    </div>
 
     <EditorAiDialog
       v-if="textSel && aiAction"
@@ -1041,4 +1143,13 @@ h1 { margin: 0 0 var(--raavi-space-2); font-size: 1.4rem; }
 .confluence .wide { inline-size: 100%; }
 .ok { color: var(--p-green-600); margin: 0; font-size: 0.9rem; }
 .visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.edit-highlight-bar {
+  display: flex;
+  gap: var(--raavi-space-2);
+  margin-block: var(--raavi-space-2);
+  padding: var(--raavi-space-2);
+  border: 1px solid var(--raavi-border);
+  border-radius: var(--raavi-radius-sm);
+  background: var(--raavi-surface);
+}
 </style>

@@ -1,4 +1,6 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using Raavi.Application.Abstractions.Time;
 using Raavi.Application.Common;
 using Raavi.Domain.Common;
 using Raavi.Wiki.Domain;
@@ -8,9 +10,9 @@ namespace Raavi.Wiki.Application;
 
 public sealed record TaskReminderDto(int MinutesBefore, bool InApp, bool Email);
 
-public sealed record TaskRemindersRequest(IReadOnlyList<TaskReminderDto>? Reminders);
+public sealed record TaskRemindersRequest(IReadOnlyList<TaskReminderDto>? Reminders, string? DueDate = null);
 
-public sealed class TaskReminderService(WikiDbContext db, TaskService tasks)
+public sealed class TaskReminderService(WikiDbContext db, TaskService tasks, IClock clock)
 {
     public static readonly Error NoDueDate = new("task.reminder_no_due", "Set a due date before adding reminders.", ErrorKind.Validation);
 
@@ -39,6 +41,29 @@ public sealed class TaskReminderService(WikiDbContext db, TaskService tasks)
         }
 
         var (task, _) = loaded.Value;
+        if (task.DueDate is null && !string.IsNullOrWhiteSpace(body.DueDate))
+        {
+            if (!DateOnly.TryParse(body.DueDate, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+            {
+                return Result<IReadOnlyList<TaskReminderDto>>.Failure(
+                    new Error("task.reminder_invalid_due", "Due date is invalid.", ErrorKind.Validation));
+            }
+
+            var tracked = await db.WorkTasks.FirstAsync(t => t.Id == taskId, ct).ConfigureAwait(false);
+            var now = clock.UtcNow;
+            tracked.Update(
+                tracked.ContentId,
+                tracked.Title,
+                tracked.Notes,
+                tracked.AssigneeId,
+                parsed,
+                now,
+                tracked.Priority,
+                tracked.StartDate,
+                setStartDate: true);
+            task = tracked;
+        }
+
         if (task.DueDate is null)
         {
             return Result<IReadOnlyList<TaskReminderDto>>.Failure(NoDueDate);

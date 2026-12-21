@@ -12,7 +12,7 @@ using Raavi.Wiki.Security;
 
 namespace Raavi.Wiki.Application;
 
-public sealed record TaskTemplateDto(Guid Id, string Name, string? Description, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+public sealed record TaskTemplateDto(Guid Id, string Name, string? Description, Guid? PrimaryCategoryId, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
 
 public sealed record TaskTemplateDetailDto(Guid Id, string SpaceKey, string Name, string? Description, TaskTemplatePayload Payload, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
 
@@ -20,7 +20,16 @@ public sealed record TaskTemplateWrite(string? Name, string? Description, TaskTe
 
 public sealed record TaskTemplateSaveRequest(string? Name, string? Description);
 
-public sealed record TaskFromTemplateRequest(string? Title, Guid? ContentId, Guid? AssigneeId, string? DueDate, string? StartDate);
+public sealed record TaskFromTemplateRequest(
+    string? Title,
+    Guid? ContentId,
+    Guid? AssigneeId,
+    string? DueDate,
+    string? StartDate,
+    Guid? PrimaryCategoryId = null,
+    bool SetPrimaryCategory = false,
+    string? Visibility = null,
+    bool SetVisibility = false);
 
 public sealed record TaskTemplatePayload(
     string? Title,
@@ -33,7 +42,9 @@ public sealed record TaskTemplatePayload(
     int? DueOffsetDays,
     int? StartOffsetDays,
     IReadOnlyList<TaskTemplateChecklistPayload>? Checklists,
-    IReadOnlyList<TaskReminderDto>? Reminders);
+    IReadOnlyList<TaskReminderDto>? Reminders,
+    Guid? PrimaryCategoryId = null,
+    string? Visibility = null);
 
 public sealed record TaskTemplateChecklistPayload(string Title, IReadOnlyList<TaskTemplateChecklistItemPayload> Items);
 
@@ -45,6 +56,7 @@ public sealed class TaskTemplateService(
     TaskService tasks,
     TaskChecklistService checklists,
     TaskReminderService reminders,
+    TaskCategoryAssignmentService categoryAssignment,
     ICurrentUser current,
     IClock clock)
 {
@@ -67,9 +79,13 @@ public sealed class TaskTemplateService(
         var rows = await db.TaskTemplates.AsNoTracking()
             .Where(t => t.SpaceId == space.Space.Id)
             .OrderBy(t => t.Name)
-            .Select(t => new TaskTemplateDto(t.Id, t.Name, t.Description, t.CreatedAt, t.UpdatedAt))
             .ToListAsync(ct).ConfigureAwait(false);
-        return Result<IReadOnlyList<TaskTemplateDto>>.Success(rows);
+        var dtos = rows.Select(t =>
+        {
+            var payload = Deserialize(t.PayloadJson);
+            return new TaskTemplateDto(t.Id, t.Name, t.Description, payload.PrimaryCategoryId, t.CreatedAt, t.UpdatedAt);
+        }).ToList();
+        return Result<IReadOnlyList<TaskTemplateDto>>.Success(dtos);
     }
 
     public async Task<Result<TaskTemplateDetailDto>> GetAsync(Guid id, CancellationToken ct)
@@ -117,7 +133,7 @@ public sealed class TaskTemplateService(
 
         try
         {
-            var payload = ValidatePayload(body.Payload);
+            var payload = await ValidatePayloadAsync(body.Payload, ct).ConfigureAwait(false);
             var now = clock.UtcNow;
             var row = TaskTemplate.Create(space.Space.Id, body.Name ?? payload.Title ?? "Task", body.Description, Serialize(payload), current.UserId, now);
             db.TaskTemplates.Add(row);
@@ -157,7 +173,7 @@ public sealed class TaskTemplateService(
 
         try
         {
-            var payload = ValidatePayload(body.Payload);
+            var payload = await ValidatePayloadAsync(body.Payload, ct).ConfigureAwait(false);
             row.Update(body.Name ?? row.Name, body.Description ?? row.Description, Serialize(payload), clock.UtcNow);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             return Result<TaskTemplateDetailDto>.Success(ToDetail(row, key));
@@ -262,6 +278,10 @@ public sealed class TaskTemplateService(
         }
 
         var title = string.IsNullOrWhiteSpace(body?.Title) ? payload.Title ?? template.Name : body.Title.Trim();
+        var categoryId = body is { SetPrimaryCategory: true } ? body.PrimaryCategoryId : payload.PrimaryCategoryId;
+        var setCategory = body is { SetPrimaryCategory: true } || categoryId is not null;
+        var visibility = body is { SetVisibility: true } ? body.Visibility : payload.Visibility;
+        var setVisibility = body is { SetVisibility: true } || !string.IsNullOrWhiteSpace(payload.Visibility);
         var create = await tasks.CreateAsync(spaceKey, new TaskRequest(
             title,
             payload.Notes,
@@ -275,7 +295,11 @@ public sealed class TaskTemplateService(
             payload.RemainingEstimateMinutes,
             ProgressPercent: null,
             BlockCompleteWhenOpenChildren: payload.BlockCompleteWhenOpenChildren,
-            BlockCompleteWhenMandatoryIncomplete: payload.BlockCompleteWhenMandatoryIncomplete), ct).ConfigureAwait(false);
+            BlockCompleteWhenMandatoryIncomplete: payload.BlockCompleteWhenMandatoryIncomplete,
+            PrimaryCategoryId: categoryId,
+            SetPrimaryCategory: setCategory,
+            Visibility: visibility,
+            SetVisibility: setVisibility), ct).ConfigureAwait(false);
         if (!create.IsSuccess)
         {
             return create;
@@ -347,7 +371,9 @@ public sealed class TaskTemplateService(
             null,
             null,
             checklistPayload,
-            reminderPayload);
+            reminderPayload,
+            task.PrimaryCategoryId,
+            task.Visibility.ToString());
     }
 
     private static TaskTemplateDetailDto ToDetail(TaskTemplate row, string spaceKey) => new(
@@ -359,9 +385,9 @@ public sealed class TaskTemplateService(
         row.CreatedAt,
         row.UpdatedAt);
 
-    private static TaskTemplatePayload ValidatePayload(TaskTemplatePayload? payload)
+    private async Task<TaskTemplatePayload> ValidatePayloadAsync(TaskTemplatePayload? payload, CancellationToken ct)
     {
-        payload ??= new TaskTemplatePayload(null, null, null, null, null, null, null, null, null, null, null);
+        payload ??= new TaskTemplatePayload(null, null, null, null, null, null, null, null, null, null, null, null, null);
         if (payload.Checklists is { Count: > MaxChecklists })
         {
             throw new DomainException("task.template_invalid", $"At most {MaxChecklists} checklists per template.");
@@ -383,6 +409,18 @@ public sealed class TaskTemplateService(
             throw new DomainException("task.template_invalid", $"At most {TaskReminder.MaxPerTask} reminders per template.");
         }
 
+        if (payload.PrimaryCategoryId is { } catId
+            && await categoryAssignment.ValidateCategoryForTaskAsync(catId, ct).ConfigureAwait(false) is { } catErr)
+        {
+            throw new DomainException(catErr.Code, catErr.Message);
+        }
+
+        if (!string.IsNullOrWhiteSpace(payload.Visibility)
+            && !Enum.TryParse<WorkTaskVisibility>(payload.Visibility, true, out _))
+        {
+            throw new DomainException("task.visibility_invalid", "Task visibility is not valid.");
+        }
+
         return payload;
     }
 
@@ -392,7 +430,7 @@ public sealed class TaskTemplateService(
     {
         try
         {
-            return JsonSerializer.Deserialize<TaskTemplatePayload>(json, JsonOpts) ?? new TaskTemplatePayload(null, null, null, null, null, null, null, null, null, null, null);
+            return JsonSerializer.Deserialize<TaskTemplatePayload>(json, JsonOpts) ?? new TaskTemplatePayload(null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         catch (JsonException)
         {

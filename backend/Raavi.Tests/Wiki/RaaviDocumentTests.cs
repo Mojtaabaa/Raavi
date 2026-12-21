@@ -256,6 +256,13 @@ public sealed class RaaviDocumentTests
         Assert.Equal("application/octet-stream", Attachment.Sniff("<html><script>"u8));
         Assert.Equal("گزارش.pdf", Attachment.CleanFileName("..\\..\\گزارش.pdf"));
         Assert.Equal("file", Attachment.CleanFileName("\u0000"));
+        Assert.Equal("text/plain", Attachment.ResolveMediaType("readme.txt", "سلام"u8));
+        Assert.Equal("text/markdown", Attachment.ResolveMediaType("doc.md", "# Title"u8));
+        Assert.Equal("text/plain", Attachment.ResolveMediaType("script.sql", "SELECT 1;\n"u8));
+        Assert.Equal("audio/mpeg", Attachment.ResolveMediaType("t.mp3", [0xFF, 0xFB]));
+        Assert.True(Attachment.SupportsInlineBrowserDisplay("video/mp4"));
+        Assert.True(Attachment.SupportsInlineBrowserDisplay("text/csv"));
+        Assert.False(Attachment.SupportsInlineBrowserDisplay("application/zip"));
     }
 
     [Fact]

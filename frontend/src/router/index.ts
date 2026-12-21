@@ -93,6 +93,8 @@ export const routes: RouteRecordRaw[] = [
   { path: '/wiki/search', name: 'wiki-search', component: () => import('@/modules/wiki/views/SearchView.vue'), meta: { host: 'tenant', requires: 'user', feature: 'Wiki' } },
   { path: '/admin/activity', name: 'admin-activity', component: () => import('@/modules/administration/views/ActivityLogView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
   { path: '/admin/labels', name: 'admin-labels', component: () => import('@/modules/administration/views/LabelsAdminView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
+  { path: '/admin/task-categories', name: 'admin-task-categories', component: () => import('@/modules/administration/views/TaskCategoriesAdminView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin', feature: 'Tasks' } },
+  { path: '/admin/task-security', name: 'admin-task-security', component: () => import('@/modules/administration/views/TaskSecurityAdminView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin', feature: 'Tasks' } },
   { path: '/admin/knowledge-maintenance', name: 'admin-knowledge-maintenance', component: () => import('@/modules/administration/views/KnowledgeMaintenanceView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin', feature: 'Wiki' } },
   { path: '/admin/mcp', name: 'admin-mcp', component: () => import('@/modules/administration/views/McpAdminView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
   { path: '/admin/permissions', name: 'admin-permissions', component: () => import('@/modules/wiki/views/GlobalPermissionsView.vue'), meta: { host: 'tenant', requires: 'tenantAdmin' } },
@@ -176,6 +178,10 @@ async function bootstrap(): Promise<void> {
   if (ctx.kind === 'tenant' || ctx.kind === 'system') {
     const me = await auth.load()
     if (me?.preferredLocale) locale.applyUserPreference(me.preferredLocale)
+    if (me?.id && ctx.kind === 'tenant') {
+      const { ensureGuestHighlightsMerged } = await import('@/modules/wiki/pageHighlightGuestMerge')
+      void ensureGuestHighlightsMerged(ctx.tenant.slug, me.id)
+    }
   }
   bootstrapped = true
 }

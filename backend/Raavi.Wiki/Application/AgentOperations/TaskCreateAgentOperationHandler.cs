@@ -1,12 +1,11 @@
 using System.Globalization;
 using System.Text.Json;
 using Raavi.Application.Abstractions.Agents;
-using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Common;
 
 namespace Raavi.Wiki.Application.AgentOperations;
 
-public sealed class TaskCreateAgentOperationHandler(TaskService tasks, SpaceService spaces) : IAgentOperationHandler
+public sealed class TaskCreateAgentOperationHandler(TaskService tasks, SpaceService spaces, TaskPermissionService permissions) : IAgentOperationHandler
 {
     public string OperationType => AgentOperationTypes.TaskCreate;
 
@@ -42,22 +41,16 @@ public sealed class TaskCreateAgentOperationHandler(TaskService tasks, SpaceServ
     public async Task<Result<AgentOperationPreview>> PreviewAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
         var spaceKey = arguments.GetProperty("spaceKey").GetString()!;
-        var space = await spaces.LoadAsync(spaceKey, requireView: true, cancellationToken).ConfigureAwait(false);
-        if (space is null)
-        {
-            return Result<AgentOperationPreview>.Failure(WikiErrors.SpaceNotFound);
-        }
-
-        if (!space.CanWrite(PermissionAction.Edit))
-        {
-            return Result<AgentOperationPreview>.Failure(WikiErrors.Forbidden);
-        }
-
         var request = JsonSerializer.Deserialize<TaskRequest>(arguments.GetProperty("request").GetRawText())!;
+        var space = await TaskAgentOperationAuthorization.RequireCreateAsync(spaces, permissions, spaceKey, request.PrimaryCategoryId, cancellationToken).ConfigureAwait(false);
+        if (!space.IsSuccess)
+        {
+            return Result<AgentOperationPreview>.Failure(space.Error!);
+        }
         var preview = JsonSerializer.SerializeToElement(new
         {
             spaceKey,
-            spaceName = space.Space.Name,
+            spaceName = space.Value!.Space.Name,
             title = request.Title,
             notes = request.Notes,
             assigneeId = request.AssigneeId,

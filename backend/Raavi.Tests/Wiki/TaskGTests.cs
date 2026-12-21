@@ -76,7 +76,7 @@ public sealed class TaskGTests(SqlServerFixture fx)
         using var response = await admin.GetAsync($"api/v1/spaces/{key}/tasks/export");
         var bytes = await response.Content.ReadAsByteArrayAsync();
         var csv = System.Text.Encoding.UTF8.GetString(bytes, bytes.Length >= 3 && bytes[0] == 0xEF ? 3 : 0, bytes.Length - (bytes.Length >= 3 && bytes[0] == 0xEF ? 3 : 0));
-        Assert.StartsWith("Title,Status,Workflow status", csv, StringComparison.Ordinal);
+        Assert.StartsWith("Number,Title,Category,Visibility,Status,Workflow status", csv, StringComparison.Ordinal);
         Assert.Contains("Export row", csv, StringComparison.Ordinal);
     }
 }

@@ -10,6 +10,7 @@ import { useLocaleStore } from '@/stores/locale'
 import { useHostStore } from '@/stores/host'
 import { SUPPORTED_LOCALES, LOCALES } from '@/core/i18n/locales'
 import { useRouter } from 'vue-router'
+import { TECHNICAL_HELP_PATH, USER_HELP_PATH } from '@/app/helpUrls'
 
 const router = useRouter()
 
@@ -253,7 +254,9 @@ const setLocale = (code: (typeof SUPPORTED_LOCALES)[number]) => locale.setLocale
 
       <footer class="foot muted small">
         <span>{{ t('status.footer', { env: last?.environment ?? '—' }) }}</span>
-        <a href="/help/fa/" target="_blank" rel="noopener">{{ t('help.open') }}</a>
+        <a :href="USER_HELP_PATH" target="_blank" rel="noopener">{{ t('help.open') }}</a>
+        ·
+        <a :href="TECHNICAL_HELP_PATH" target="_blank" rel="noopener">{{ t('help.technicalOpen') }}</a>
       </footer>
     </main>
   </div>

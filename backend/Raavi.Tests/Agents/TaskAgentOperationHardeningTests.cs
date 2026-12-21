@@ -370,6 +370,26 @@ public sealed class TaskAgentOperationHardeningTests(SqlServerFixture fx)
     }
 
     [Fact]
+    public async Task Confidential_task_blocks_outsider_agent_update_prepare()
+    {
+        var (tenant, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var (outsider, _, outsiderId) = await _kit.Identity.AddMemberAsync(tenant, admin);
+        var adminId = (await admin.GetJsonAsync("api/v1/auth/me")).GetProperty("id").GetGuid();
+        var key = await ViewOnlySpaceForViewerAsync(admin, adminId, outsiderId);
+        var created = await CreateTaskAsync(admin, key, new { title = "Secret", visibility = "Confidential" });
+        var taskId = TId(created);
+
+        using var prep = await outsider.PostAsync("api/v1/agent-operations/prepare", new
+        {
+            operationType = AgentOperationTypes.TaskUpdate,
+            channel = AgentChannels.Mcp,
+            clientId = "conf",
+            arguments = new { taskId, title = "Hacked" },
+        });
+        Assert.Equal(HttpStatusCode.NotFound, prep.StatusCode);
+    }
+
+    [Fact]
     public async Task Task_prepare_emits_requester_notification()
     {
         var (tenant, admin, _) = await _kit.Identity.TenantWithAdminAsync();

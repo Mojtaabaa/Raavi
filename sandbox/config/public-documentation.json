@@ -5,7 +5,8 @@
       "SimplePublicPages": true,
       "RateLimitPerMinute": 60,
       "AttachmentTokenTtlHours": 24,
-      "PreviewTokenTtlHours": 4
+      "PreviewTokenTtlHours": 4,
+      "RobotsDisallowPaths": []
     }
   }
 }

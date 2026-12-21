@@ -24,6 +24,7 @@ public sealed class PersonalCalendarService(
 {
     private const string ProtectorPurpose = "PersonalCalendarLink";
     private const string OAuthStatePurpose = "PersonalCalendarOAuthState";
+    private const string OutlookOAuthScopes = "Calendars.Read Tasks.ReadWrite offline_access";
     private static readonly TimeSpan StateExpiry = TimeSpan.FromMinutes(10);
 
     // ── Provider availability ─────────────────────────────────────────────
@@ -55,7 +56,7 @@ public sealed class PersonalCalendarService(
         }
 
         var state = CreateState(redirectUri);
-        var scopes = Uri.EscapeDataString("Calendars.Read offline_access");
+        var scopes = Uri.EscapeDataString(OutlookOAuthScopes);
         var uri = $"https://login.microsoftonline.com/{opts.TenantId}/oauth2/v2.0/authorize" +
                   $"?client_id={Uri.EscapeDataString(opts.ClientId!)}" +
                   $"&response_type=code" +
@@ -75,7 +76,7 @@ public sealed class PersonalCalendarService(
         }
 
         var state = CreateState(redirectUri);
-        var scopes = Uri.EscapeDataString("https://www.googleapis.com/auth/calendar.readonly");
+        var scopes = Uri.EscapeDataString("https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/tasks");
         var uri = "https://accounts.google.com/o/oauth2/v2/auth" +
                   $"?client_id={Uri.EscapeDataString(opts.ClientId!)}" +
                   $"&response_type=code" +
@@ -105,7 +106,7 @@ public sealed class PersonalCalendarService(
             ["client_secret"] = opts.ClientSecret!,
             ["code"] = code,
             ["redirect_uri"] = redirectUri,
-            ["scope"] = "Calendars.Read offline_access",
+            ["scope"] = OutlookOAuthScopes,
         };
 
         var tokens = await ExchangeCodeAsync(tokenUrl, body, ct).ConfigureAwait(false);
@@ -202,7 +203,7 @@ public sealed class PersonalCalendarService(
                 ["client_id"] = outlookOpts.Value.ClientId!,
                 ["client_secret"] = outlookOpts.Value.ClientSecret!,
                 ["refresh_token"] = refreshToken,
-                ["scope"] = "Calendars.Read offline_access",
+                ["scope"] = OutlookOAuthScopes,
             };
         }
         else

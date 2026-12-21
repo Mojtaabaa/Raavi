@@ -20,4 +20,7 @@ public sealed class PublicDocumentationOptions
 
     /// <summary>HMAC secret for public attachment tokens (set via env / sandbox secrets).</summary>
     public string? AttachmentSigningKey { get; set; }
+
+    /// <summary>Extra <c>Disallow</c> path prefixes in <c>robots.txt</c> (installation-specific).</summary>
+    public string[] RobotsDisallowPaths { get; set; } = [];
 }

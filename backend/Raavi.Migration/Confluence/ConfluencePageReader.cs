@@ -33,7 +33,68 @@ public sealed class ConfluencePageReader(
         return row is null ? null : new ConfluenceConnectionInfo(row.BaseUrl, row.ProtectedToken is not null);
     }
 
+    public Task<Result<ConfluencePageSnapshot>> FetchSnapshotFromUrlAsync(string pageUrl, string? accessToken, CancellationToken cancellationToken) =>
+        FetchFromUrlAsync(pageUrl, accessToken, cancellationToken);
+
     public async Task<Result<ConfluencePageImportResult>> FetchPageAsync(string pageUrl, string? accessToken, CancellationToken cancellationToken)
+    {
+        var snap = await FetchFromUrlAsync(pageUrl, accessToken, cancellationToken).ConfigureAwait(false);
+        return snap.IsSuccess
+            ? Result<ConfluencePageImportResult>.Success(new ConfluencePageImportResult(snap.Value!.Title, snap.Value.BodyDocJson, snap.Value.Warnings))
+            : Result<ConfluencePageImportResult>.Failure(snap.Error!);
+    }
+
+    public async Task<Result<ConfluencePageSnapshot>> FetchBySourceContentIdAsync(string sourceContentId, string? accessToken, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(sourceContentId))
+        {
+            return Result<ConfluencePageSnapshot>.Failure(new Error("confluence.invalid_id", "Confluence page id is required.", ErrorKind.Validation));
+        }
+
+        var connection = await db.ConfluenceConnections.AsNoTracking().FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (connection is null)
+        {
+            return Result<ConfluencePageSnapshot>.Failure(NotConfigured);
+        }
+
+        var token = ResolveToken(accessToken, connection);
+        if (token is null)
+        {
+            return Result<ConfluencePageSnapshot>.Failure(TokenRequired);
+        }
+
+        Uri baseUrl;
+        try
+        {
+            baseUrl = hostPolicy.Validate(connection.BaseUrl);
+        }
+        catch (ConfluenceSourceException ex)
+        {
+            return Result<ConfluencePageSnapshot>.Failure(new Error(ex.Code, ex.Message));
+        }
+
+        return await FetchContentIdAsync(baseUrl, token, sourceContentId.Trim(), cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<string?> GetWorkspaceSourceSystemAsync(CancellationToken cancellationToken)
+    {
+        var connection = await db.ConfluenceConnections.AsNoTracking().FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (connection is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return SourceKeys.System(SourceKeys.Of(hostPolicy.Validate(connection.BaseUrl)));
+        }
+        catch (ConfluenceSourceException)
+        {
+            return null;
+        }
+    }
+
+    private async Task<Result<ConfluencePageSnapshot>> FetchFromUrlAsync(string pageUrl, string? accessToken, CancellationToken cancellationToken)
     {
         ConfluencePageUrlParser.Parsed parsed;
         try
@@ -42,14 +103,14 @@ public sealed class ConfluencePageReader(
         }
         catch (ConfluenceSourceException ex)
         {
-            return Result<ConfluencePageImportResult>.Failure(new Error(ex.Code, ex.Message));
+            return Result<ConfluencePageSnapshot>.Failure(new Error(ex.Code, ex.Message));
         }
 
         var connection = await db.ConfluenceConnections.AsNoTracking().FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         var token = ResolveToken(accessToken, connection);
         if (token is null)
         {
-            return Result<ConfluencePageImportResult>.Failure(TokenRequired);
+            return Result<ConfluencePageSnapshot>.Failure(TokenRequired);
         }
 
         Uri baseUrl;
@@ -61,7 +122,7 @@ public sealed class ConfluencePageReader(
         }
         catch (ConfluenceSourceException ex)
         {
-            return Result<ConfluencePageImportResult>.Failure(new Error(ex.Code, ex.Message));
+            return Result<ConfluencePageSnapshot>.Failure(new Error(ex.Code, ex.Message));
         }
 
         try
@@ -76,19 +137,48 @@ public sealed class ConfluencePageReader(
                     ? await source.GetCurrentPageByTitleAsync(sk, title, timeout.Token).ConfigureAwait(false)
                     : throw new ConfluenceSourceException("confluence.url_unrecognized", "The page address is incomplete.");
 
-            var system = SourceKeys.System(SourceKeys.Of(baseUrl));
-            var converted = StorageFormatConverter.Convert(content.StorageFormatBody, new ConversionContext(tenant.Tenant.TenantId, system, content.SourceContentId, content.SpaceKey));
-            var warnings = converted.Warnings.Select(w => w.Code).Distinct().ToList();
-            return Result<ConfluencePageImportResult>.Success(new ConfluencePageImportResult(content.Title, converted.Doc.ToJsonString(), warnings));
+            return await ToSnapshotAsync(baseUrl, content, cancellationToken).ConfigureAwait(false);
         }
         catch (ConfluenceSourceException ex)
         {
-            return Result<ConfluencePageImportResult>.Failure(new Error(ex.Code, ex.Message));
+            return Result<ConfluencePageSnapshot>.Failure(new Error(ex.Code, ex.Message));
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return Result<ConfluencePageImportResult>.Failure(new Error("source.timeout", "The source did not answer in time."));
+            return Result<ConfluencePageSnapshot>.Failure(new Error("source.timeout", "The source did not answer in time."));
         }
+    }
+
+    private async Task<Result<ConfluencePageSnapshot>> FetchContentIdAsync(Uri baseUrl, string token, string sourceContentId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var source = sources.Create(baseUrl, token);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(45));
+            _ = await source.DetectAsync(timeout.Token).ConfigureAwait(false);
+            var content = await source.GetCurrentPageByIdAsync(sourceContentId, timeout.Token).ConfigureAwait(false);
+            return await ToSnapshotAsync(baseUrl, content, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ConfluenceSourceException ex)
+        {
+            return Result<ConfluencePageSnapshot>.Failure(new Error(ex.Code, ex.Message));
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Result<ConfluencePageSnapshot>.Failure(new Error("source.timeout", "The source did not answer in time."));
+        }
+    }
+
+    private Task<Result<ConfluencePageSnapshot>> ToSnapshotAsync(Uri baseUrl, SourcePageContent content, CancellationToken cancellationToken)
+    {
+        var system = SourceKeys.System(SourceKeys.Of(baseUrl));
+        var converted = StorageFormatConverter.Convert(content.StorageFormatBody, new ConversionContext(tenant.Tenant.TenantId, system, content.SourceContentId, content.SpaceKey));
+        var warnings = converted.Warnings.Select(w => w.Code).Distinct().ToList();
+        var url = ConfluencePageUrlParser.ViewPageUrl(baseUrl, content.SourceContentId);
+        var version = content.VersionNumber > 0 ? content.VersionNumber : 1;
+        return Task.FromResult(Result<ConfluencePageSnapshot>.Success(
+            new ConfluencePageSnapshot(content.SourceContentId, content.SpaceKey, content.Title, converted.Doc.ToJsonString(), version, url, warnings)));
     }
 
     public async Task<Result<ConfluenceConnectionAdmin>> GetConnectionAdminAsync(CancellationToken cancellationToken)

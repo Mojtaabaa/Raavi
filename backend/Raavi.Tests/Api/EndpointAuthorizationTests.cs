@@ -57,12 +57,29 @@ public sealed class EndpointAuthorizationTests(SqlServerFixture fx, ITestOutputH
         "GET /api/v1/public/docs/attachments/{token}",
         "GET /api/v1/public/docs/spaces/{spaceKey}/search",
         "GET /api/v1/public/docs/robots.txt",
+        "GET /api/v1/public/docs/sitemap.xml",
         "GET /api/v1/public/docs/spaces/{spaceKey}/sitemap.xml",
+        "GET /api/v1/public/docs/spaces/{spaceKey}/pages/{slug}/html",
+        "GET /api/v1/public/docs/spaces/{spaceKey}/pages/{slug}/highlights",
+        "PUT /api/v1/public/docs/spaces/{spaceKey}/pages/{slug}/highlights",
+        "GET /docs/{spaceKey}/{slug}",
+        "GET /p/{spaceKey}/{slug}",
         // Shared page links (ADR-012): anonymous view of one published page, rate-limited
         "GET /api/v1/share/{token}",
         // Templar → Raavi server-to-server (tenant host); authorized by X-Templar-Api-Key in handler
         "GET /api/v1/integrations/templar/migrated-pages/resolve",
+        "GET /api/v1/integrations/templar/migrated-pages/resolve-by-url",
         "POST /api/v1/integrations/templar/page-issue-links",
+        // MCP Phase 11a: RFC 9728 metadata + OAuth challenge probe (tenant host only; disabled → 404)
+        "GET /.well-known/oauth-protected-resource",
+        "GET /.well-known/oauth-protected-resource/mcp",
+        "GET /api/v1/mcp/oauth/protected-resource",
+        "GET /api/v1/mcp/oauth/challenge",
+        // MCP Phase 11b: OpenIddict authorize (session required at handler); token + discovery when OAuth enabled
+        "GET /connect/authorize",
+        "POST /connect/authorize",
+        "POST /connect/token",
+        "GET /.well-known/openid-configuration",
     ];
 
     private static bool IsAllowed(string verb, string pattern) =>

@@ -133,6 +133,7 @@ onMounted(load)
               {{ $t('calendar.connections.connectedOn', { date: formatDate(connection('google')!.connectedAt) }) }}
             </div>
             <div v-else class="text-sm text-color-secondary">{{ $t('calendar.connections.notConnected') }}</div>
+            <p class="text-sm text-color-secondary m-0 mt-2">{{ $t('calendar.connections.googleScopeHint') }}</p>
           </div>
           <Button
             v-if="!connected('google')"

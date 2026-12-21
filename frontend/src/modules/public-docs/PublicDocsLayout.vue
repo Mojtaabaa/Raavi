@@ -35,6 +35,8 @@ async function loadSpaceContext(key: string) {
         title: key,
         description: null,
         defaultLocale: locale.locale,
+        siteName: key,
+        defaultOgImageUrl: null,
         showSearch: false,
         showToc: true,
         showBreadcrumbs: true,

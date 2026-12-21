@@ -13,14 +13,18 @@ export function layoutKnowledgeGraph(
   rootKey: string,
   width: number,
   height: number,
+  labelHalfWidth?: ReadonlyMap<string, number>,
 ): Map<string, GraphLayoutNode> {
+  const marginX = 72
+  const marginY = 56
   const cx = width / 2
   const cy = height / 2
   const nodes = new Map<string, GraphLayoutNode>()
   const n = nodeKeys.length
+  const spread = Math.min(width, height) * (n <= 5 ? 0.28 : n <= 10 ? 0.32 : 0.36)
   nodeKeys.forEach((key, i) => {
     const angle = (i / Math.max(n, 1)) * Math.PI * 2
-    const r = Math.min(width, height) * 0.25
+    const r = spread
     nodes.set(key, {
       nodeKey: key,
       x: cx + Math.cos(angle) * r,
@@ -37,10 +41,13 @@ export function layoutKnowledgeGraph(
     root.fixed = true
   }
 
-  const iterations = 120
-  const repulse = 4200
-  const attract = 0.04
-  const damp = 0.85
+  const iterations = 160
+  const repulse = 9000
+  const attract = 0.035
+  const damp = 0.86
+  const idealLink = n <= 6 ? 150 : 130
+
+  const bubble = (key: string) => 18 + (labelHalfWidth?.get(key) ?? 48)
 
   for (let step = 0; step < iterations; step++) {
     for (const a of nodes.values()) {
@@ -50,7 +57,11 @@ export function layoutKnowledgeGraph(
         let dy = a.y - b.y
         let dist = Math.hypot(dx, dy)
         if (dist < 1) dist = 1
-        const force = repulse / (dist * dist)
+        const minSep = bubble(a.nodeKey) + bubble(b.nodeKey)
+        let force = repulse / (dist * dist)
+        if (dist < minSep) {
+          force += ((minSep - dist) * minSep) / 2
+        }
         dx = (dx / dist) * force
         dy = (dy / dist) * force
         if (!a.fixed) {
@@ -71,7 +82,7 @@ export function layoutKnowledgeGraph(
       const dx = t.x - s.x
       const dy = t.y - s.y
       const dist = Math.hypot(dx, dy) || 1
-      const pull = (dist - 120) * attract
+      const pull = (dist - idealLink) * attract
       const fx = (dx / dist) * pull
       const fy = (dy / dist) * pull
       if (!s.fixed) {
@@ -90,8 +101,8 @@ export function layoutKnowledgeGraph(
       node.vy *= damp
       node.x += node.vx * 0.02
       node.y += node.vy * 0.02
-      node.x = Math.max(40, Math.min(width - 40, node.x))
-      node.y = Math.max(40, Math.min(height - 40, node.y))
+      node.x = Math.max(marginX, Math.min(width - marginX, node.x))
+      node.y = Math.max(marginY, Math.min(height - marginY, node.y))
     }
   }
 

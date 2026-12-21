@@ -36,7 +36,7 @@ async function save() {
   if (!props.canEdit || !props.dueDate) return
   saving.value = true
   try {
-    reminders.value = await tasksApi.replaceReminders(props.taskId, reminders.value)
+    reminders.value = await tasksApi.replaceReminders(props.taskId, reminders.value, props.dueDate)
     toast.add({ severity: 'success', summary: t('tasks.remindersSaved'), life: 2500 })
   } catch (e) {
     toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 5000 })

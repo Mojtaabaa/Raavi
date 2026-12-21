@@ -172,7 +172,7 @@ public sealed class TaskAttachment : Entity, ITenantOwned
             TaskId = taskId,
             CommentId = commentId,
             FileName = Attachment.CleanFileName(fileName),
-            MediaType = Attachment.Sniff(data),
+            MediaType = Attachment.ResolveMediaType(Attachment.CleanFileName(fileName), data),
             Size = data.LongLength,
             Sha256 = Convert.ToHexStringLower(SHA256.HashData(data)),
             Data = data,

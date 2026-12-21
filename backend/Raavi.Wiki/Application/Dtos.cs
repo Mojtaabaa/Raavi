@@ -72,6 +72,23 @@ public sealed record ConfluenceImportPageRequest(string PageUrl, string? Token);
 
 public sealed record ConfluencePageImportDto(string Title, JsonElement Body, IReadOnlyList<string> Warnings);
 
+public sealed record ConfluencePageLinkDto(
+    string SourceContentId,
+    string SourceSystem,
+    string ConfluenceUrl,
+    int? LatestImportedVersion,
+    int? RemoteVersion,
+    bool HasWorkspaceToken,
+    bool CanSync,
+    bool HasRemoteUpdate,
+    bool RemoteProbeFailed);
+
+public sealed record ConfluencePageSyncRequest(string? Token);
+
+public sealed record ConfluencePageSyncResultDto(bool Changed, int VersionsImported, int RemoteVersion, IReadOnlyList<string> Warnings);
+
+public sealed record ResolveConfluencePageRequest(string PageUrl, string? Token);
+
 public sealed record UpdatePageRequest(string Title, JsonElement? Body, string? ChangeSummary);
 
 public sealed record MovePageRequest(string? SpaceKey, Guid? ParentId, int? Position);
@@ -129,7 +146,14 @@ public sealed record ContentListItemDto(
     Guid Id, string ContentType, string Title, string Slug, Guid SpaceId, string SpaceKey, string SpaceName, DateTimeOffset UpdatedAt,
     Guid? OwnerUserId = null, string? Classification = null, string? LifecycleStatus = null, DateTimeOffset? ReviewAt = null, bool ReviewDue = false);
 
-public sealed record QuickFindDto(IReadOnlyList<SpaceSummaryDto> Spaces, IReadOnlyList<ContentListItemDto> Content);
+public sealed record QuickFindTaskDto(
+    Guid Id, int Number, string DisplayNumber, string Title, string SpaceKey, string SpaceName, string Status,
+    IReadOnlyList<string> CategoryPath);
+
+public sealed record QuickFindDto(
+    IReadOnlyList<SpaceSummaryDto> Spaces,
+    IReadOnlyList<ContentListItemDto> Content,
+    IReadOnlyList<QuickFindTaskDto> Tasks);
 
 public sealed record TemplateDto(Guid Id, Guid? SpaceId, string Name, string? Description, JsonElement Body, DateTimeOffset UpdatedAt, int Revision, bool CanManage, string Category, bool IsSystem = false, string? SystemKey = null, IReadOnlyList<TemplateVariableDto>? Variables = null);
 
