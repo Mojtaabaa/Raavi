@@ -65,6 +65,55 @@ public sealed class TaskCategoryTests(SqlServerFixture fx)
         Assert.Equal(HttpStatusCode.BadRequest, move.StatusCode);
     }
 
+    [Fact]
+    public async Task Reorder_siblings_via_move_insert_index()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var a = await CreateCategoryAsync(admin, new { name = "A", sortOrder = 0 });
+        var b = await CreateCategoryAsync(admin, new { name = "B", sortOrder = 10 });
+        var c = await CreateCategoryAsync(admin, new { name = "C", sortOrder = 20 });
+        var cId = c.GetProperty("id").GetGuid();
+        var rev = c.GetProperty("revision").GetInt32();
+
+        using var move = await admin.SendAsync(
+            HttpMethod.Post,
+            $"api/v1/task-categories/{cId}/move",
+            new { parentCategoryId = (Guid?)null, insertIndex = 0 },
+            withXsrf: true,
+            ifMatch: $"\"r{rev}\"");
+        Assert.Equal(HttpStatusCode.NoContent, move.StatusCode);
+
+        var tree = await admin.GetJsonAsync("api/v1/task-categories/tree");
+        Assert.Equal(3, tree.GetArrayLength());
+        Assert.Equal("C", tree[0].GetProperty("name").GetString());
+        Assert.Equal("A", tree[1].GetProperty("name").GetString());
+        Assert.Equal("B", tree[2].GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task Archive_category_with_tasks_rejected()
+    {
+        var (_, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var space = await CreateSpaceAsync(admin, "CATUSE");
+        var spaceKey = space.GetProperty("key").GetString()!;
+        var cat = await CreateCategoryAsync(admin, new { name = "In use" });
+        var catId = cat.GetProperty("id").GetGuid();
+        using (await admin.PostAsync($"api/v1/spaces/{spaceKey}/tasks", new { title = "T1", primaryCategoryId = catId }))
+        {
+        }
+
+        using var archive = await admin.SendAsync(
+            HttpMethod.Post,
+            $"api/v1/task-categories/{catId}/archive",
+            new { },
+            withXsrf: true,
+            ifMatch: $"\"r{cat.GetProperty("revision").GetInt32()}\"");
+        Assert.Equal(HttpStatusCode.Conflict, archive.StatusCode);
+
+        var tree = await admin.GetJsonAsync("api/v1/task-categories/tree");
+        Assert.True(tree[0].GetProperty("subtreeHasTasks").GetBoolean());
+    }
+
     private static async Task<JsonElement> CreateCategoryAsync(Browser b, object body)
     {
         using var r = await b.PostAsync("api/v1/task-categories", body);

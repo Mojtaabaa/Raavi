@@ -96,7 +96,7 @@ describe('approvals', () => {
     expect((w.get('[data-testid="confirm-reject"]').element as HTMLButtonElement).disabled).toBe(false)
     await w.get('[data-testid="confirm-reject"]').trigger('click')
     await flushPromises()
-    expect(f.calls.find((c) => c.method === 'POST')!.body).toEqual({ decision: 'Rejected', comment: 'Needs a risk section' })
+    expect(f.calls.find((c) => c.method === 'POST' && c.url === '/api/v1/approvals/a1/decision')!.body).toEqual({ decision: 'Rejected', comment: 'Needs a risk section' })
 
     await w.get('[data-testid="tab-requested"]').trigger('click')
     await flushPromises()

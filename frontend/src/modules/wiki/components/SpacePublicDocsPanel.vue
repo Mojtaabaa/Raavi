@@ -13,7 +13,7 @@ import { wikiApi, type PublicPageMatrixItem, type PublicPortalAdmin } from '@/co
 import { errorMessage } from '@/core/api/errors'
 import { prefixed } from '@/core/runtime/base'
 import { useSpaceContext } from '../spaceContext'
-import { publicPageUrl } from '@/modules/public-docs/publicPageUrl'
+import { publicPageUrl } from '@/modules/public-docs'
 
 const { t, te } = useI18n()
 const toast = useToast()

@@ -4,7 +4,7 @@ import { NodeViewWrapper, nodeViewProps } from '@tiptap/vue-3'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { contentRoute, wikiApi, type Page, type RaaviDoc } from '@/core/api/wiki'
-import DocumentBody from '@/modules/wiki/components/DocumentBody.vue'
+import { DocumentBody } from '@/modules/wiki'
 
 /** Extract only excerpt nodes from a document, returning the first one's content. */
 function extractExcerpt(doc: RaaviDoc | null): RaaviDoc | null {

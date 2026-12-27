@@ -8,7 +8,7 @@ import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import WorkflowFlow from './WorkflowFlow.vue'
-import PrincipalPicker from '@/modules/wiki/components/PrincipalPicker.vue'
+import { PrincipalPicker } from '@/modules/wiki'
 import {
   OPERATORS,
   conditionValueValid,

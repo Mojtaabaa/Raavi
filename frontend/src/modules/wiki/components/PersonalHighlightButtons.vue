@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
 import { useI18n } from 'vue-i18n'
-import type { HighlightColor } from '@/modules/editor/extensions/personalHighlights'
+import type { HighlightColor } from '@/modules/editor'
 
 defineProps<{ compact?: boolean }>()
 const emit = defineEmits<{ pick: [color: HighlightColor] }>()

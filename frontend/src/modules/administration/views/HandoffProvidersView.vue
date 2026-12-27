@@ -9,7 +9,7 @@ import InputText from 'primevue/inputtext'
 import InputNumber from 'primevue/inputnumber'
 import Textarea from 'primevue/textarea'
 import Checkbox from 'primevue/checkbox'
-import { handoffApi, type HandoffProvider, type UpsertHandoffProvider } from '@/modules/handoff/api/handoff'
+import { handoffApi, type HandoffProvider, type UpsertHandoffProvider } from '@/modules/handoff'
 import { errorMessage } from '@/core/api/errors'
 
 const { t, te } = useI18n()

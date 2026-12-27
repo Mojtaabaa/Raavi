@@ -13,7 +13,7 @@ import type { TreeNode as PrimeTreeNode } from 'primevue/treenode'
 import type { TreeNodeDropEvent } from 'primevue/tree'
 import Select from 'primevue/select'
 import Message from 'primevue/message'
-import PrincipalPicker from '@/modules/wiki/components/PrincipalPicker.vue'
+import { PrincipalPicker } from '@/modules/wiki'
 import { TECHNICAL_HELP_PATH } from '@/app/helpUrls'
 import { errorMessage } from '@/core/api/errors'
 import { taskCategoriesApi, type TaskCategory, type TaskCategoryTreeNode, type TaskPriority } from '@/core/api/tasks'
@@ -173,27 +173,27 @@ function archiveNode(node: TaskCategoryTreeNode) {
   })
 }
 
-function resolveMoveParent(event: TreeNodeDropEvent): string | null {
-  if (event.dropPosition === 0 && event.dropNode) {
-    return String(event.dropNode.key)
+function resolveMoveTarget(event: TreeNodeDropEvent): { parentCategoryId: string | null; insertIndex: number } | null {
+  const drop = event.dropNode
+  if (!drop) return null
+  if (event.dropPosition === 0) {
+    return { parentCategoryId: String(drop.key), insertIndex: event.index }
   }
 
-  const parent = event.dropNode?.parent
-  return parent ? String(parent.key) : null
+  const parent = drop.parent
+  const parentCategoryId = parent ? String(parent.key) : null
+  return { parentCategoryId, insertIndex: event.index }
 }
 
 async function onNodeDrop(event: TreeNodeDropEvent) {
   const node = event.dragNode?.data as TaskCategoryTreeNode | undefined
-  if (!node) return
-  const parentCategoryId = resolveMoveParent(event)
-  if (parentCategoryId === node.parentCategoryId || (parentCategoryId === null && node.parentCategoryId === null)) {
-    return
-  }
+  const target = resolveMoveTarget(event)
+  if (!node || !target) return
 
   loading.value = true
   try {
     const cat = await taskCategoriesApi.one(node.id)
-    await taskCategoriesApi.move(cat, parentCategoryId)
+    await taskCategoriesApi.move(cat, target.parentCategoryId, target.insertIndex)
     await load()
     toast.add({ severity: 'success', summary: t('tasks.categories.moved'), life: 3000 })
   } catch (e) {
@@ -243,7 +243,7 @@ onMounted(() => void load())
   <div class="admin-page" data-testid="task-categories-admin">
     <header class="head">
       <h1>{{ t('tasks.categories.adminTitle') }}</h1>
-      <p class="muted">{{ t('tasks.categories.adminLead') }}</p>
+      <p class="muted">{{ t('tasks.categories.adminLead') }} {{ t('tasks.categories.dragHint') }}</p>
       <Message severity="info" :closable="false" class="deploy-hint">
         {{ t('tasks.categories.adminDeployHint') }}
         <a class="deploy-link" :href="`${TECHNICAL_HELP_PATH}#tm2`" target="_blank" rel="noopener">{{ t('tasks.categories.adminDeployLink') }}</a>
@@ -255,7 +255,14 @@ onMounted(() => void load())
     </header>
 
     <p v-if="loading" class="muted" role="status" aria-busy="true">{{ t('common.loading') }}</p>
-  <Tree v-else :value="primeNodes" class="cat-tree" draggable droppable @node-drop="onNodeDrop">
+  <Tree
+    v-else
+    :value="primeNodes"
+    class="cat-tree"
+    :draggable-nodes="true"
+    :droppable-nodes="true"
+    @node-drop="onNodeDrop"
+  >
     <template #default="{ node }">
         <div class="cat-row">
           <span dir="auto">{{ node.label }}</span>
@@ -273,6 +280,8 @@ onMounted(() => void load())
               size="small"
               severity="danger"
               icon="pi pi-trash"
+              :disabled="node.data.subtreeHasTasks"
+              v-tooltip.top="node.data.subtreeHasTasks ? t('tasks.categories.cannotArchiveInUse') : undefined"
               :aria-label="t('tasks.categories.archive')"
               @click.stop="archiveNode(node.data)"
             />

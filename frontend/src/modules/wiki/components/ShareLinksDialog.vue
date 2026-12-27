@@ -14,7 +14,7 @@ import { wikiApi, type PagePublicAccess, type ShareLink } from '@/core/api/wiki'
 import { errorMessage } from '@/core/api/errors'
 import { formatDate } from '@/core/i18n/locales'
 import { useLocaleStore } from '@/stores/locale'
-import { publicPageUrl } from '@/modules/public-docs/publicPageUrl'
+import { publicPageUrl } from '@/modules/public-docs'
 
 const props = defineProps<{ contentId: string; visible: boolean }>()
 const emit = defineEmits<{ 'update:visible': [v: boolean] }>()

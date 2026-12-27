@@ -8,7 +8,7 @@ import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
 import { errorLogApi, type ErrorDetail, type ErrorItem, type ErrorSummary } from '@/core/api/errorLog'
 import { useLocaleStore } from '@/stores/locale'
-import MiniCharts from '@/modules/status/MiniCharts.vue'
+import { MiniCharts } from '@/modules/status'
 
 /**
  * Error log of the installation (system administrators): every unhandled server error and every error the browsers reported, with search

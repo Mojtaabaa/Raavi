@@ -10,8 +10,8 @@ import InputText from 'primevue/inputtext'
 import { slidesApi, type SlideDeck, type SlideDirection, type SlideLayout } from '@/core/api/slides'
 import { errorMessage } from '@/core/api/errors'
 import SlideCanvas from './SlideCanvas.vue'
-import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
-import { slideToHandoffText, slidesDeckToHandoffText, type HandoffContentType } from '@/modules/handoff/services/contentPrep'
+import { AiHandoffDialog } from '@/modules/handoff'
+import { slideToHandoffText, slidesDeckToHandoffText, type HandoffContentType } from '@/modules/handoff'
 
 /**
  * One slide deck (Phase 9d). The whole deck is edited locally and saved as one document (one ETag); slides can be added, reordered and

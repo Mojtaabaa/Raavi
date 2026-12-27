@@ -9,8 +9,8 @@ import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
-import PrincipalPicker from '@/modules/wiki/components/PrincipalPicker.vue'
-import TaskCategoryPicker from '@/modules/tasks/TaskCategoryPicker.vue'
+import { PrincipalPicker } from '@/modules/wiki'
+import { TaskCategoryPicker } from '@/modules/tasks'
 import { errorMessage } from '@/core/api/errors'
 import {
   taskSecurityApi,

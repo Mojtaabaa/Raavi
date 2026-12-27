@@ -30,7 +30,7 @@ import SpaceTaskWorkflowPanel from '../components/SpaceTaskWorkflowPanel.vue'
 import SpacePageFieldsPanel from '../components/SpacePageFieldsPanel.vue'
 import SpacePageSidebarPanel from '../components/SpacePageSidebarPanel.vue'
 import SpacePresentationPanel from '../components/SpacePresentationPanel.vue'
-import RaaviEditor from '@/modules/editor/components/RaaviEditor.vue'
+import { RaaviEditor } from '@/modules/editor'
 import { useSpaceContext } from '../spaceContext'
 import { useFeatureStore } from '@/stores/features'
 

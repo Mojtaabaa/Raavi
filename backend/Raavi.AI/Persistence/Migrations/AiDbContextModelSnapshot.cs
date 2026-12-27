@@ -17,7 +17,7 @@ namespace Raavi.AI.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -193,42 +193,6 @@ namespace Raavi.AI.Persistence.Migrations
                     b.ToTable("Chunks", "ai");
                 });
 
-            modelBuilder.Entity("Raavi.AI.Persistence.AiIndexedTask", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("EmbeddingModel")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<DateTimeOffset>("IndexedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<int>("Revision")
-                        .HasColumnType("int");
-
-                    b.Property<Guid>("TaskId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
-
-                    b.HasAlternateKey("TenantId", "Id");
-
-                    SqlServerKeyBuilderExtensions.IsClustered(b.HasAlternateKey("TenantId", "Id"));
-
-                    b.HasIndex("TenantId", "TaskId")
-                        .IsUnique();
-
-                    b.ToTable("IndexedTasks", "ai");
-                });
-
             modelBuilder.Entity("Raavi.AI.Persistence.AiIndexedPage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -269,6 +233,42 @@ namespace Raavi.AI.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("IndexedPages", "ai");
+                });
+
+            modelBuilder.Entity("Raavi.AI.Persistence.AiIndexedTask", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EmbeddingModel")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTimeOffset>("IndexedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasAlternateKey("TenantId", "Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasAlternateKey("TenantId", "Id"));
+
+                    b.HasIndex("TenantId", "TaskId")
+                        .IsUnique();
+
+                    b.ToTable("IndexedTasks", "ai");
                 });
 
             modelBuilder.Entity("Raavi.AI.Persistence.AiSettings", b =>

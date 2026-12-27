@@ -5,8 +5,8 @@ import { useRoute } from 'vue-router'
 import Button from 'primevue/button'
 import { wikiApi, type BlogPost, type RaaviDoc } from '@/core/api/wiki'
 import DocumentBody from '../components/DocumentBody.vue'
-import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
-import { blogPostToHandoffText, docToPlainText } from '@/modules/handoff/services/contentPrep'
+import { AiHandoffDialog } from '@/modules/handoff'
+import { blogPostToHandoffText, docToPlainText } from '@/modules/handoff'
 
 const { t } = useI18n()
 const route = useRoute()

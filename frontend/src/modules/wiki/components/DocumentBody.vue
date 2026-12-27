@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { RaaviDoc } from '@/core/api/wiki'
-import RaaviEditor from '@/modules/editor/components/RaaviEditor.vue'
-import type { AnchorHighlight, TextQuote } from '@/modules/editor/extensions/commentAnchors'
-import type { PersonalHighlight } from '@/modules/editor/extensions/personalHighlights'
+import { RaaviEditor } from '@/modules/editor'
+import type { AnchorHighlight, TextQuote } from '@/modules/editor'
+import type { PersonalHighlight } from '@/modules/editor'
 
 /** Read view of a page body: the editor schema in read-only mode. showLineNumbers adds a CSS counter to each top-level block. */
 withDefaults(

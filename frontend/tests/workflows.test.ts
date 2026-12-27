@@ -190,6 +190,6 @@ describe('workflows', () => {
     await set(days, '60')
     q<HTMLButtonElement>('[data-testid="save-workflow"]').click()
     await settle()
-    expect(f.calls.find((c) => c.method === 'POST')!.body).toMatchObject({ trigger: 'content.stale', staleDays: 60 })
+    expect(f.calls.find((c) => c.method === 'POST' && c.url === '/api/v1/spaces/ENG/workflows')!.body).toMatchObject({ trigger: 'content.stale', staleDays: 60 })
   })
 })

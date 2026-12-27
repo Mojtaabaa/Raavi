@@ -33,6 +33,8 @@ public sealed record TaskCategoryTreeNodeDto(
     bool IsActive,
     bool AllowTaskCreation,
     int SortOrder,
+    int DirectTaskCount,
+    bool SubtreeHasTasks,
     IReadOnlyList<TaskCategoryTreeNodeDto> Children);
 
 public sealed record TaskCategoryCreateRequest(string Name, string? Code, string? Description, Guid? ParentCategoryId, int? SortOrder);
@@ -51,7 +53,7 @@ public sealed record TaskCategoryUpdateRequest(
     bool SetDefaultPriority,
     int? SortOrder);
 
-public sealed record TaskCategoryMoveRequest(Guid? ParentCategoryId);
+public sealed record TaskCategoryMoveRequest(Guid? ParentCategoryId, int? InsertIndex);
 
 public sealed class TaskCategoryService(WikiDbContext db, WikiAuthorizer authz, TaskPermissionService taskPermissions, ICurrentUser current, IClock clock)
 {
@@ -60,6 +62,7 @@ public sealed class TaskCategoryService(WikiDbContext db, WikiAuthorizer authz, 
     private static readonly Error DuplicateName = new("task_category.duplicate_name", "A sibling category with this name already exists.", ErrorKind.Conflict);
     private static readonly Error Cycle = new("task_category.cycle", "This move would create a cycle in the category tree.", ErrorKind.Validation);
     private static readonly Error Depth = new("task_category.max_depth", "The category tree cannot exceed the maximum depth.", ErrorKind.Validation);
+    private static readonly Error InUse = new("task_category.in_use", "This category cannot be removed while tasks are assigned to it or its subcategories.", ErrorKind.Conflict);
 
     public async Task<Result<IReadOnlyList<TaskCategoryTreeNodeDto>>> GetTreeAsync(bool includeInactive, CancellationToken ct)
     {
@@ -75,7 +78,12 @@ public sealed class TaskCategoryService(WikiDbContext db, WikiAuthorizer authz, 
         }
 
         var flat = await query.OrderBy(c => c.SortOrder).ThenBy(c => c.Name).ToListAsync(ct).ConfigureAwait(false);
-        return Result<IReadOnlyList<TaskCategoryTreeNodeDto>>.Success(BuildTree(flat));
+        var taskCounts = await db.WorkTasks.AsNoTracking()
+            .Where(t => t.PrimaryCategoryId != null)
+            .GroupBy(t => t.PrimaryCategoryId!.Value)
+            .Select(g => new { CategoryId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.CategoryId, x => x.Count, ct).ConfigureAwait(false);
+        return Result<IReadOnlyList<TaskCategoryTreeNodeDto>>.Success(BuildTree(flat, taskCounts));
     }
 
     public async Task<Result<TaskCategoryDto>> GetAsync(Guid id, CancellationToken ct)
@@ -247,6 +255,8 @@ public sealed class TaskCategoryService(WikiDbContext db, WikiAuthorizer authz, 
         }
 
         entity.MoveTo(body.ParentCategoryId, current.UserId, clock.UtcNow);
+        var insertIndex = body.InsertIndex ?? await SiblingCountAsync(body.ParentCategoryId, excludeId: id, ct).ConfigureAwait(false);
+        await ReorderAmongSiblingsAsync(entity, insertIndex, ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Result<TaskCategoryDto>.Success(ToDto(entity));
     }
@@ -269,9 +279,69 @@ public sealed class TaskCategoryService(WikiDbContext db, WikiAuthorizer authz, 
             return Result<TaskCategoryDto>.Failure(ETags.PreconditionFailed);
         }
 
+        if (await SubtreeHasTasksAsync(id, ct).ConfigureAwait(false))
+        {
+            return Result<TaskCategoryDto>.Failure(InUse);
+        }
+
         entity.Archive(current.UserId, clock.UtcNow);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Result<TaskCategoryDto>.Success(ToDto(entity));
+    }
+
+    private async Task<bool> SubtreeHasTasksAsync(Guid categoryId, CancellationToken ct)
+    {
+        var subtreeIds = await CollectSubtreeIdsAsync(categoryId, ct).ConfigureAwait(false);
+        return await db.WorkTasks.AsNoTracking()
+            .AnyAsync(t => t.PrimaryCategoryId != null && subtreeIds.Contains(t.PrimaryCategoryId.Value), ct)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<HashSet<Guid>> CollectSubtreeIdsAsync(Guid categoryId, CancellationToken ct)
+    {
+        var flat = await db.TaskCategories.AsNoTracking()
+            .Where(c => !c.IsArchived)
+            .Select(c => new { c.Id, c.ParentCategoryId })
+            .ToListAsync(ct).ConfigureAwait(false);
+        var byParent = flat.ToLookup(c => c.ParentCategoryId);
+        var ids = new HashSet<Guid> { categoryId };
+        void Walk(Guid id)
+        {
+            foreach (var child in byParent[id])
+            {
+                if (ids.Add(child.Id))
+                {
+                    Walk(child.Id);
+                }
+            }
+        }
+
+        Walk(categoryId);
+        return ids;
+    }
+
+    private async Task<int> SiblingCountAsync(Guid? parentId, Guid? excludeId, CancellationToken ct) =>
+        await db.TaskCategories
+            .CountAsync(c => c.ParentCategoryId == parentId && !c.IsArchived && c.Id != excludeId, ct)
+            .ConfigureAwait(false);
+
+    private async Task ReorderAmongSiblingsAsync(TaskCategory entity, int insertIndex, CancellationToken ct)
+    {
+        var parentId = entity.ParentCategoryId;
+        var siblings = await db.TaskCategories
+            .Where(c => c.ParentCategoryId == parentId && !c.IsArchived && c.Id != entity.Id)
+            .OrderBy(c => c.SortOrder)
+            .ThenBy(c => c.Name)
+            .ToListAsync(ct).ConfigureAwait(false);
+        insertIndex = Math.Clamp(insertIndex, 0, siblings.Count);
+        var ordered = siblings.ToList();
+        ordered.Insert(insertIndex, entity);
+        var userId = current.UserId;
+        var now = clock.UtcNow;
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            ordered[i].SetSortOrder(i * 10, userId, now);
+        }
     }
 
     private async Task<bool> IsTenantMemberAsync(CancellationToken ct)
@@ -348,20 +418,28 @@ public sealed class TaskCategoryService(WikiDbContext db, WikiAuthorizer authz, 
         return false;
     }
 
-    private static List<TaskCategoryTreeNodeDto> BuildTree(IReadOnlyList<TaskCategory> flat)
+    private static List<TaskCategoryTreeNodeDto> BuildTree(IReadOnlyList<TaskCategory> flat, Dictionary<Guid, int> taskCounts)
     {
         var byParent = flat.ToLookup(c => c.ParentCategoryId);
         List<TaskCategoryTreeNodeDto> Build(Guid? parentId) =>
             byParent[parentId].OrderBy(x => x.SortOrder).ThenBy(x => x.Name)
-                .Select(n => new TaskCategoryTreeNodeDto(
-                    n.Id,
-                    n.ParentCategoryId,
-                    n.Name,
-                    n.Code,
-                    n.IsActive,
-                    n.AllowTaskCreation,
-                    n.SortOrder,
-                    Build(n.Id)))
+                .Select(n =>
+                {
+                    var children = Build(n.Id);
+                    var directTaskCount = taskCounts.TryGetValue(n.Id, out var count) ? count : 0;
+                    var subtreeHasTasks = directTaskCount > 0 || children.Any(c => c.SubtreeHasTasks);
+                    return new TaskCategoryTreeNodeDto(
+                        n.Id,
+                        n.ParentCategoryId,
+                        n.Name,
+                        n.Code,
+                        n.IsActive,
+                        n.AllowTaskCreation,
+                        n.SortOrder,
+                        directTaskCount,
+                        subtreeHasTasks,
+                        children);
+                })
                 .ToList();
 
         return Build(null);

@@ -9,7 +9,7 @@ import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import { api } from '@/core/api/http'
 import { errorMessage } from '@/core/api/errors'
-import { invalidatePathRewrites } from '@/modules/editor/pathRewrites'
+import { invalidatePathRewrites } from '@/modules/editor'
 
 type Rule = { id: string; prefix: string; baseUrl: string; sortOrder: number }
 

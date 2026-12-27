@@ -7,7 +7,7 @@ import Textarea from 'primevue/textarea'
 import Select from 'primevue/select'
 import Checkbox from 'primevue/checkbox'
 import CalendarDateInput from '@/app/CalendarDateInput.vue'
-import PrincipalPicker from '@/modules/wiki/components/PrincipalPicker.vue'
+import { PrincipalPicker } from '@/modules/wiki'
 import TaskCategoryPicker from '@/modules/tasks/TaskCategoryPicker.vue'
 import type { TaskAssigneeRole, TaskCategoryAssignmentPreview, TaskPriority, TaskVisibility } from '@/core/api/tasks'
 

@@ -453,6 +453,8 @@ export interface TaskCategoryTreeNode {
   isActive: boolean
   allowTaskCreation: boolean
   sortOrder: number
+  directTaskCount: number
+  subtreeHasTasks: boolean
   children: TaskCategoryTreeNode[]
 }
 
@@ -749,8 +751,8 @@ export const taskCategoriesApi = {
   ) => apiRequest<void>('PUT', `/task-categories/${enc(cat.id)}`, body, { ifMatch: `"r${cat.revision}"` }).then(() => undefined),
   archive: (cat: TaskCategory) =>
     apiRequest<void>('POST', `/task-categories/${enc(cat.id)}/archive`, {}, { ifMatch: `"r${cat.revision}"` }).then(() => undefined),
-  move: (cat: TaskCategory, parentCategoryId: string | null) =>
-    apiRequest<TaskCategory>('POST', `/task-categories/${enc(cat.id)}/move`, { parentCategoryId }, {
+  move: (cat: TaskCategory, parentCategoryId: string | null, insertIndex: number) =>
+    apiRequest<TaskCategory>('POST', `/task-categories/${enc(cat.id)}/move`, { parentCategoryId, insertIndex }, {
       ifMatch: `"r${cat.revision}"`,
     }).then((r) => r.data),
   resolveAssignment: (body: { spaceKey: string; categoryId: string; manualAssigneeUserId?: string | null }) =>

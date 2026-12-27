@@ -5,7 +5,7 @@ import SelectButton from 'primevue/selectbutton'
 import Button from 'primevue/button'
 import Tag from 'primevue/tag'
 import { tasksApi, type TaskTimeline, type TaskTimelineItem, type TaskTimelineNode } from '@/core/api/tasks'
-import { addDays, daysBetween, toIso } from '@/modules/calendar/calendarMath'
+import { addDays, daysBetween, toIso } from '@/modules/calendar'
 
 const props = defineProps<{
   spaceKey: string

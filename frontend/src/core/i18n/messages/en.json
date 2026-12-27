@@ -436,6 +436,9 @@
                                      "not_running":  "This migration is not running.",
                                      "no_report":  "There is no report yet."
                                  },
+                   "task_category":  {
+                                         "in_use":  "This category cannot be archived while tasks are assigned to it or its subcategories."
+                                     },
                    "task":  {
                                 "title_invalid":  "A task needs a title of up to 300 characters.",
                                 "notes_too_long":  "The notes are too long.",
@@ -2682,7 +2685,9 @@
                                      "archive":  "Archive",
                                      "archived":  "Category archived",
                                      "confirmArchive":  "Archive “{name}” and its subtree? Existing tasks are kept.",
+                                     "cannotArchiveInUse":  "Tasks are assigned to this category or a subcategory. Reassign them first.",
                                      "moved":  "Category moved",
+                                     "dragHint":  "Drag to reorder or make a subcategory.",
                                      "import":  "Bulk import",
                                      "importTitle":  "Import tree from text",
                                      "importLead":  "One category per line. Indent (two spaces or one tab) makes a child of the previous line.",

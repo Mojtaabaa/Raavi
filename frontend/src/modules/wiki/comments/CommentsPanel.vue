@@ -7,7 +7,7 @@ import Checkbox from 'primevue/checkbox'
 import { commentsApi, type Thread } from '@/core/api/comments'
 import type { RaaviDoc } from '@/core/api/wiki'
 import { errorMessage } from '@/core/api/errors'
-import type { AnchorHighlight, TextQuote } from '@/modules/editor/extensions/commentAnchors'
+import type { AnchorHighlight, TextQuote } from '@/modules/editor'
 import CommentComposer from './CommentComposer.vue'
 import CommentThread from './CommentThread.vue'
 

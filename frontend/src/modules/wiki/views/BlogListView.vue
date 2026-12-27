@@ -6,8 +6,8 @@ import { wikiApi, type BlogPostSummary } from '@/core/api/wiki'
 import { SPACE_CONTEXT } from '../spaceContext'
 import Button from 'primevue/button'
 import Tag from 'primevue/tag'
-import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
-import { blogPostListToHandoffText } from '@/modules/handoff/services/contentPrep'
+import { AiHandoffDialog } from '@/modules/handoff'
+import { blogPostListToHandoffText } from '@/modules/handoff'
 
 const { t } = useI18n()
 const router = useRouter()

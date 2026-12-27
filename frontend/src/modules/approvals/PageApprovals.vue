@@ -8,7 +8,7 @@ import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import { approvalsApi, type Approval, type ApprovalMode, type ApprovalStepInput } from '@/core/api/approvals'
 import { errorMessage } from '@/core/api/errors'
-import PrincipalPicker from '@/modules/wiki/components/PrincipalPicker.vue'
+import { PrincipalPicker } from '@/modules/wiki'
 import ApprovalCard from './ApprovalCard.vue'
 
 /** Approvals of one page (Phase 10b): the history, the decision buttons for approvers and the "request approval" dialog for editors. */

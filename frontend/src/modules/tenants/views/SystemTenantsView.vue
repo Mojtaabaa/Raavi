@@ -13,7 +13,7 @@ import { identityApi, type Tenant } from '@/core/api/identity'
 import { errorMessage } from '@/core/api/errors'
 import { formatDate } from '@/core/i18n/locales'
 import { useLocaleStore } from '@/stores/locale'
-import OneTimeLinkDialog from '@/modules/identity/components/OneTimeLinkDialog.vue'
+import { OneTimeLinkDialog } from '@/modules/identity'
 import PictureCropDialog from '@/app/PictureCropDialog.vue'
 import { isAcceptedPicture, MAX_PICK_BYTES } from '@/core/runtime/imageResize'
 

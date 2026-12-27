@@ -15,7 +15,7 @@ import { useFeatureStore } from '@/stores/features'
 import { useToast } from 'primevue/usetoast'
 import { findDuplicateUrlCapture, type CaptureKind } from './quickCaptureStorage'
 import { addCaptureRemote } from './captureSync'
-import { listRecentPages } from '@/modules/wiki/pagePinsStorage'
+import { listRecentPages } from '@/modules/wiki'
 
 const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ (e: 'saved'): void }>()

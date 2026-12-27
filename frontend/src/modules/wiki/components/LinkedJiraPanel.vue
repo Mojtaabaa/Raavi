@@ -8,7 +8,7 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Textarea from 'primevue/textarea'
 import Message from 'primevue/message'
-import JiraCreateExtraFields from '@/modules/integrations/JiraCreateExtraFields.vue'
+import { JiraCreateExtraFields } from '@/modules/integrations'
 import { jiraExtraFieldsPayload, jiraLinksApi, type PageJiraLink, type TextQuoteInput } from '@/core/api/integrations'
 
 const props = defineProps<{ contentId: string; canEdit: boolean; pendingQuote: TextQuoteInput | null }>()

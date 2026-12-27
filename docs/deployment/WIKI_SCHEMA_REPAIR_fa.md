@@ -15,6 +15,11 @@
 
 **پایدار (بعد از deploy):** مایگریشن `20261119121218_WikiTemplatesVariablesJsonRepair` با ConfigSync/Migrator برای نصب‌هایی که همین وضع را دارند اجرا می‌شود.
 
+**مایگریشن‌های تعمیری جدید (پس از 0.30.11.32):** سه فایل hand-written بدون `Designer` (`PagePublicSeo`، `ContentPagePersonalHighlights`، `TaskSearchIndex`) هرگز توسط EF اجرا نمی‌شدند و حذف شدند. دو مایگریشن idempotent جدید جایگزین آن‌هاست و Migrator خودکار اجرا می‌کند:
+
+- Wiki: `20261227055311_WikiOrphanColumnRepair` — `CalendarEvents.SourceUid` + ایندکس، `Notifications.ContentId` nullable + ایندکس، ستون‌های `PagePublicSettings`/`SpacePublicPortals`، جدول `content.ContentPagePersonalHighlights` + ایندکس‌ها + RLS.
+- AI: `20261227060016_TaskSearchIndexRepair` — `ai.Chunks.TaskId` + ایندکس، جدول `ai.IndexedTasks` + ایندکس + RLS.
+
 **جداول ثبت‌شده ولی `MISSING` در verify:** اگر `PersonalCalendarLinks`، `IcsSubscriptions`، `PageViewBuckets` یا `AiPrompts` در تاریخچه هستند ولی جدول نیست، بعد از deploy مایگریشن `20261119132513_WikiOrphanTablesRepair` را با Migrator اجرا کنید؛ یا فوری [`sql/wiki_orphan_manual_complete.sql`](sql/wiki_orphan_manual_complete.sql) (شامل `PersonalCalendarLinks`).
 
 اعتبارسنجی: [`sql/wiki_orphan_schema_verify.sql`](sql/wiki_orphan_schema_verify.sql)

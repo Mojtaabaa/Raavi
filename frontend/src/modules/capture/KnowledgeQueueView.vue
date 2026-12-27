@@ -15,11 +15,7 @@ import { useLocaleStore } from '@/stores/locale'
 import { listCaptures, type QuickCapture } from './quickCaptureStorage'
 import { removeCaptureRemote, syncCaptures } from './captureSync'
 import { filterCaptures, type CaptureKindFilter } from './knowledgeQueueFilters'
-import {
-  startPageFromNote,
-  startTaskFromCapture,
-  startWebImport,
-} from '@/modules/inbox/useCaptureInboxActions'
+import { startPageFromNote, startTaskFromCapture, startWebImport } from '@/modules/inbox'
 
 const { t } = useI18n()
 const router = useRouter()

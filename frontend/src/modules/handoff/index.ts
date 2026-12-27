@@ -25,3 +25,6 @@ export {
   ensureHandoffConfig,
 } from './services/handoffService'
 export { default as AiHandoffDialog } from './components/AiHandoffDialog.vue'
+export { default as HandoffProfileSettings } from './components/HandoffProfileSettings.vue'
+export { handoffApi } from './api/handoff'
+export type { HandoffProvider, UpsertHandoffProvider } from './api/handoff'

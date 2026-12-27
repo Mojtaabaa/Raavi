@@ -14,10 +14,10 @@ import { wikiApi, type SpaceSummary } from '@/core/api/wiki'
 import { normalizeSearchText } from '@/core/runtime/textNormalize'
 import { useAuthStore } from '@/stores/auth'
 import { storeToRefs } from 'pinia'
-import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
-import { askAnswerToHandoffText, searchHitsToHandoffText } from '@/modules/handoff/services/contentPrep'
+import { AiHandoffDialog } from '@/modules/handoff'
+import { askAnswerToHandoffText, searchHitsToHandoffText } from '@/modules/handoff'
 import { savedSearchesApi, type SavedSearchDto, type SavedSearchQuery } from '@/core/api/savedSearches'
-import TaskCategoryPicker from '@/modules/tasks/TaskCategoryPicker.vue'
+import { TaskCategoryPicker } from '@/modules/tasks'
 
 /**
  * Smart search: finds passages by words (and by meaning when the workspace has an embedding model) among the pages the person may read,

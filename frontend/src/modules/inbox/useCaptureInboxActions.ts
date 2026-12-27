@@ -1,7 +1,7 @@
 import type { Router } from 'vue-router'
-import type { QuickCapture } from '@/modules/capture/quickCaptureStorage'
-import { removeCaptureRemote } from '@/modules/capture/captureSync'
-import { listRecentPages } from '@/modules/wiki/pagePinsStorage'
+import type { QuickCapture } from '@/modules/capture'
+import { removeCaptureRemote } from '@/modules/capture'
+import { listRecentPages } from '@/modules/wiki'
 
 export function resolveCaptureSpace(
   cap: QuickCapture,

@@ -10,7 +10,7 @@ import Message from 'primevue/message'
 import { wikiApi, type RaaviDoc, type WebImportPreview } from '@/core/api/wiki'
 import { ApiError } from '@/core/api/http'
 import { errorMessage } from '@/core/api/errors'
-import RaaviEditor from '@/modules/editor/components/RaaviEditor.vue'
+import { RaaviEditor } from '@/modules/editor'
 
 const props = defineProps<{ spaceKey: string; parentId?: string | null; visible: boolean; initialUrl?: string | null }>()
 const emit = defineEmits<{ (e: 'update:visible', v: boolean): void; (e: 'created', pageId: string): void }>()

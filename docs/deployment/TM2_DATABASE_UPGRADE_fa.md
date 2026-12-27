@@ -30,6 +30,9 @@ Migrator همهٔ DbContextها را به‌ترتیب اعمال می‌کند.
 | `TaskSecurityRoles` | نقش/مجوز سفارشی وظیفه، تخصیص principal |
 | `TaskVisibilityAndNumbers` | محرمانگی، شمارهٔ `TASK-n`، backfill شماره |
 | `TaskExternalTodoLinks` (`20261220052508_…`) | پیوند Google Tasks / Microsoft To Do + RLS |
+| `WikiOrphanColumnRepair` (`20261227055311_…`) | تعمیر idempotent: `CalendarEvents.SourceUid`، `Notifications.ContentId` nullable، ستون‌های SEO، جدول `ContentPagePersonalHighlights` + RLS |
+
+(مایگریشن‌های hand-written قدیمی `PagePublicSeo`، `ContentPagePersonalHighlights` و `TaskSearchIndex` که Designer قابل‌کشف نداشتند حذف شدند؛ مایگریشن‌های تعمیری بالا همان تغییرات را idempotent اعمال می‌کنند.)
 
 (اگر از نسخهٔ قدیمی‌تر می‌آیید، مایگریشن‌های میانی EKOS هم در همان اجرا اعمال می‌شوند — جدول کامل در `RELEASE_0.30.11.13_UPGRADE_fa.md`.)
 
@@ -37,7 +40,7 @@ Migrator همهٔ DbContextها را به‌ترتیب اعمال می‌کند.
 
 | مایگریشن | موضوع |
 |----------|--------|
-| `TaskSearchIndex` | ستون/ایندکس chunk برای وظایف در `ai.Chunks` (جست‌وجوی هوشمند / RAG) |
+| `TaskSearchIndexRepair` (`20261227060016_…`) | ستون/ایندکس `TaskId` و جدول `ai.IndexedTasks` (+ RLS) برای جست‌وجوی هوشمند وظایف / RAG |
 
 ### Identity (در صورت فعال بودن MCP OAuth)
 
@@ -83,7 +86,7 @@ Migrator همهٔ DbContextها را به‌ترتیب اعمال می‌کند.
 | `PendingModelChangesWarning` / «Add a new migration» هنگام Migrator | بستهٔ **0.30.11.20 اولیه** snapshot Wiki را کامل نداشت — از **0.30.11.21+** استفاده کنید. |
 | `Cannot insert the value NULL into column 'Number'` روی `content.Tasks` | backfill شمارهٔ وظیفه زیر **RLS** هیچ سطری را پر نکرده — **0.30.11.22+** (اصلاح مایگریشن) یا اسکریپت `scripts/sql/Repair-TaskNumberBackfill.sql` با حساب migrator، سپس دوباره Migrator. قبل از اسکریپت در صورت شک: پشتیبان SQL. |
 | خطای ۵۰۰ روی `/tasks` یا دسته | Migrator Wiki اجرا نشده یا ناقص |
-| جست‌وجوی هوشمند وظیفه نمی‌آورد | نمایه AI اجرا نشده؛ `TaskSearchIndex` اعمال نشده |
+| جست‌وجوی هوشمند وظیفه نمی‌آورد | نمایه AI اجرا نشده؛ `TaskSearchIndexRepair` اعمال نشده |
 | سینک To Do کار نمی‌کند | Workers خاموش؛ OAuth تقویم؛ جدول `TaskExternalTodoLinks` |
 
 مستند محصول: `docs/task-management/TASK_MANAGEMENT_2.0_MASTER_ROADMAP.md` · API: `docs/api/WIKI_API.md`

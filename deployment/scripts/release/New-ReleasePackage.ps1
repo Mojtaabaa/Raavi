@@ -39,7 +39,7 @@ function Invoke-Step([string]$Title, [scriptblock]$Action) {
 
 foreach ($project in @('Raavi.Api:api', 'Raavi.Workers:workers', 'Raavi.Migrator:migrator')) {
     $p, $dir = $project.Split(':')
-    Invoke-Step "publish $p" { dotnet publish (Join-Path $repo "backend/$p/$p.csproj") -c Release -o (Join-Path $target $dir) --nologo -v quiet -p:UseAppHost=false -p:NuGetAudit=false }
+    Invoke-Step "publish $p" { dotnet publish (Join-Path $repo "backend/$p/$p.csproj") -c Release -o (Join-Path $target $dir) --nologo -v quiet -p:UseAppHost=false -p:NuGetAudit=false "-p:Version=$Version" }
 }
 
 if (-not $SkipFrontend) {

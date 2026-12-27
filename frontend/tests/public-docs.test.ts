@@ -4,6 +4,7 @@ import { createMemoryHistory } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import ToastService from 'primevue/toastservice'
+import ConfirmationService from 'primevue/confirmationservice'
 import App from '@/app/App.vue'
 import AppShell from '@/layouts/AppShell.vue'
 import { createRaaviI18n } from '@/core/i18n'
@@ -114,7 +115,7 @@ describe('public documentation UI', () => {
     const router = createRaaviRouter(createMemoryHistory())
     await router.push('/docs/DOC/intro')
     await router.isReady()
-    const wrapper = mount(App, { global: { plugins: [createRaaviI18n('en'), PrimeVue, ToastService, router] } })
+    const wrapper = mount(App, { global: { plugins: [createRaaviI18n('en'), PrimeVue, ToastService, ConfirmationService, router] } })
     await flushPromises()
     expect(wrapper.findComponent(AppShell).exists()).toBe(false)
     expect(wrapper.findComponent(PublicDocsLayout).exists()).toBe(true)

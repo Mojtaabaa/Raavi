@@ -22,8 +22,8 @@ import PictureCropDialog from '@/app/PictureCropDialog.vue'
 import ThemePicker from '@/app/ThemePicker.vue'
 import { useLocaleStore } from '@/stores/locale'
 import { useFeatureStore } from '@/stores/features'
-import PersonalCalendarSettings from '@/modules/integrations/PersonalCalendarSettings.vue'
-import HandoffProfileSettings from '@/modules/handoff/components/HandoffProfileSettings.vue'
+import { PersonalCalendarSettings } from '@/modules/integrations'
+import { HandoffProfileSettings } from '@/modules/handoff'
 import { RouterLink } from 'vue-router'
 
 const { t, te } = useI18n()

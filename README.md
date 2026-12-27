@@ -2,7 +2,7 @@
 
 Enterprise wiki and knowledge-management platform — multi-tenant, real-time collaborative, fully on-premises, Persian and English.
 
-**Status:** Active product development. Latest on-prem package: **0.30.11.12** (MCP agent gateway + approvals). See [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md), [MCP docs](docs/mcp/README.md), and the [roadmap](docs/product/IMPLEMENTATION_ROADMAP.md).
+**Status:** Active product development. Latest on-prem package: **0.30.11.32** (task management 2.0, AI assistant + integrations). See [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md), [MCP docs](docs/mcp/README.md), and the [roadmap](docs/product/IMPLEMENTATION_ROADMAP.md).
 
 ## Stack
 

@@ -4,6 +4,8 @@
 
 **مایگریشن TM2:** [TM2_DATABASE_UPGRADE_fa.md](TM2_DATABASE_UPGRADE_fa.md)
 
+> **تعمیر اسکیما (پس از 0.30.11.32):** مایگریشن‌های تعمیری idempotent با Designer قابل‌کشف اضافه شدند: `20261227055311_WikiOrphanColumnRepair` (Wiki) و `20261227060016_TaskSearchIndexRepair` (AI). برای نصب‌هایی که ستون/جدول orphan دارند یا مایگریشن‌های hand-written قدیمی را در تاریخچه ثبت کرده‌اند، پس از deploy کافی است Migrator اجرا شود؛ جزئیات در [WIKI_SCHEMA_REPAIR_fa.md](WIKI_SCHEMA_REPAIR_fa.md) و [TM2_DATABASE_UPGRADE_fa.md](TM2_DATABASE_UPGRADE_fa.md).
+
 | 0.30.11.32 | [RELEASE_0.30.11.32_UPGRADE_fa.md](RELEASE_0.30.11.32_UPGRADE_fa.md) — کامنت اجباری، تب سوابق، انتساب |
 | 0.30.11.31 | [RELEASE_0.30.11.31_UPGRADE_fa.md](RELEASE_0.30.11.31_UPGRADE_fa.md) — TASK-n، ضمیمه، footer مدال |
 | 0.30.11.30 | [RELEASE_0.30.11.30_UPGRADE_fa.md](RELEASE_0.30.11.30_UPGRADE_fa.md) — تب ضمایم، پیش‌نمایش/دانلود |

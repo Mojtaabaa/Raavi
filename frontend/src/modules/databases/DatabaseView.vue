@@ -13,8 +13,8 @@ import { useEntityCrumbs } from '@/core/navigation/useEntityCrumbs'
 import { errorMessage } from '@/core/api/errors'
 import { formatDate } from '@/core/i18n/locales'
 import { useLocaleStore } from '@/stores/locale'
-import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
-import { databaseTableToHandoffText } from '@/modules/handoff/services/contentPrep'
+import { AiHandoffDialog } from '@/modules/handoff'
+import { databaseTableToHandoffText } from '@/modules/handoff'
 
 /**
  * One database (Phase 9c): a table whose columns are defined as data. Cells edit in place and save on change (each row has its own ETag);

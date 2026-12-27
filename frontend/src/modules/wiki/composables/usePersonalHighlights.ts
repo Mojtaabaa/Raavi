@@ -1,8 +1,8 @@
 import { ref, watch, type Ref } from 'vue'
 import { wikiApi, type PageHighlight, type PageHighlights } from '@/core/api/wiki'
 import { publicDocsApi } from '@/core/api/publicDocs'
-import type { TextQuote } from '@/modules/editor/extensions/commentAnchors'
-import type { HighlightColor, PersonalHighlight } from '@/modules/editor/extensions/personalHighlights'
+import type { TextQuote } from '@/modules/editor'
+import type { HighlightColor, PersonalHighlight } from '@/modules/editor'
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 

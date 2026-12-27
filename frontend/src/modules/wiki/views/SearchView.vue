@@ -7,7 +7,7 @@ import Button from 'primevue/button'
 import ProgressSpinner from 'primevue/progressspinner'
 import Select from 'primevue/select'
 import { contentRoute, wikiApi, type PageFieldColumn, type SpaceSummary, type WikiSearchHit, type WikiTaskSearchHit } from '@/core/api/wiki'
-import TaskCategoryPicker from '@/modules/tasks/TaskCategoryPicker.vue'
+import { TaskCategoryPicker } from '@/modules/tasks'
 import { errorMessage } from '@/core/api/errors'
 
 const { t, te } = useI18n()

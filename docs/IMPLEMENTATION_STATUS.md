@@ -1,6 +1,13 @@
 # Implementation Status
 
-**Last updated:** 2026-12-21 (release 0.30.11.32)
+**Last updated:** 2026-12-27 (structural cleanup after release 0.30.11.32)
+
+### 2026-12-27 — Structural cleanup (migration discovery, module boundaries, release traceability)
+- Wiki/AI repair migrations with discoverable Designer files: `20261227055311_WikiOrphanColumnRepair` (`CalendarEvents.SourceUid`, nullable `Notifications.ContentId`, public SEO columns, `ContentPagePersonalHighlights` + RLS) and `20261227060016_TaskSearchIndexRepair` (`ai.Chunks.TaskId` + index, `ai.IndexedTasks` + RLS). Removed three orphan hand-written migrations without Designer. Added `MigrationDiscoveryTests` so a migration class without `[Migration]` Designer fails the build tests.
+- Backend boundaries: removed the `Raavi.Search` project reference from `Raavi.Wiki`; `DependencyRulesTests` and `TenantIsolationModelTests` pass.
+- Frontend boundaries: added `index.ts` barrels for module roots and routed cross-module imports through module barrels.
+- Release traceability: README and package versions aligned to `0.30.11.32`; `New-ReleasePackage.ps1` passes `-Version` to `dotnet publish`; `.gitignore` covers `*all_keys.txt`.
+- Tests: backend solution builds; targeted architecture/RLS/migration-discovery tests pass (13/13); frontend `npm run build` passes; `npm test` 66 files / 349 tests pass (fixed brittle POST assertion selectors and missing `ConfirmationService` in five tests); release package self-test passes (17/17 checks).
 
 ### 2026-12-21 — Release 0.30.11.32 (task complete comment + history tab)
 - Remove grid complete checkbox; mandatory completion comment API; assignees panel; History tab (activity/time).

@@ -1,7 +1,7 @@
 {
   "name": "raavi-frontend",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.30.11.32",
   "type": "module",
   "engines": {
     "node": ">=22"

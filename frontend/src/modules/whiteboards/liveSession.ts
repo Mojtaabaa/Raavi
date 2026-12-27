@@ -2,7 +2,7 @@ import { ref, type Ref } from 'vue'
 import * as Y from 'yjs'
 import { HocuspocusProvider } from '@hocuspocus/provider'
 import { api } from '@/core/api/http'
-import { colorFor, type LivePeer, type LiveStatus } from '@/modules/editor/collaboration'
+import { colorFor, type LivePeer, type LiveStatus } from '@/modules/editor'
 import { boardPresence, LiveBoard, type BoardCursor } from './liveBoard'
 
 /** Answer of `POST /collaboration/tickets` for a board. */

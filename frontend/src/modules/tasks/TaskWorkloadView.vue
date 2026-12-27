@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import SelectButton from 'primevue/selectbutton'
 import UserAvatar from '@/app/UserAvatar.vue'
 import { tasksApi, type TaskWorkload, type TaskWorkloadBucket } from '@/core/api/tasks'
-import { addDays, toIso } from '@/modules/calendar/calendarMath'
+import { addDays, toIso } from '@/modules/calendar'
 import { formatDuration } from '@/modules/tasks/duration'
 import CalendarDateInput from '@/app/CalendarDateInput.vue'
 

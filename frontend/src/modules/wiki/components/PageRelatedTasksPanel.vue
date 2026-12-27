@@ -10,8 +10,8 @@ import { tasksApi, type Task } from '@/core/api/tasks'
 import { formatDate } from '@/core/i18n/locales'
 import { useLocaleStore } from '@/stores/locale'
 import PageQuickTaskDialog from './PageQuickTaskDialog.vue'
-import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
-import { taskToHandoffText } from '@/modules/handoff/services/contentPrep'
+import { AiHandoffDialog } from '@/modules/handoff'
+import { taskToHandoffText } from '@/modules/handoff'
 
 const props = defineProps<{
   contentId: string

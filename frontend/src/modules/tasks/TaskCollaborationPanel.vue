@@ -10,10 +10,10 @@ import {
 } from '@/core/api/tasks'
 import type { RaaviDoc } from '@/core/api/wiki'
 import { errorMessage } from '@/core/api/errors'
-import CommentComposer from '@/modules/wiki/comments/CommentComposer.vue'
-import PrincipalPicker from '@/modules/wiki/components/PrincipalPicker.vue'
-import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
-import { docToPlainText } from '@/modules/handoff/services/contentPrep'
+import { CommentComposer } from '@/modules/wiki'
+import { PrincipalPicker } from '@/modules/wiki'
+import { AiHandoffDialog } from '@/modules/handoff'
+import { docToPlainText } from '@/modules/handoff'
 
 const props = defineProps<{ taskId: string; taskTitle?: string | null; spaceKey?: string | null; canEdit?: boolean }>()
 const { t, te, d } = useI18n()

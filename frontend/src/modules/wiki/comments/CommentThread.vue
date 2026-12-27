@@ -10,10 +10,10 @@ import { commentsApi, type Comment, type Thread } from '@/core/api/comments'
 import type { RaaviDoc } from '@/core/api/wiki'
 import { formatDate } from '@/core/i18n/locales'
 import { useLocaleStore } from '@/stores/locale'
-import RaaviEditor from '@/modules/editor/components/RaaviEditor.vue'
+import { RaaviEditor } from '@/modules/editor'
 import CommentComposer from './CommentComposer.vue'
-import AiHandoffDialog from '@/modules/handoff/components/AiHandoffDialog.vue'
-import { docToPlainText } from '@/modules/handoff/services/contentPrep'
+import { AiHandoffDialog } from '@/modules/handoff'
+import { docToPlainText } from '@/modules/handoff'
 
 /** One thread: root comment, flat replies, reactions and thread actions. */
 const props = defineProps<{

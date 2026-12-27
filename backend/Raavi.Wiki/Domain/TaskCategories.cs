@@ -158,6 +158,19 @@ public sealed class TaskCategory : Entity, ITenantOwned
         Revision++;
     }
 
+    public void SetSortOrder(int sortOrder, Guid userId, DateTimeOffset now)
+    {
+        if (SortOrder == sortOrder)
+        {
+            return;
+        }
+
+        SortOrder = sortOrder;
+        UpdatedBy = userId;
+        UpdatedAt = now;
+        Revision++;
+    }
+
     public static string NormalizeNameKey(string name) =>
         name.Trim().ToUpperInvariant();
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { prefixed } from '@/core/runtime/base'
-import { usePublicAttachmentUrls, publicAttachmentUrl } from '@/modules/public-docs/publicAttachmentUrls'
+import { usePublicAttachmentUrls, publicAttachmentUrl } from '@/modules/public-docs'
 import { computed } from 'vue'
 import { NodeViewWrapper, nodeViewProps } from '@tiptap/vue-3'
 import { useI18n } from 'vue-i18n'
