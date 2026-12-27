@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import PrimeVue from 'primevue/config'
+import ToastService from 'primevue/toastservice'
 import ConfirmationService from 'primevue/confirmationservice'
 import CalendarDateInput from '@/app/CalendarDateInput.vue'
 import CommentThread from '@/modules/wiki/comments/CommentThread.vue'
@@ -68,7 +69,7 @@ describe('comment quotes', () => {
   it('a long quote is cut with "show more", a short one is shown whole, and the quote is a button that jumps to the passage', async () => {
     const long = 'word '.repeat(120).trim()
     const thread = (exact: string) => ({ id: 't1', kind: 'Inline', status: 'Open', anchor: { exact, prefix: '', suffix: '' }, comments: [], resolvedByName: null })
-    const mountIt = (exact: string) => mount(CommentThread, { props: { thread: thread(exact) as never, reactions: [], active: false, orphaned: false }, global: { plugins: [createRaaviI18n('en'), PrimeVue, ConfirmationService] } })
+    const mountIt = (exact: string) => mount(CommentThread, { props: { thread: thread(exact) as never, reactions: [], active: false, orphaned: false }, global: { plugins: [createRaaviI18n('en'), PrimeVue, ToastService, ConfirmationService] } })
     const w = mountIt(long)
     const quote = w.get('.quote-text')
     expect(quote.text().length).toBeLessThan(long.length)

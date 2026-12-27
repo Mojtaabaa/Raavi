@@ -89,7 +89,7 @@ describe('connectors', () => {
     expect(q<HTMLInputElement>('[data-testid="cn-token"]').type).toBe('password')
     q<HTMLButtonElement>('[data-testid="save-connector"]').click()
     await settle()
-    expect(f.calls.find((c) => c.method === 'POST')!.body).toEqual({ name: 'GitLab', kind: 'GitLab', baseUrl: 'https://git.example.test/gitlab', token: 'glpat-secret', enabled: true })
+    expect(f.calls.find((c) => c.method === 'POST' && c.url === '/api/v1/integrations/connectors')!.body).toEqual({ name: 'GitLab', kind: 'GitLab', baseUrl: 'https://git.example.test/gitlab', token: 'glpat-secret', enabled: true })
   })
 
   it('keeps the stored token on edit unless asked to remove it', async () => {

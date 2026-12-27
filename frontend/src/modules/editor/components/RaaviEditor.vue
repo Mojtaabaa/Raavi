@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { Editor, EditorContent } from '@tiptap/vue-3'
@@ -11,14 +11,53 @@ import Message from 'primevue/message'
 import { useToast } from 'primevue/usetoast'
 import { contentHref, wikiApi, type RaaviDoc, type SpaceSummary, type TreeNode } from '@/core/api/wiki'
 import { errorMessage } from '@/core/api/errors'
-import PageTree from '@/modules/wiki/components/PageTree.vue'
+import { PageTree } from '@/modules/wiki'
 import { SCHEMA_VERSION } from '../registry'
 import { createEditorRegistry, isSafeHref, setUploadHook } from '../setup'
 import { ensurePathRewrites, rewritePathHref } from '../pathRewrites'
 import { startLiveSession, type CollaborationTarget, type LiveSession } from '../collaboration'
-import { CommentAnchors, commentAnchorsKey, flatten, quoteRange, type AnchorHighlight, type TextQuote } from '../extensions/commentAnchors'
+import { CommentAnchors, commentAnchorsKey, flatten, quoteRange, quoteSelection, type AnchorHighlight, type TextQuote } from '../extensions/commentAnchors'
+import { PersonalHighlights, findHighlightRange, pushPersonalHighlights, type PersonalHighlight } from '../extensions/personalHighlights'
 import { PromptVariables, refreshVariableMarks } from '../extensions/promptVariables'
 import '../content.css'
+import { tenantDocChromeKey } from '@/core/runtime/tenantPresentation'
+import { markdownToDocBlocks } from '../markdownToDoc'
+import { docFragmentToPlainText } from '@/modules/handoff'
+import { pruneListGhosts } from '../listGhostPrune'
+import { linkifyPlainTextPaths } from '../pathPrefixPlainTextLinkify'
+
+function safeDocForEditor(doc: Record<string, unknown>) {
+  try {
+    return pruneListGhosts(doc)
+  } catch {
+    return doc
+  }
+}
+
+function docForDisplay(doc: Record<string, unknown>) {
+  // Published bodies are already canonicalized (incl. list prune) on the API; avoid double-prune on read.
+  const base = props.editable ? safeDocForEditor(doc) : doc
+  if (props.editable) return base
+  try {
+    return linkifyPlainTextPaths(base)
+  } catch {
+    return base
+  }
+}
+
+function trySetEditorDoc(e: Editor, doc: Record<string, unknown>) {
+  const candidates = props.editable
+    ? [docForDisplay(doc), safeDocForEditor(doc), doc]
+    : [docForDisplay(doc), doc, safeDocForEditor(doc)]
+  for (const candidate of candidates) {
+    try {
+      if (JSON.stringify(e.getJSON()) !== JSON.stringify(candidate)) e.commands.setContent(candidate, { emitUpdate: false })
+      return
+    } catch {
+      /* try next */
+    }
+  }
+}
 
 /**
  * Raavi rich-text editor (Tiptap 3, open-source extensions only) and read view. The document is the canonical
@@ -39,12 +78,26 @@ const props = withDefaults(
     /** Prompt Hub: draw {{variables}} as chips; the function returns the names that are known (others are marked as unknown). */
     variableNames?: (() => Set<string>) | null
     activeAnchor?: string | null
+    personalHighlights?: PersonalHighlight[] | null
+    activePersonalHighlight?: string | null
     label?: string
   }>(),
-  { editable: false, contentId: null, placeholder: undefined, collaboration: null, compact: false, anchors: null, activeAnchor: null, label: undefined },
+  { editable: false, contentId: null, placeholder: undefined, collaboration: null, compact: false, anchors: null, activeAnchor: null, personalHighlights: null, activePersonalHighlight: null, label: undefined },
 )
-const emit = defineEmits<{ 'update:modelValue': [doc: RaaviDoc]; reset: []; revoked: []; quote: [quote: TextQuote | null]; activate: [id: string]; located: [ids: string[]] }>()
-const { t, te } = useI18n()
+export type EditorTextSelection = { text: string; from: number; to: number }
+const emit = defineEmits<{
+  'update:modelValue': [doc: RaaviDoc]
+  reset: []
+  revoked: []
+  quote: [quote: TextQuote | null]
+  activate: [id: string]
+  located: [ids: string[]]
+  highlightClick: [id: string]
+  highlightLocated: [ids: string[]]
+  selectionText: [sel: EditorTextSelection | null]
+}>()
+const { t, te, locale } = useI18n()
+const tenantChrome = inject(tenantDocChromeKey, null)
 const toast = useToast()
 const router = useRouter()
 
@@ -103,30 +156,64 @@ watch(
   },
 )
 
+const envelope = (json: Record<string, unknown>): RaaviDoc => ({ schema: 'raavi.doc', schemaVersion: SCHEMA_VERSION, doc: json as RaaviDoc['doc'] })
+
+async function openLink() {
+  linkHref.value = (editor.value?.getAttributes('link').href as string | undefined) ?? ''
+  linkPage.value = null
+  linkOpen.value = true
+  void ensurePathRewrites()
+  if (!linkSpaces.value.length) {
+    linkSpaces.value = await wikiApi.spaces().catch(() => [])
+  }
+  if (!linkSpaceKey.value && linkSpaces.value[0]) linkSpaceKey.value = linkSpaces.value[0].key
+}
+
 const registry = createEditorRegistry({
   t: (k) => t(k),
+  locale: String(locale.value),
   collaborative: !!live,
   placeholder: props.placeholder,
   searchUsers: async (q) => (await wikiApi.directory(q).catch(() => [])).filter((d) => d.kind === 'User').map((d) => ({ id: d.id, label: d.displayName, detail: d.detail })),
+  onLink: () => {
+    void openLink()
+    return true
+  },
 })
 
-const envelope = (json: Record<string, unknown>): RaaviDoc => ({ schema: 'raavi.doc', schemaVersion: SCHEMA_VERSION, doc: json as RaaviDoc['doc'] })
-
 onMounted(async () => {
-  void ensurePathRewrites()
+  await ensurePathRewrites()
   editor.value = new Editor({
     // Live mode: content comes from the shared Yjs document (never from props), history from Yjs.
     extensions: [
       ...registry.extensions({ views: true }),
       ...(live?.extensions ?? []),
       ...(props.anchors ? [CommentAnchors.configure({ onLocated: (ids) => emit('located', ids) })] : []),
+      ...(props.personalHighlights != null
+        ? [
+            PersonalHighlights.configure({
+              items: props.personalHighlights,
+              activeId: props.activePersonalHighlight ?? null,
+              onLocated: (ids) => emit('highlightLocated', ids),
+            }),
+          ]
+        : []),
       ...(props.variableNames ? [PromptVariables.configure({ known: props.variableNames })] : []),
     ],
-    ...(live ? {} : { content: props.modelValue?.doc ?? null }),
+    ...(live ? {} : {}),
     editable: props.editable,
-    editorProps: { attributes: { class: props.compact ? 'raavi-doc compact' : 'raavi-doc', dir: 'auto', ...(props.editable ? { 'aria-label': props.label ?? t('editor.label'), 'aria-multiline': 'true' } : {}) } },
+    editorProps: {
+      attributes: {
+        class: props.compact ? `${tenantChrome?.docClass.value ?? 'raavi-doc'} compact` : (tenantChrome?.docClass.value ?? 'raavi-doc'),
+        dir: tenantChrome?.docDir.value ?? 'auto',
+        ...(props.editable ? { 'aria-label': props.label ?? t('editor.label'), 'aria-multiline': 'true' } : {}),
+      },
+    },
     onUpdate: ({ editor: e }) => emit('update:modelValue', envelope(e.getJSON())),
-    onSelectionUpdate: () => tick.value++,
+    onSelectionUpdate: () => {
+      tick.value++
+      emitEditableSelection()
+    },
     onTransaction: () => tick.value++,
   })
   if (props.editable) {
@@ -139,8 +226,17 @@ onMounted(async () => {
     }
     if (incompatible.value.length) editor.value?.setEditable(false)
   }
+  if (!live && props.modelValue?.doc) trySetEditorDoc(editor.value, props.modelValue.doc as Record<string, unknown>)
   pushAnchors()
+  pushPersonalHighlightDecorations()
 })
+
+function pushPersonalHighlightDecorations() {
+  const e = editor.value
+  if (!e || props.personalHighlights == null) return
+  pushPersonalHighlights(e, props.personalHighlights, props.activePersonalHighlight ?? null)
+}
+watch(() => [props.personalHighlights, props.activePersonalHighlight], pushPersonalHighlightDecorations, { deep: true })
 
 // ── Inline comment anchors (read mode) ───────────────────────────────────────────────────────
 function pushAnchors() {
@@ -153,19 +249,29 @@ watch(() => [props.anchors, props.activeAnchor], pushAnchors, { deep: true })
 /** Clicking a highlighted passage focuses its thread; clicking a link navigates (openOnClick is off). */
 function onContentClick(e: MouseEvent) {
   const el = e.target as HTMLElement | null
+  const highlightId = el?.closest?.('[data-highlight-id]')?.getAttribute('data-highlight-id')
+  if (highlightId && props.personalHighlights != null) {
+    e.preventDefault()
+    e.stopPropagation()
+    emit('highlightClick', highlightId)
+    return
+  }
   const id = el?.closest?.('[data-thread-id]')?.getAttribute('data-thread-id')
   if (id && props.anchors) emit('activate', id)
   const anchor = el?.closest?.('a[href]') as HTMLAnchorElement | null
   if (!anchor || !editor.value?.view.dom.contains(anchor)) return
   const href = anchor.getAttribute('href')
-  if (!href || !isSafeHref(href)) return
-  e.preventDefault()
-  e.stopPropagation()
+  if (!href) return
   const rewritten = rewritePathHref(href)
   if (rewritten) {
+    e.preventDefault()
+    e.stopPropagation()
     window.open(rewritten, '_blank', 'noopener,noreferrer')
     return
   }
+  if (!isSafeHref(href)) return
+  e.preventDefault()
+  e.stopPropagation()
   if (href.startsWith('/') && !href.startsWith('//')) {
     void router.push(href)
     return
@@ -180,19 +286,74 @@ function onContentClick(e: MouseEvent) {
 /** A read-only view never receives ProseMirror selection updates, so the DOM selection is mapped by hand. */
 function emitQuote() {
   const e = editor.value
-  if (!e || props.editable || !props.anchors) return
+  if (!e) return
+  if (props.editable) {
+    if (props.personalHighlights == null) return
+    emit('quote', quoteSelection(e.state))
+    return
+  }
+  if (props.anchors == null && props.personalHighlights == null) return
   const sel = window.getSelection()
   if (!sel || sel.isCollapsed || !sel.anchorNode || !sel.focusNode || !e.view.dom.contains(sel.anchorNode) || !e.view.dom.contains(sel.focusNode)) {
     emit('quote', null)
     return
   }
+  const flat = flatten(e.state.doc)
   try {
     const a = e.view.posAtDOM(sel.anchorNode, sel.anchorOffset)
     const b = e.view.posAtDOM(sel.focusNode, sel.focusOffset)
-    emit('quote', quoteRange(flatten(e.state.doc), Math.min(a, b), Math.max(a, b)))
+    emit('quote', quoteRange(flat, Math.min(a, b), Math.max(a, b)))
+    return
   } catch {
-    emit('quote', null)
+    /* jsdom and some browsers fail posAtDOM on read-only views; fall back to the selected string. */
   }
+  const exact = sel.toString()
+  if (!exact) {
+    emit('quote', null)
+    return
+  }
+  const idx = flat.text.indexOf(exact)
+  if (idx < 0) {
+    emit('quote', null)
+    return
+  }
+  const from = flat.positions[idx]!
+  const to = flat.positions[idx + exact.length - 1]! + 1
+  emit('quote', quoteRange(flat, from, to))
+}
+
+function emitEditableSelection() {
+  const e = editor.value
+  if (!e || !props.editable) return
+  const { from, to, empty } = e.state.selection
+  if (empty || to - from > 8000) {
+    emit('selectionText', null)
+    return
+  }
+  const text = e.state.doc.textBetween(from, to, '\n').trim()
+  emit('selectionText', text.length > 0 ? { text, from, to } : null)
+}
+
+/** Replace a stored range with plain text (editor AI apply → draft autosave). */
+function replaceRange(from: number, to: number, text: string) {
+  const e = editor.value
+  if (!e || !props.editable) return
+  e.chain().focus().insertContentAt({ from, to }, text).run()
+}
+
+/** Replace a range with Markdown-rendered blocks (Prompt Hub insert). */
+function replaceMarkdown(from: number, to: number, markdown: string) {
+  const e = editor.value
+  if (!e || !props.editable) return
+  const blocks = markdownToDocBlocks(markdown)
+  e.chain().focus().insertContentAt({ from, to }, blocks).run()
+}
+
+function appendMarkdown(markdown: string) {
+  const e = editor.value
+  if (!e || !props.editable) return
+  const blocks = markdownToDocBlocks(markdown)
+  e.chain().focus().insertContent(blocks).run()
 }
 
 onBeforeUnmount(() => {
@@ -204,10 +365,11 @@ onBeforeUnmount(() => {
 // External replacement (e.g. template chosen) — never echo our own updates back into the editor.
 watch(
   () => props.modelValue,
-  (doc) => {
+  async (doc) => {
     const e = editor.value
     if (!e || !doc || live) return
-    if (JSON.stringify(e.getJSON()) !== JSON.stringify(doc.doc)) e.commands.setContent(doc.doc, { emitUpdate: false })
+    await ensurePathRewrites()
+    trySetEditorDoc(e, doc.doc as Record<string, unknown>)
   },
 )
 
@@ -265,6 +427,50 @@ function setDirection(dir: 'ltr' | 'rtl' | null) {
       break
     }
   })
+}
+
+const currentDir = computed(() => {
+  void tick.value
+  const e = editor.value
+  if (!e) return null as 'ltr' | 'rtl' | null
+  const type = e.isActive('heading') ? 'heading' : 'paragraph'
+  const dir = e.getAttributes(type).dir as string | null | undefined
+  return dir === 'ltr' || dir === 'rtl' ? dir : null
+})
+
+function toggleList(kind: 'bulletList' | 'orderedList' | 'taskList') {
+  run((e) => {
+    const type = e.isActive('heading') ? 'heading' : 'paragraph'
+    const existing = e.getAttributes(type).dir as string | null | undefined
+    const preferRtl = String(locale.value).toLowerCase().startsWith('fa')
+    const dir = existing === 'ltr' || existing === 'rtl' ? existing : preferRtl ? 'rtl' : null
+    const chain = e.chain().focus()
+    if (kind === 'bulletList') chain.toggleBulletList()
+    else if (kind === 'orderedList') chain.toggleOrderedList()
+    else chain.toggleTaskList()
+    chain.run()
+    if (dir) setDirection(dir)
+  })
+}
+
+function sinkOrLift(sink: boolean) {
+  run((e) => {
+    if (sink) {
+      if (e.can().sinkListItem('listItem')) e.chain().focus().sinkListItem('listItem').run()
+      else if (e.can().sinkListItem('taskItem')) e.chain().focus().sinkListItem('taskItem').run()
+      return
+    }
+    if (e.can().liftListItem('listItem')) e.chain().focus().liftListItem('listItem').run()
+    else if (e.can().liftListItem('taskItem')) e.chain().focus().liftListItem('taskItem').run()
+  })
+}
+
+function insertZwnj() {
+  run((e) => e.chain().focus().insertContent('\u200C').run())
+}
+
+function insertChart() {
+  run((e) => e.chain().focus().insertContent({ type: 'chart', attrs: { chartType: 'bar', title: '', labels: '', values: '' } }).run())
 }
 
 const currentColor = computed(() => {
@@ -330,17 +536,6 @@ const charCount = computed(() => {
   return editor.value?.storage.characterCount?.characters?.() ?? 0
 })
 
-async function openLink() {
-  linkHref.value = (editor.value?.getAttributes('link').href as string | undefined) ?? ''
-  linkPage.value = null
-  linkOpen.value = true
-  void ensurePathRewrites()
-  if (!linkSpaces.value.length) {
-    linkSpaces.value = await wikiApi.spaces().catch(() => [])
-  }
-  if (!linkSpaceKey.value && linkSpaces.value[0]) linkSpaceKey.value = linkSpaces.value[0].key
-}
-
 watch(linkSpaceKey, () => (linkPage.value = null))
 
 function pickLinkPage(node: TreeNode) {
@@ -389,7 +584,53 @@ async function onFile(e: Event) {
 function insertText(text: string) {
   editor.value?.chain().focus().insertContent(text).run()
 }
-defineExpose({ editor, insertText, refreshVariables: () => editor.value && refreshVariableMarks(editor.value as never) })
+
+/** Full document plain text (read view / page handoff fallback). */
+function getDocumentPlainText(): string {
+  const ed = editor.value
+  if (!ed) return ''
+  return ed.state.doc.textBetween(0, ed.state.doc.content.size, '\n\n', '\n').trimEnd()
+}
+
+/** Top-level block under the cursor for AI Handoff. */
+function scrollToPersonalHighlight(id: string) {
+  const e = editor.value
+  if (!e || !props.personalHighlights) return
+  const range = findHighlightRange(e, id, props.personalHighlights)
+  if (!range) return
+  try {
+    e.chain().focus().setTextSelection({ from: range.from, to: range.to }).run()
+    const dom = e.view.domAtPos(range.from)
+    const node = dom.node instanceof HTMLElement ? dom.node : dom.node.parentElement
+    node?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+  } catch {
+    /* ignore */
+  }
+}
+
+function getActiveBlockPlainText(): string {
+  const ed = editor.value
+  if (!ed) return ''
+  const { $from } = ed.state.selection
+  for (let d = $from.depth; d > 0; d--) {
+    if ($from.node(d - 1).type.name === 'doc') {
+      return docFragmentToPlainText($from.node(d).toJSON() as Record<string, unknown>)
+    }
+  }
+  return ''
+}
+
+defineExpose({
+  editor,
+  insertText,
+  replaceRange,
+  replaceMarkdown,
+  appendMarkdown,
+  scrollToPersonalHighlight,
+  getActiveBlockPlainText,
+  getDocumentPlainText,
+  refreshVariables: () => editor.value && refreshVariableMarks(editor.value as never),
+})
 </script>
 
 <template>
@@ -434,16 +675,22 @@ defineExpose({ editor, insertText, refreshVariables: () => editor.value && refre
         <Button text size="small" icon="pi pi-align-left" class="logical-start" :class="{ on: active('paragraph', { textAlign: 'start' }) }" :aria-label="t('editor.toolbar.alignStart')" @click="run((e) => e.chain().focus().setTextAlign('start').run())" />
         <Button text size="small" icon="pi pi-align-center" :class="{ on: active('paragraph', { textAlign: 'center' }) }" :aria-label="t('editor.toolbar.alignCenter')" @click="run((e) => e.chain().focus().setTextAlign('center').run())" />
         <Button text size="small" icon="pi pi-align-right" class="logical-end" :class="{ on: active('paragraph', { textAlign: 'end' }) }" :aria-label="t('editor.toolbar.alignEnd')" @click="run((e) => e.chain().focus().setTextAlign('end').run())" />
-        <Button text size="small" :aria-label="t('editor.toolbar.ltr')" @click="setDirection('ltr')">LTR</Button>
-        <Button text size="small" :aria-label="t('editor.toolbar.rtl')" @click="setDirection('rtl')">RTL</Button>
+        <Button text size="small" icon="pi pi-align-justify" :class="{ on: active('paragraph', { textAlign: 'justify' }) }" :aria-label="t('editor.toolbar.alignJustify')" @click="run((e) => e.chain().focus().setTextAlign('justify').run())" />
+        <Button text size="small" :class="{ on: currentDir === null }" :aria-pressed="currentDir === null" :aria-label="t('editor.toolbar.auto')" @click="setDirection(null)">{{ t('editor.toolbar.dirAutoShort') }}</Button>
+        <Button text size="small" :class="{ on: currentDir === 'ltr' }" :aria-pressed="currentDir === 'ltr'" :aria-label="t('editor.toolbar.ltr')" @click="setDirection('ltr')">{{ t('editor.toolbar.dirLtrShort') }}</Button>
+        <Button text size="small" :class="{ on: currentDir === 'rtl' }" :aria-pressed="currentDir === 'rtl'" :aria-label="t('editor.toolbar.rtl')" @click="setDirection('rtl')">{{ t('editor.toolbar.dirRtlShort') }}</Button>
+        <Button text size="small" :aria-label="t('editor.toolbar.zwnj')" :title="t('editor.toolbar.zwnjHint')" data-testid="insert-zwnj" @click="insertZwnj">{{ t('editor.toolbar.zwnjShort') }}</Button>
       </div>
       <div class="group">
-        <Button text size="small" icon="pi pi-list" :class="{ on: active('bulletList') }" :aria-label="t('editor.slash.bulletList')" @click="run((e) => e.chain().focus().toggleBulletList().run())" />
-        <Button text size="small" icon="pi pi-sort-numeric-down" :class="{ on: active('orderedList') }" :aria-label="t('editor.slash.orderedList')" @click="run((e) => e.chain().focus().toggleOrderedList().run())" />
-        <Button text size="small" icon="pi pi-check-square" :class="{ on: active('taskList') }" :aria-label="t('editor.slash.taskList')" @click="run((e) => e.chain().focus().toggleTaskList().run())" />
+        <Button text size="small" icon="pi pi-list" :class="{ on: active('bulletList') }" :aria-label="t('editor.slash.bulletList')" @click="toggleList('bulletList')" />
+        <Button text size="small" icon="pi pi-sort-numeric-down" :class="{ on: active('orderedList') }" :aria-label="t('editor.slash.orderedList')" @click="toggleList('orderedList')" />
+        <Button text size="small" icon="pi pi-check-square" :class="{ on: active('taskList') }" :aria-label="t('editor.slash.taskList')" @click="toggleList('taskList')" />
+        <Button text size="small" icon="pi pi-indent" :aria-label="t('editor.toolbar.indent')" @click="sinkOrLift(true)" />
+        <Button text size="small" icon="pi pi-indent" class="outdent" :aria-label="t('editor.toolbar.outdent')" @click="sinkOrLift(false)" />
         <Button text size="small" icon="pi pi-comment" :class="{ on: active('blockquote') }" :aria-label="t('editor.slash.quote')" @click="run((e) => e.chain().focus().toggleBlockquote().run())" />
         <Button text size="small" icon="pi pi-desktop" :class="{ on: active('codeBlock') }" :aria-label="t('editor.slash.codeBlock')" @click="run((e) => e.chain().focus().toggleCodeBlock().run())" />
         <Button text size="small" icon="pi pi-table" :aria-label="t('editor.slash.table')" @click="run((e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run())" />
+        <Button text size="small" icon="pi pi-chart-bar" :aria-label="t('editor.slash.chart')" data-testid="insert-chart" @click="insertChart" />
         <template v-if="contentId">
           <Button text size="small" icon="pi pi-image" :loading="uploading && pendingKind === 'image'" :aria-label="t('editor.slash.image')" @click="pickFile('image')" />
           <Button text size="small" icon="pi pi-paperclip" :loading="uploading && pendingKind === 'file'" :aria-label="t('editor.slash.file')" @click="pickFile('file')" />
@@ -539,4 +786,5 @@ defineExpose({ editor, insertText, refreshVariables: () => editor.value && refre
 :dir(rtl) .flip :deep(.pi) { transform: scaleX(-1); }
 :dir(rtl) .logical-start :deep(.pi),
 :dir(rtl) .logical-end :deep(.pi) { transform: scaleX(-1); }
+.outdent :deep(.pi) { transform: scaleX(-1); }
 </style>

@@ -6,7 +6,7 @@ This folder is the **only** place that holds files which belong to *your install
 |---|---|---|---|---|
 | `config/` | Global (all-tenant) settings: `appsettings.json`, `<module>.json`, `<module>.<Environment>.json`, `*.Local.json` | yes (`*.Local.json`, `*.Production.json` are ignored) | you | **yes** |
 | `data/` | State the application writes: `keys/` (Data Protection key ring — **without it every TOTP secret, AI key and webhook secret is unreadable**), `dev-mail/` (mail pickup, development) | no | Raavi | **yes** |
-| `secrets/` | Keys and secret settings: `collaboration.env`, collaboration signing key (`.pem`), dev account notes | no | you | **yes** |
+| `secrets/` | Keys and secret settings: `installation.env` (optional `RAAVI_*` list — copy from `sandbox-defaults/installation.env.example`), `collaboration.env`, collaboration signing key (`.pem`), dev account notes | no | you | **yes** |
 | `backups/` | Copies of `config/` files made by `sandbox sync` before it changed them | no | `sandbox sync` | optional |
 
 Tenant settings are **not** here — they live in SQL Server (back them up with the database).

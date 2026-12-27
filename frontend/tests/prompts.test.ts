@@ -27,6 +27,16 @@ const prompt = (id: string, title: string, extra: Partial<PromptSummary> = {}): 
 })
 const cats = [cat('eng', 'Engineering', null, 0, 2, 1), cat('rev', 'Reviews', 'eng', 0, 1, 1), cat('ops', 'Operations', null, 1)]
 
+describe('coercePromptModes', () => {
+  it('maps API enum strings to flag bits', async () => {
+    const { coercePromptModes, MODE_AUTOMATIC, MODE_COPY, MODE_PREVIEW } = await import('@/core/api/prompts')
+    expect(coercePromptModes('Automatic')).toBe(MODE_AUTOMATIC)
+    expect(coercePromptModes('Automatic, Copy, Preview')).toBe(MODE_AUTOMATIC | MODE_COPY | MODE_PREVIEW)
+    expect(coercePromptModes(3)).toBe(MODE_AUTOMATIC | MODE_COPY)
+    expect(coercePromptModes('All')).toBe(7)
+  })
+})
+
 describe('Prompt Hub', () => {
   beforeEach(() => {
     localStorage.setItem('raavi.locale', 'en')

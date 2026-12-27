@@ -60,6 +60,8 @@ public sealed class TenancyApiTests(SqlServerFixture fx)
         Assert.Equal("سازمان آزمون", ctx.GetProperty("tenant").GetProperty("displayName").GetProperty("fa").GetString());
         Assert.Equal("gregorian", ctx.GetProperty("tenant").GetProperty("calendar").GetString());
         Assert.False(ctx.GetProperty("tenant").TryGetProperty("id", out _), "public context must not expose internal ids");
+        var presentation = ctx.GetProperty("tenant").GetProperty("presentation");
+        Assert.Equal("auto", presentation.GetProperty("pageBodyDirection").GetString());
 
         foreach (var host in new[] { $"nope-{slug}.{SqlServerFixture.BaseDomain}", $"x.{slug}.{SqlServerFixture.BaseDomain}", SqlServerFixture.BaseDomain, "evil.example.com" })
         {
@@ -250,5 +252,22 @@ public sealed class TenancyApiTests(SqlServerFixture fx)
         var branding = ctx.GetProperty("tenant").GetProperty("branding");
         Assert.Equal("#0f766e", branding.GetProperty("primaryColor").GetString());
         Assert.Equal("<b>Hi</b>", branding.GetProperty("welcomeMessageEn").GetString()); // stored verbatim; the SPA renders it as text
+    }
+
+    [Fact]
+    public async Task System_admin_can_update_tenant_code_slug_and_display_names()
+    {
+        using var admin = fx.Api.ForSystemAdmin();
+        var (id, code, slug) = await CreateAsync(admin);
+        var newCode = SqlServerFixture.Unique("U");
+        var newSlug = SqlServerFixture.Unique("u").ToLowerInvariant();
+
+        using var response = await admin.PutAsJsonAsync($"api/v1/system/tenants/{id}", new { code = newCode, slug = newSlug, displayNameFa = "نام جدید", displayNameEn = "New name" });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(Json);
+        Assert.Equal(newCode, body.GetProperty("code").GetString());
+        Assert.Equal(newSlug, body.GetProperty("slug").GetString());
+        Assert.Equal("نام جدید", body.GetProperty("displayNameFa").GetString());
+        Assert.Equal("New name", body.GetProperty("displayNameEn").GetString());
     }
 }

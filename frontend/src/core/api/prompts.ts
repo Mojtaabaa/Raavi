@@ -1,5 +1,6 @@
-import { api } from './http'
+import { api, apiStream } from './http'
 import type { RaaviDoc } from './wiki'
+import { markdownToDocBlocks } from '@/modules/editor/markdownToDoc'
 
 /** Prompt Hub (ADR-052). */
 export type PromptVisibility = 'Personal' | 'Tenant'
@@ -10,6 +11,33 @@ export type PromptContext = (typeof PROMPT_CONTEXTS)[number]
 export const MODE_AUTOMATIC = 1
 export const MODE_COPY = 2
 export const MODE_PREVIEW = 4
+export const MODE_ALL = MODE_AUTOMATIC | MODE_COPY | MODE_PREVIEW
+
+/** API serializes PromptModes as flag names (e.g. "Automatic, Copy, Preview"); the UI uses numeric flags. */
+export function coercePromptModes(raw: unknown): number {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return (raw | 0) & MODE_ALL
+  if (typeof raw === 'string') {
+    const s = raw.trim()
+    if (!s || s === 'All') return MODE_ALL
+    let bits = 0
+    for (const part of s.split(',')) {
+      const name = part.trim()
+      if (name === 'Automatic') bits |= MODE_AUTOMATIC
+      else if (name === 'Copy') bits |= MODE_COPY
+      else if (name === 'Preview') bits |= MODE_PREVIEW
+    }
+    return bits > 0 ? bits : MODE_ALL
+  }
+  return MODE_ALL
+}
+
+function normalizeSummary(p: PromptSummary): PromptSummary {
+  return { ...p, modes: coercePromptModes(p.modes) }
+}
+
+function normalizeDetail(d: PromptDetail): PromptDetail {
+  return { ...d, prompt: normalizeSummary(d.prompt) }
+}
 
 export interface PromptSummary {
   id: string
@@ -114,14 +142,17 @@ const qs = (f: PromptFilter) => {
 }
 
 export const promptsApi = {
-  list: (f: PromptFilter) => api<PromptPage>('GET', `/prompts?${qs(f)}`),
-  get: (id: string) => api<PromptDetail>('GET', `/prompts/${id}`),
-  create: (input: PromptInput) => api<PromptDetail>('POST', '/prompts', input),
-  update: (id: string, input: PromptInput) => api<PromptDetail>('PUT', `/prompts/${id}`, input),
-  publish: (id: string, changeNote?: string) => api<PromptDetail>('POST', `/prompts/${id}/publish`, { changeNote: changeNote ?? null }),
-  setVisibility: (id: string, visibility: PromptVisibility) => api<PromptDetail>('POST', `/prompts/${id}/visibility`, { visibility }),
-  setStatus: (id: string, status: PromptStatus) => api<PromptDetail>('POST', `/prompts/${id}/status`, { status }),
-  duplicate: (id: string) => api<PromptDetail>('POST', `/prompts/${id}/duplicate`),
+  list: async (f: PromptFilter) => {
+    const page = await api<PromptPage>('GET', `/prompts?${qs(f)}`)
+    return { ...page, items: page.items.map(normalizeSummary) }
+  },
+  get: async (id: string) => normalizeDetail(await api<PromptDetail>('GET', `/prompts/${id}`)),
+  create: async (input: PromptInput) => normalizeDetail(await api<PromptDetail>('POST', '/prompts', input)),
+  update: async (id: string, input: PromptInput) => normalizeDetail(await api<PromptDetail>('PUT', `/prompts/${id}`, input)),
+  publish: async (id: string, changeNote?: string) => normalizeDetail(await api<PromptDetail>('POST', `/prompts/${id}/publish`, { changeNote: changeNote ?? null })),
+  setVisibility: async (id: string, visibility: PromptVisibility) => normalizeDetail(await api<PromptDetail>('POST', `/prompts/${id}/visibility`, { visibility })),
+  setStatus: async (id: string, status: PromptStatus) => normalizeDetail(await api<PromptDetail>('POST', `/prompts/${id}/status`, { status })),
+  duplicate: async (id: string) => normalizeDetail(await api<PromptDetail>('POST', `/prompts/${id}/duplicate`)),
   remove: (id: string) => api<void>('DELETE', `/prompts/${id}`),
   move: (ids: string[], categoryId: string | null) => api<{ moved: number }>('POST', '/prompts/move', { ids, categoryId }),
 
@@ -253,21 +284,70 @@ export const promptRunApi = {
   copied: (id: string, versionId: string | null, context: string) => api<void>('POST', `/prompts/${id}/copied`, { versionId, context }),
   manualUse: (id: string, versionId: string | null, context: string) => api<void>('POST', `/prompts/${id}/manual-use`, { versionId, context }),
   execute: (id: string, render: RenderRequest, confirmed: boolean) => api<Execution>('POST', `/prompts/${id}/execute`, { render, confirmed }),
+  async *executeStream(id: string, render: RenderRequest, confirmed: boolean, signal?: AbortSignal): AsyncGenerator<{ chunk?: string; execution?: Execution }> {
+    const enc = encodeURIComponent(id)
+    const response = await apiStream(`/prompts/${enc}/execute-stream`, { render, confirmed }, signal)
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const parts = buffer.split('\n\n')
+      buffer = parts.pop() ?? ''
+      for (const part of parts) {
+        if (!part.startsWith('data: ')) continue
+        const data = part.slice(6).trim()
+        if (data === '[DONE]') return
+        try {
+          const parsed = JSON.parse(data) as { text?: string; code?: string; message?: string; done?: boolean; execution?: Execution }
+          if (parsed.code) throw new Error(parsed.message ?? parsed.code)
+          if (parsed.execution) yield { execution: parsed.execution }
+          else if (parsed.text) yield { chunk: parsed.text }
+        } catch (e) {
+          if (e instanceof Error && e.message !== '') throw e
+        }
+      }
+    }
+  },
   executions: (promptId?: string) => api<Execution[]>('GET', `/prompt-executions${promptId ? `?promptId=${promptId}` : ''}`),
   stats: (id: string) => api<PromptStats>('GET', `/prompts/${id}/stats`),
   ratings: (id: string) => api<Ratings>('GET', `/prompts/${id}/ratings`),
   rate: (id: string, stars: number, feedback?: string | null, comment?: string | null) => api<Ratings>('PUT', `/prompts/${id}/rating`, { stars, feedback: feedback ?? null, comment: comment ?? null }),
   unrate: (id: string) => api<Ratings>('DELETE', `/prompts/${id}/rating`),
-  fork: (id: string) => api<PromptDetail>('POST', `/prompts/${id}/fork`),
+  fork: async (id: string) => normalizeDetail(await api<PromptDetail>('POST', `/prompts/${id}/fork`)),
   versions: (id: string) => api<PromptVersionInfo[]>('GET', `/prompts/${id}/versions`),
-  version: (id: string, versionId: string) => api<PromptDetail>('GET', `/prompts/${id}/versions/${versionId}`),
+  version: async (id: string, versionId: string) => normalizeDetail(await api<PromptDetail>('GET', `/prompts/${id}/versions/${versionId}`)),
   diff: (id: string, from: string, to: string) => api<VersionDiff>('GET', `/prompts/${id}/diff?from=${from}&to=${to}`),
-  restore: (id: string, versionId: string, discardDraft = false) => api<PromptDetail>('POST', `/prompts/${id}/versions/${versionId}/restore`, { discardDraft }),
+  restore: async (id: string, versionId: string, discardDraft = false) => normalizeDetail(await api<PromptDetail>('POST', `/prompts/${id}/versions/${versionId}/restore`, { discardDraft })),
   analytics: (from?: string, to?: string) => api<Analytics>('GET', `/prompt-analytics${from || to ? `?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })}` : ''}`),
 }
 
-/** Plain text (as an AI answer) → editor document: one paragraph per line, blank lines dropped. */
+export interface LegacyAiPromptMigrationResult {
+  migrated: number
+  skipped: number
+  failed: number
+  errors: string[]
+}
+
+export interface LegacyAiPromptStatus {
+  total: number
+  enabled: number
+  disabled: number
+  alreadyMigrated: number
+  pending: number
+  pendingDisabled: number
+}
+
+export const legacyAiPromptApi = {
+  status: () => api<LegacyAiPromptStatus>('GET', '/admin/legacy-wiki-ai-prompts/status'),
+  migrate: (includeDisabled = false) =>
+    api<LegacyAiPromptMigrationResult>('POST', '/admin/legacy-wiki-ai-prompts/migrate', { includeDisabled }),
+}
+
+/** AI / prompt output → Raavi doc (Markdown headings, lists, code, etc.). */
 export function textToDoc(text: string): RaaviDoc {
-  const lines = text.replace(/\r\n/g, '\n').split('\n').map((l) => l.trimEnd()).filter((l) => l.length > 0)
-  return { schema: 'raavi.doc', schemaVersion: 3, doc: { type: 'doc', content: lines.length ? lines.map((l) => ({ type: 'paragraph', content: [{ type: 'text', text: l }] })) : [{ type: 'paragraph' }] } }
+  const content = markdownToDocBlocks(text)
+  return { schema: 'raavi.doc', schemaVersion: 7, doc: { type: 'doc', content } }
 }

@@ -26,7 +26,7 @@ public sealed record CreateInvitationRequest(string Email, bool TenantAdministra
 
 public sealed record SetRolesRequest(bool TenantAdministrator);
 
-public sealed record GroupRequest(string Name, string? Description);
+public sealed record GroupRequest(string Name, string? Description, Guid? ParentGroupId = null);
 
 public sealed record PreferencesRequest(string? Locale);
 
@@ -49,7 +49,7 @@ public sealed record InvitationCreatedDto(Guid Id, string Email, DateTimeOffset 
 
 public sealed record InvitationInfoDto(string Email, DateTimeOffset ExpiresAt, bool TenantAdministrator, bool PasswordChangeRequired = false);
 
-public sealed record GroupDto(Guid Id, string Name, string? Description, string Source, int MemberCount);
+public sealed record GroupDto(Guid Id, string Name, string? Description, string Source, int MemberCount, Guid? ParentGroupId, string? ParentName);
 
 public sealed record SecurityEventRow(DateTimeOffset OccurredAt, string EventType, Guid? UserId, string? UserName, string ActorId, string? ActorName, string? IpAddress, string? Details);
 

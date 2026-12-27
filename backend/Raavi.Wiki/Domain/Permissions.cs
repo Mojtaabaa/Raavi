@@ -41,6 +41,8 @@ public sealed class PermissionGrant : Entity, ITenantOwned
 
     public Guid? SpaceId { get; private set; }
 
+    public Guid? ContentId { get; private set; }
+
     public PermissionSubjectType SubjectType { get; private set; }
 
     /// <summary>User or group id; null for <see cref="PermissionSubjectType.AllMembers"/>.</summary>
@@ -51,20 +53,40 @@ public sealed class PermissionGrant : Entity, ITenantOwned
     public PermissionEffect Effect { get; private set; }
 
     public static PermissionGrant ForSpace(Guid spaceId, PermissionSubjectType subjectType, Guid? subjectId, PermissionAction action, PermissionEffect effect) =>
-        Create(PermissionScope.Space, spaceId, subjectType, subjectId, action, effect);
+        Create(PermissionScope.Space, spaceId, null, subjectType, subjectId, action, effect);
 
     public static PermissionGrant ForTenant(PermissionSubjectType subjectType, Guid? subjectId, PermissionAction action, PermissionEffect effect) =>
-        Create(PermissionScope.Tenant, null, subjectType, subjectId, action, effect);
+        Create(PermissionScope.Tenant, null, null, subjectType, subjectId, action, effect);
 
-    private static PermissionGrant Create(PermissionScope scope, Guid? spaceId, PermissionSubjectType subjectType, Guid? subjectId, PermissionAction action, PermissionEffect effect)
+    public static PermissionGrant ForContent(Guid contentId, PermissionSubjectType subjectType, Guid? subjectId, PermissionAction action, PermissionEffect effect) =>
+        Create(PermissionScope.Content, null, contentId, subjectType, subjectId, action, effect);
+
+    private static PermissionGrant Create(PermissionScope scope, Guid? spaceId, Guid? contentId, PermissionSubjectType subjectType, Guid? subjectId, PermissionAction action, PermissionEffect effect)
     {
         ValidateSubject(subjectType, subjectId);
-        if (!Enum.IsDefined(action) || !Enum.IsDefined(effect))
+        ValidateScope(scope, spaceId, contentId, action);
+        if (!Enum.IsDefined(effect))
         {
-            throw new DomainException("permission.invalid", "Unknown permission action or effect.");
+            throw new DomainException("permission.invalid", "Unknown permission effect.");
         }
 
-        return new PermissionGrant { Scope = scope, SpaceId = spaceId, SubjectType = subjectType, SubjectId = subjectId, Action = action, Effect = effect };
+        return new PermissionGrant { Scope = scope, SpaceId = spaceId, ContentId = contentId, SubjectType = subjectType, SubjectId = subjectId, Action = action, Effect = effect };
+    }
+
+    private static void ValidateScope(PermissionScope scope, Guid? spaceId, Guid? contentId, PermissionAction action)
+    {
+        var ok = scope switch
+        {
+            PermissionScope.Tenant => spaceId is null && contentId is null,
+            PermissionScope.Space => spaceId is { } s && s != Guid.Empty && contentId is null,
+            PermissionScope.Content => contentId is { } c && c != Guid.Empty && spaceId is null
+                && action is PermissionAction.Edit or PermissionAction.Comment,
+            _ => false,
+        };
+        if (!ok)
+        {
+            throw new DomainException("permission.scope_invalid", "Grant scope does not match its targets.");
+        }
     }
 
     public static void ValidateSubject(PermissionSubjectType subjectType, Guid? subjectId)

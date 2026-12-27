@@ -49,6 +49,11 @@ public sealed class ConfluenceRestSourceTests
         var h = new Handler(r =>
         {
             var q = r.RequestUri!.Query;
+            if (q.Contains("type=blogpost", StringComparison.OrdinalIgnoreCase))
+            {
+                return Json("""{"results":[]}""");
+            }
+
             if (q.Contains("start=0", StringComparison.Ordinal))
             {
                 return Json("""{"results":[{"id":"1","title":"Root","version":{"number":2},"ancestors":[],"extensions":{"position":0},"metadata":{"labels":{"results":[{"name":"a"}]}}},{"id":"2","title":"Child","version":{"number":1},"ancestors":[{"id":"1"}],"extensions":{"position":3}}]}""");
@@ -68,6 +73,20 @@ public sealed class ConfluenceRestSourceTests
         Assert.Equal(3, pages[1].Position);
         Assert.Equal(["a"], pages[0].Labels);
         Assert.Equal(2, pages[0].CurrentVersionNumber);
+    }
+
+    [Fact]
+    public async Task GetCurrentPageById_reads_version_from_expand()
+    {
+        var h = new Handler(r =>
+        {
+            Assert.Contains("expand=body.storage,space,version", r.RequestUri!.Query, StringComparison.Ordinal);
+            return Json("""{"id":"55","title":"Guide","space":{"key":"ENG"},"body":{"storage":{"value":"<p>hi</p>"}},"version":{"number":14}}""");
+        });
+        using var source = Source(h);
+        var page = await source.GetCurrentPageByIdAsync("55", default);
+        Assert.Equal(14, page.VersionNumber);
+        Assert.Equal("Guide", page.Title);
     }
 
     [Fact]
@@ -261,5 +280,15 @@ public sealed class ConfluenceRestSourceTests
         }
 
         Assert.True(checkedFiles > 0);
+    }
+
+    [Fact]
+    public void BuildDeltaCql_quotes_space_and_timestamp()
+    {
+        var since = new DateTimeOffset(2026, 11, 26, 12, 30, 0, TimeSpan.Zero);
+        var cql = ConfluenceRestSource.BuildDeltaCql("ENG", since);
+        Assert.Contains("space = \"ENG\"", cql, StringComparison.Ordinal);
+        Assert.Contains("lastmodified >= \"2026/11/26 12:30\"", cql, StringComparison.Ordinal);
+        Assert.Contains("type in (page,blogpost)", cql, StringComparison.Ordinal);
     }
 }

@@ -11,11 +11,12 @@ import Textarea from 'primevue/textarea'
 import Select from 'primevue/select'
 import MultiSelect from 'primevue/multiselect'
 import Message from 'primevue/message'
-import { MODE_AUTOMATIC, MODE_COPY, promptRunApi, textToDoc, type Execution, type PromptContextRequest, type PromptSummary, type RenderedPrompt } from '@/core/api/prompts'
+import { coercePromptModes, MODE_AUTOMATIC, MODE_COPY, promptRunApi, textToDoc, type Execution, type PromptContextRequest, type PromptSummary, type RenderedPrompt } from '@/core/api/prompts'
 import { wikiApi, type SpaceSummary } from '@/core/api/wiki'
 import { ApiError } from '@/core/api/http'
 import { errorMessage } from '@/core/api/errors'
 import { useLocaleStore } from '@/stores/locale'
+import CalendarDateInput from '@/app/CalendarDateInput.vue'
 
 /**
  * Use a prompt: pick/enter the context, fill the author's inputs, see the exact text that would be used (preview — records nothing), then copy it
@@ -40,13 +41,21 @@ const busy = ref(false)
 const consent = ref(false)
 const running = ref(false)
 const result = ref<Execution | null>(null)
+const streamPartial = ref('')
+const streamAbort = ref<AbortController | null>(null)
+const streamStartedAt = ref<number | null>(null)
 const copied = ref(false)
 const spaces = ref<SpaceSummary[]>([])
 const saveSpace = ref<string | null>(null)
 
 const kinds = computed(() => props.prompt?.contexts ?? ['generic'])
-const canRun = computed(() => !!props.prompt && (props.prompt.modes & MODE_AUTOMATIC) !== 0)
-const canCopy = computed(() => !!props.prompt && (props.prompt.modes & MODE_COPY) !== 0)
+const promptModes = computed(() => (props.prompt ? coercePromptModes(props.prompt.modes) : 0))
+const canRun = computed(() => (promptModes.value & MODE_AUTOMATIC) !== 0)
+const canCopy = computed(() => (promptModes.value & MODE_COPY) !== 0)
+const showFinalCopy = computed(() => !!rendered.value?.ready && finalText.value.trim().length > 0)
+const hasPage = computed(() => !!(props.pageId || props.context?.pageId))
+const insertText = computed(() => (result.value?.result?.trim() || streamPartial.value.trim() || (!canRun.value && canCopy.value ? finalText.value.trim() : '')))
+const canInsert = computed(() => hasPage.value && insertText.value.length > 0)
 
 function requestBody() {
   const c: PromptContextRequest = { kind: kind.value }
@@ -97,7 +106,18 @@ watch(
     truncate.value = false
     inputs.value = {}
     ctx.value = { selectedText: props.context?.selectedText ?? '', section: props.context?.section ?? '', spaceKey: props.context?.spaceKey ?? '', reference: '', text: '' }
-    kind.value = props.context?.kind && kinds.value.includes(props.context.kind) ? props.context.kind : kinds.value.includes('page') && props.pageId ? 'page' : kinds.value[0]!
+    const pageId = props.pageId ?? props.context?.pageId ?? null
+  kind.value = pageId
+      ? props.context?.kind === 'selection' && kinds.value.includes('selection')
+        ? 'selection'
+        : kinds.value.includes('page') || props.context?.kind === 'page'
+          ? 'page'
+          : props.context?.kind && kinds.value.includes(props.context.kind)
+            ? props.context.kind
+            : 'page'
+      : props.context?.kind && kinds.value.includes(props.context.kind)
+        ? props.context.kind
+        : kinds.value[0]!
     spaces.value = await wikiApi.spaces().catch(() => [])
     saveSpace.value = spaces.value[0]?.key ?? null
     await render()
@@ -118,8 +138,10 @@ async function copy() {
     toast.add({ severity: 'warn', summary: t('prompts.run.clipboardUnavailable'), life: 6000 })
     return
   }
-  copied.value = true
-  await promptRunApi.copied(props.prompt.id, rendered.value.versionId, kind.value).catch(() => undefined)
+  if (canCopy.value) {
+    copied.value = true
+    await promptRunApi.copied(props.prompt.id, rendered.value.versionId, kind.value).catch(() => undefined)
+  }
   toast.add({ severity: 'success', summary: t('prompts.run.copied'), life: 2500 })
 }
 
@@ -129,15 +151,89 @@ async function confirmUse() {
   toast.add({ severity: 'success', summary: t('prompts.run.usageNoted'), life: 3000 })
 }
 
+function stopStream() {
+  streamAbort.value?.abort()
+}
+
 async function run() {
   if (!props.prompt || !rendered.value) return
   running.value = true
   error.value = ''
+  streamPartial.value = ''
+  result.value = null
+  const ac = new AbortController()
+  streamAbort.value = ac
+  streamStartedAt.value = Date.now()
+  const started = new Date().toISOString()
+  let text = ''
+  let doneExecution: Execution | null = null
   try {
-    result.value = await promptRunApi.execute(props.prompt.id, { ...requestBody(), versionId: rendered.value.versionId }, consent.value)
+    for await (const ev of promptRunApi.executeStream(props.prompt.id, { ...requestBody(), versionId: rendered.value.versionId }, consent.value, ac.signal)) {
+      if (ev.execution) {
+        doneExecution = ev.execution
+        text = ev.execution.result ?? text
+      } else if (ev.chunk) {
+        text += ev.chunk
+        streamPartial.value = text
+      }
+    }
+    if (doneExecution) {
+      result.value = doneExecution
+    } else if (text) {
+      result.value = {
+        id: 'stream',
+        promptId: props.prompt.id,
+        versionId: rendered.value.versionId,
+        versionNumber: rendered.value.versionNumber,
+        contextKind: rendered.value.contextKind,
+        status: 'Completed',
+        result: text,
+        model: null,
+        promptTokens: null,
+        completionTokens: null,
+        durationMs: streamStartedAt.value ? Date.now() - streamStartedAt.value : null,
+        estimatedTokens: rendered.value.tokenEstimate,
+        errorClass: null,
+        sources: rendered.value.sources,
+        startedAt: started,
+        completedAt: new Date().toISOString(),
+      }
+    }
+    streamPartial.value = ''
   } catch (e) {
-    error.value = errorMessage(e, t, te)
+    if (ac.signal.aborted) {
+      if (text.trim()) {
+        result.value = {
+          id: 'stream',
+          promptId: props.prompt.id,
+          versionId: rendered.value.versionId,
+          versionNumber: rendered.value.versionNumber,
+          contextKind: rendered.value.contextKind,
+          status: 'Failed',
+          result: text,
+          model: null,
+          promptTokens: null,
+          completionTokens: null,
+          durationMs: streamStartedAt.value ? Date.now() - streamStartedAt.value : null,
+          estimatedTokens: rendered.value.tokenEstimate,
+          errorClass: 'cancelled',
+          sources: rendered.value.sources,
+          startedAt: started,
+          completedAt: new Date().toISOString(),
+        }
+        streamPartial.value = ''
+      }
+    } else {
+      try {
+        result.value = await promptRunApi.execute(props.prompt.id, { ...requestBody(), versionId: rendered.value.versionId }, consent.value)
+        streamPartial.value = ''
+      } catch (fallbackErr) {
+        error.value = errorMessage(fallbackErr, t, te)
+      }
+    }
   } finally {
+    streamAbort.value = null
+    streamStartedAt.value = null
     running.value = false
   }
 }
@@ -167,6 +263,11 @@ async function saveAsPage() {
 const needs = (k: string) => kind.value === k
 const hasInputs = computed(() => (rendered.value?.inputs.length ?? 0) > 0)
 const askTruncate = computed(() => errorCode.value === 'prompt.context_too_large')
+
+function onInsert(text: string) {
+  emit('insert', text)
+  emit('update:visible', false)
+}
 </script>
 
 <template>
@@ -204,7 +305,7 @@ const askTruncate = computed(() => errorCode.value === 'prompt.context_too_large
           <Select v-if="d.type === 'select'" v-model="inputs[d.name]" :input-id="`in-${d.name}`" :options="d.options ?? []" show-clear />
           <MultiSelect v-else-if="d.type === 'multiselect'" v-model="inputs[d.name] as string[]" :input-id="`in-${d.name}`" :options="d.options ?? []" display="chip" />
           <input v-else-if="d.type === 'boolean'" :id="`in-${d.name}`" v-model="inputs[d.name]" type="checkbox" />
-          <input v-else-if="d.type === 'date'" :id="`in-${d.name}`" v-model="inputs[d.name]" type="date" class="native" />
+          <CalendarDateInput v-else-if="d.type === 'date'" :id="`in-${d.name}`" v-model="inputs[d.name] as string" />
           <InputText v-else :id="`in-${d.name}`" v-model="inputs[d.name] as string" :type="d.type === 'number' ? 'number' : 'text'" :data-testid="`input-${d.name}`" />
           <small v-if="d.description" class="muted">{{ d.description }}</small>
         </div>
@@ -219,7 +320,10 @@ const askTruncate = computed(() => errorCode.value === 'prompt.context_too_large
       <section v-if="rendered" class="preview">
         <div class="bar">
           <strong>{{ t('prompts.run.finalText') }}</strong>
-          <span class="muted" data-testid="run-tokens">≈ {{ rendered.tokenEstimate }} {{ t('prompts.run.tokens') }} · {{ rendered.chars }} {{ t('prompts.run.chars') }} · {{ t('prompts.version', { n: rendered.versionNumber }) }}</span>
+          <span class="bar-actions">
+            <Button v-if="showFinalCopy" size="small" text icon="pi pi-copy" :label="t('prompts.run.copyFinal')" data-testid="run-copy-final" @click="copy" />
+            <span class="muted" data-testid="run-tokens">≈ {{ rendered.tokenEstimate }} {{ t('prompts.run.tokens') }} · {{ rendered.chars }} {{ t('prompts.run.chars') }} · {{ t('prompts.version', { n: rendered.versionNumber }) }}</span>
+          </span>
         </div>
         <Textarea v-model="finalText" rows="10" auto-resize :readonly="!canCopy" class="final" dir="auto" data-testid="run-final" :aria-label="t('prompts.run.finalText')" />
         <p v-if="rendered.warnings.length" class="muted">{{ t('prompts.run.shortened') }}</p>
@@ -234,9 +338,29 @@ const askTruncate = computed(() => errorCode.value === 'prompt.context_too_large
       </section>
       <p v-if="busy" class="muted" role="status">{{ t('common.loading') }}</p>
 
+      <section v-if="running && streamPartial" class="result" data-testid="run-streaming">
+        <div class="bar">
+          <strong>{{ t('prompts.run.result') }}</strong>
+          <span class="bar-actions">
+            <span class="muted">{{ t('prompts.run.streaming') }}</span>
+            <Button size="small" severity="danger" outlined icon="pi pi-stop" :label="t('prompts.run.stop')" data-testid="run-stop" @click="stopStream" />
+          </span>
+        </div>
+        <pre class="answer" dir="auto">{{ streamPartial }}</pre>
+      </section>
+
       <section class="actions">
-        <Button v-if="canCopy" icon="pi pi-copy" :label="t('prompts.run.copy')" :disabled="!rendered?.ready" data-testid="run-copy" @click="copy" />
+        <Button v-if="showFinalCopy" icon="pi pi-copy" :label="t('prompts.run.copy')" data-testid="run-copy" @click="copy" />
         <Button v-if="canCopy && copied" text size="small" icon="pi pi-check" :label="t('prompts.run.iUsedIt')" data-testid="run-confirm-use" @click="confirmUse" />
+        <Button
+          v-if="canInsert && !running"
+          size="small"
+          outlined
+          icon="pi pi-arrow-down"
+          :label="t('prompts.run.insert')"
+          data-testid="run-insert-copy"
+          @click="onInsert(insertText)"
+        />
         <div v-if="canRun" class="auto">
           <label class="consent"><input v-model="consent" type="checkbox" data-testid="run-consent" /> {{ t('prompts.run.consent') }}</label>
           <Button severity="success" icon="pi pi-play" :label="t('prompts.run.run')" :disabled="!rendered?.ready || !consent" :loading="running" data-testid="run-execute" @click="run" />
@@ -246,7 +370,11 @@ const askTruncate = computed(() => errorCode.value === 'prompt.context_too_large
       <section v-if="result" class="result" data-testid="run-result">
         <div class="bar">
           <strong>{{ t('prompts.run.result') }}</strong>
-          <span class="muted">{{ result.model }} · {{ result.promptTokens }}+{{ result.completionTokens }} {{ t('prompts.run.tokens') }} · {{ result.durationMs }} ms</span>
+          <span class="muted">
+            {{ result.model ?? '—' }}
+            · {{ (result.promptTokens ?? '—') }}+{{ result.completionTokens ?? '—' }} {{ t('prompts.run.tokens') }}
+            · {{ result.durationMs ?? '—' }} ms
+          </span>
         </div>
         <pre class="answer" dir="auto" data-testid="run-answer">{{ result.result }}</pre>
         <div class="actions">
@@ -256,7 +384,15 @@ const askTruncate = computed(() => errorCode.value === 'prompt.context_too_large
             <Select v-model="saveSpace" :options="spaces.map((s) => ({ value: s.key, label: s.name }))" option-label="label" option-value="value" size="small" :aria-label="t('prompts.run.saveIn')" />
             <Button size="small" outlined icon="pi pi-file-plus" :label="t('prompts.run.saveAsPage')" data-testid="run-save-page" @click="saveAsPage" />
           </span>
-          <Button v-if="pageId" size="small" outlined icon="pi pi-arrow-down" :label="t('prompts.run.insert')" data-testid="run-insert" @click="emit('insert', result.result ?? '')" />
+          <Button
+            v-if="pageId || context?.pageId"
+            size="small"
+            outlined
+            icon="pi pi-arrow-down"
+            :label="t('prompts.run.insert')"
+            data-testid="run-insert"
+            @click="onInsert(result.result ?? '')"
+          />
         </div>
       </section>
     </div>
@@ -270,6 +406,7 @@ const askTruncate = computed(() => errorCode.value === 'prompt.context_too_large
 label { font-weight: 600; font-size: 0.9rem; }
 .req { color: var(--p-red-500, #dc2626); }
 .bar { display: flex; justify-content: space-between; gap: var(--raavi-space-2); flex-wrap: wrap; align-items: baseline; }
+.bar-actions { display: inline-flex; gap: var(--raavi-space-2); flex-wrap: wrap; align-items: center; }
 .muted { color: var(--raavi-text-muted); margin: 0; font-size: 0.85rem; }
 .final { inline-size: 100%; font-family: inherit; }
 .native { padding: 0.4rem; border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); background: transparent; color: inherit; }

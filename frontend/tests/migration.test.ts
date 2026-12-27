@@ -29,12 +29,22 @@ const report = {
   attachments: { found: 5, bytes: 3 * 1024 * 1024, imported: 4, tooLarge: 1, failed: 0, maxBytes: 10 * 1024 * 1024 },
   access: { restrictedPages: 2, restrictionsApplied: 2, unmappedSubjects: ['user: Ghost'], spacePermissions: 'not_imported' },
   authorMappings: [
-    { sourceKey: 'sara', userName: 'sara', displayName: 'Sara Source', email: 'sara@example.com', suggestedUser: 'Sara Ahmadi', applied: false },
-    { sourceKey: 'ali', userName: 'ali', displayName: 'Ali Source', email: 'ali@example.com', suggestedUser: 'Ali Rezaei', applied: true },
-    { sourceKey: 'ghost', userName: 'ghost', displayName: 'Ghost', email: null, suggestedUser: null, applied: false },
+    { sourceKey: 'sara', userName: 'sara', displayName: 'Sara Source', email: 'sara@example.com', suggestedUser: 'Sara Ahmadi', suggestedEmail: 'sara@workspace.io', applied: false },
+    { sourceKey: 'ali', userName: 'ali', displayName: 'Ali Source', email: 'ali@example.com', suggestedUser: 'Ali Rezaei', suggestedEmail: 'ali@workspace.io', applied: true },
+    { sourceKey: 'ghost', userName: 'ghost', displayName: 'Ghost', email: null, suggestedUser: null, suggestedEmail: null, applied: false },
   ],
+  comments: { found: 12, imported: 10, skipped: 1, failed: 0 },
 }
 const events = [{ at: '2026-11-07T08:01:00Z', level: 'Warning', code: 'macro.unsupported', sourceRef: 'eng/12 Guide', message: "Unsupported macro 'roadmap' was kept as text." }]
+
+async function submitMigrationWizard() {
+  for (let step = 0; step < 4; step++) {
+    document.body.querySelector<HTMLButtonElement>('[data-testid="m-wizard-next"]')!.click()
+    await flushPromises()
+  }
+  document.body.querySelector<HTMLButtonElement>('[data-testid="m-create"]')!.click()
+  await flushPromises()
+}
 
 function routes(extra: Record<string, Parameters<typeof fakeFetch>[0][string]> = {}) {
   return fakeFetch({
@@ -46,6 +56,9 @@ function routes(extra: Record<string, Parameters<typeof fakeFetch>[0][string]> =
     'GET /api/v1/migrations/confluence': () => json([job()]),
     'GET /api/v1/migrations/confluence/j1/report': () => json(report),
     'GET /api/v1/migrations/confluence/j1/events': () => json(events),
+    'GET /api/v1/migrations/confluence/j1/failed-pages': () => json([]),
+    'GET /api/v1/migrations/confluence/connection': () =>
+      json({ baseUrl: 'https://wiki.example.test/', hasToken: true, lastDeltaSyncAt: '2026-12-01T10:00:00Z', syncSpaces: ['ENG'] }),
     ...extra,
   })
 }
@@ -83,6 +96,7 @@ describe('Confluence migration page', () => {
   it('lists jobs and shows the selected job with its report, unmapped authors and log', async () => {
     const { w } = await open(routes())
     expect(w.get('[data-testid="confluence-migration"]').text()).toContain('wiki.example.test')
+    expect(w.get('[data-testid="confluence-sync"]').text()).toContain('Last successful sync')
     expect(w.text()).toContain('Completed')
 
     await w.get('tbody tr').trigger('click')
@@ -95,6 +109,7 @@ describe('Confluence migration page', () => {
     expect(rep).toContain('Unsupported macro kept as text × 3') // localized warning label, never the raw code
     expect(detail.get('[data-testid="unmapped-authors"]').text()).toContain('علی (ali)')
     expect(detail.get('[data-testid="attachments-summary"]').text()).toContain('4 of 5 files imported; 1 larger than 10 MB were left out')
+    expect(detail.get('[data-testid="comments-summary"]').text()).toContain('10 of 12 comments imported')
     const access = detail.get('[data-testid="access-summary"]').text()
     expect(access).toContain('2 page(s) were restricted')
     expect(access).toContain('user: Ghost')
@@ -128,14 +143,27 @@ describe('Confluence migration page', () => {
     token.value = 'secret-pat'
     token.dispatchEvent(new Event('input'))
     await flushPromises()
-    dialog.querySelector<HTMLInputElement>('#m-spaces')!.value = 'ENG'
-    dialog.querySelector<HTMLInputElement>('#m-spaces')!.dispatchEvent(new Event('input'))
+    for (let i = 0; i < 2; i++) {
+      document.body.querySelector<HTMLButtonElement>('[data-testid="m-wizard-next"]')!.click()
+      await flushPromises()
+    }
+    dialog.querySelector<HTMLInputElement>('[data-testid="m-spaces"]')!.value = 'ENG'
+    dialog.querySelector<HTMLInputElement>('[data-testid="m-spaces"]')!.dispatchEvent(new Event('input'))
     await flushPromises()
-    dialog.querySelector<HTMLButtonElement>('[data-testid="m-create"]')!.click()
+    for (let i = 0; i < 2; i++) {
+      document.body.querySelector<HTMLButtonElement>('[data-testid="m-wizard-next"]')!.click()
+      await flushPromises()
+    }
+    document.body.querySelector<HTMLButtonElement>('[data-testid="m-create"]')!.click()
     for (let i = 0; i < 4; i++) await flushPromises()
 
     const post = f.calls.find((c) => c.method === 'POST' && c.url === '/api/v1/migrations/confluence')!
-    expect(post.body).toEqual({ url: 'https://wiki.example.test', token: 'secret-pat', dryRun: true, spaces: ['ENG'], keyMap: null, reconvert: false, mapUsersByEmail: false, userMap: null })
+    expect(post.body).toEqual({
+      url: 'https://wiki.example.test', token: 'secret-pat', dryRun: true, spaces: ['ENG'], keyMap: null,
+      reconvert: false, mapUsersByEmail: false, userMap: null,
+      jiraConnectorId: null, importJiraLinks: false, jiraRemoteLinkProjectKeys: null,
+      spacePermissionsXmlArchivePath: null,
+    })
     expect(w.get('[data-testid="job-status"]').text()).toBe('Ready')
     expect(w.text()).not.toContain('secret-pat')
     expect(document.body.textContent).not.toContain('secret-pat')
@@ -175,7 +203,7 @@ describe('Confluence migration page', () => {
     token.value = 't'
     token.dispatchEvent(new Event('input'))
     await flushPromises()
-    document.body.querySelector<HTMLButtonElement>('[data-testid="m-create"]')!.click()
+    await submitMigrationWizard()
     for (let i = 0; i < 3; i++) await flushPromises()
     expect(document.body.textContent).toContain('not in the list of sources your installation allows')
     expect(document.body.textContent).not.toContain('test.no_route')

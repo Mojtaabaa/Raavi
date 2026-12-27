@@ -1,0 +1,17 @@
+{
+  "id": "raavi.columns",
+  "name": "columns",
+  "version": 1,
+  "kind": "node",
+  "group": "block",
+  "content": "column{2,4}",
+  "attributes": {
+    "distribution": {
+      "type": "string",
+      "enum": ["equal", "left-wide", "right-wide"],
+      "default": "equal"
+    }
+  },
+  "search": "text",
+  "migrations": []
+}

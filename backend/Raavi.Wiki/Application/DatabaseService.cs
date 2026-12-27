@@ -15,7 +15,7 @@ namespace Raavi.Wiki.Application;
 
 public sealed record DbOptionDto(string Id, string Label);
 
-public sealed record DbColumnDto(string Id, string Name, string Type, DbOptionDto[] Options);
+public sealed record DbColumnDto(string Id, string Name, string Type, DbOptionDto[] Options, bool Required = false, bool OnRequestForm = false);
 
 public sealed record DatabaseDto(
     Guid Id, string SpaceKey, string SpaceName, string Name, string? Description, DbColumnDto[] Columns, int RowCount, string? CreatedByName, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, int Revision, bool CanEdit);
@@ -27,7 +27,7 @@ public sealed record NumberSummary(int Count, double Sum, double Min, double Max
 
 public sealed record DatabaseRowPage(int Total, IReadOnlyList<DatabaseRowDto> Rows, IReadOnlyDictionary<string, NumberSummary>? Summary = null);
 
-public sealed record DbColumnRequest(string? Id, string? Name, string? Type, DbOptionRequest[]? Options);
+public sealed record DbColumnRequest(string? Id, string? Name, string? Type, DbOptionRequest[]? Options, bool? Required = null, bool? OnRequestForm = null);
 
 public sealed record DbOptionRequest(string? Id, string? Label);
 
@@ -326,21 +326,7 @@ public sealed class DatabaseService(WikiDbContext db, SpaceService spaces, WikiA
 
     // ── Helpers ────────────────────────────────────────────────────────────────────────────────
 
-    private static Result<IReadOnlyList<DbColumnInput>> ToInputs(DbColumnRequest[]? requests)
-    {
-        var list = new List<DbColumnInput>();
-        foreach (var c in requests ?? [])
-        {
-            if (!Enum.TryParse<DbColumnType>(c.Type, true, out var type) || !Enum.IsDefined(type))
-            {
-                return Result<IReadOnlyList<DbColumnInput>>.Failure(ColumnInvalid);
-            }
-
-            list.Add(new DbColumnInput(c.Id, c.Name, type, c.Options?.Select(o => new DbOptionInput(o.Id, o.Label)).ToList()));
-        }
-
-        return Result<IReadOnlyList<DbColumnInput>>.Success(list);
-    }
+    private static Result<IReadOnlyList<DbColumnInput>> ToInputs(DbColumnRequest[]? requests) => DbColumnRequestMapper.ToInputs(requests);
 
     private static bool FilterMatches(DbColumn col, IReadOnlyDictionary<string, JsonElement> values, string wanted)
     {

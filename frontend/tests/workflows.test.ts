@@ -17,9 +17,14 @@ const space = (canAdminister: boolean) => ({ id: 's1', key: 'ENG', name: 'Engine
 const withEtag = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"r1"' } })
 
 const workflow = (over: Record<string, unknown> = {}) => ({
-  id: 'w1', spaceKey: 'ENG', spaceName: 'Engineering', name: 'RFC intake', enabled: true, trigger: 'content.created', staleDays: null,
+  id: 'w1', spaceKey: 'ENG', spaceName: 'Engineering', name: 'RFC intake', enabled: true, trigger: 'content.created', staleDays: null, scheduleCron: null,
+  conditionsMatchAll: true,
   conditions: [{ field: 'Title', operator: 'StartsWith', value: 'rfc:' }],
-  actions: [{ type: 'AddLabel', label: 'needs-review', recipients: null, message: null }, { type: 'Notify', label: null, recipients: 'Actor', message: 'Received' }],
+  actions: [
+    { type: 'AddLabel', label: 'needs-review', recipients: null, message: null, webhookId: null, approvalNote: null, approvalMode: null, approvalUserIds: null, approvalGroupIds: null },
+    { type: 'Notify', label: null, recipients: 'Actor', message: 'Received', webhookId: null, approvalNote: null, approvalMode: null, approvalUserIds: null, approvalGroupIds: null },
+  ],
+  elseActions: [],
   createdByName: 'Sara', createdAt: '2026-11-07T08:00:00Z', updatedAt: '2026-11-07T08:00:00Z', revision: 3, ...over,
 })
 const catalog = { triggers: ['content.created', 'content.published', 'content.stale'] }
@@ -44,6 +49,7 @@ describe('workflows', () => {
     'GET /api/v1/auth/antiforgery': () => json({ token: 'xsrf' }),
     'GET /api/v1/notifications/unread-count': () => json({ count: 0 }),
     'GET /api/v1/spaces/ENG/tree': () => json([]),
+    'GET /api/v1/spaces/ENG/shortcuts': () => json([]),
     'GET /api/v1/workflows/catalog': () => json(catalog),
   }
 
@@ -139,8 +145,11 @@ describe('workflows', () => {
       enabled: true,
       trigger: 'content.created',
       staleDays: null,
+      scheduleCron: null,
+      conditionsMatchAll: true,
       conditions: [{ field: 'Title', operator: 'Contains', value: 'RFC:' }],
-      actions: [{ type: 'AddLabel', label: 'rfc', recipients: null, message: null }],
+      actions: [{ type: 'AddLabel', label: 'rfc', recipients: null, message: null, webhookId: null, approvalNote: null, approvalMode: null, approvalUserIds: null, approvalGroupIds: null }],
+      elseActions: [],
     })
   })
 
@@ -181,6 +190,6 @@ describe('workflows', () => {
     await set(days, '60')
     q<HTMLButtonElement>('[data-testid="save-workflow"]').click()
     await settle()
-    expect(f.calls.find((c) => c.method === 'POST')!.body).toMatchObject({ trigger: 'content.stale', staleDays: 60 })
+    expect(f.calls.find((c) => c.method === 'POST' && c.url === '/api/v1/spaces/ENG/workflows')!.body).toMatchObject({ trigger: 'content.stale', staleDays: 60 })
   })
 })

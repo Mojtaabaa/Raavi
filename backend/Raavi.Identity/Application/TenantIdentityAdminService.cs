@@ -30,7 +30,8 @@ public sealed class TenantIdentityAdminService(
     IAuditActorAccessor actors,
     IClock clock,
     IOptions<RaaviAuthenticationOptions> options,
-    IEnumerable<Raavi.Application.Abstractions.Collaboration.ICollaborationRevocation> collaboration)
+    IEnumerable<Raavi.Application.Abstractions.Collaboration.ICollaborationRevocation> collaboration,
+    IAclRevisionService aclRevision)
 {
     /// <summary>Live editing connections of the user are re-checked now (ADR-011 revocation), not at the next periodic check.</summary>
     private async Task RecheckCollaborationAsync(Guid userId, CancellationToken ct)
@@ -233,7 +234,8 @@ public sealed class TenantIdentityAdminService(
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
         // Token in the URL fragment: never sent to servers, proxies or in Referer headers.
-        var url = new Uri(tenantBaseUrl, $"/invitations/accept#token={token}");
+        // Relative (no leading slash) so path-addressed bases like https://host/t/slug/ stay intact.
+        var url = new Uri(tenantBaseUrl, $"invitations/accept#token={token}");
         return Result<InvitationCreatedDto>.Success(new InvitationCreatedDto(invitation.Id, invitation.Email, invitation.ExpiresAt, url));
     }
 
@@ -265,7 +267,10 @@ public sealed class TenantIdentityAdminService(
     {
         var groups = await db.Groups.AsNoTracking().OrderBy(g => g.Name).ToListAsync(ct).ConfigureAwait(false);
         var counts = await db.GroupMembers.AsNoTracking().GroupBy(m => m.GroupId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct).ConfigureAwait(false);
-        return groups.Select(g => new GroupDto(g.Id, g.Name, g.Description, g.Source.ToString(), counts.GetValueOrDefault(g.Id))).ToList();
+        var names = groups.ToDictionary(g => g.Id, g => g.Name);
+        return groups.Select(g => new GroupDto(
+            g.Id, g.Name, g.Description, g.Source.ToString(), counts.GetValueOrDefault(g.Id),
+            g.ParentGroupId, g.ParentGroupId is { } p ? names.GetValueOrDefault(p) : null)).ToList();
     }
 
     public async Task<Result<GroupDto>> CreateGroupAsync(GroupRequest request, CancellationToken ct)
@@ -286,10 +291,22 @@ public sealed class TenantIdentityAdminService(
             return Result<GroupDto>.Failure(new Error("group.name_taken", "A group with this name already exists.", ErrorKind.Conflict));
         }
 
+        var parent = await ValidateParentAsync(group.Id, request.ParentGroupId, ct).ConfigureAwait(false);
+        if (!parent.IsSuccess)
+        {
+            return Result<GroupDto>.Failure(parent.Error!);
+        }
+
+        if (request.ParentGroupId is not null)
+        {
+            group.SetParent(request.ParentGroupId);
+        }
+
         db.Groups.Add(group);
         events.Tenant("group.created", null, new { groupId = group.Id });
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return Result<GroupDto>.Success(new GroupDto(group.Id, group.Name, group.Description, group.Source.ToString(), 0));
+        await aclRevision.BumpAsync(ct).ConfigureAwait(false);
+        return Result<GroupDto>.Success(new GroupDto(group.Id, group.Name, group.Description, group.Source.ToString(), 0, group.ParentGroupId, parent.Value));
     }
 
     public async Task<Result> UpdateGroupAsync(Guid groupId, GroupRequest request, CancellationToken ct)
@@ -315,8 +332,24 @@ public sealed class TenantIdentityAdminService(
             return Result.Failure(new Error("group.name_taken", "A group with this name already exists.", ErrorKind.Conflict));
         }
 
+        var parent = await ValidateParentAsync(groupId, request.ParentGroupId, ct).ConfigureAwait(false);
+        if (!parent.IsSuccess)
+        {
+            return Result.Failure(parent.Error!);
+        }
+
+        try
+        {
+            group.SetParent(request.ParentGroupId);
+        }
+        catch (DomainException ex)
+        {
+            return Result.Failure(new Error(ex.Code, ex.Message));
+        }
+
         events.Tenant("group.updated", null, new { groupId });
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await aclRevision.BumpAsync(ct).ConfigureAwait(false);
         return Result.Success();
     }
 
@@ -328,9 +361,15 @@ public sealed class TenantIdentityAdminService(
             return Result.Failure(GroupNotFound);
         }
 
+        if (await db.Groups.AnyAsync(g => g.ParentGroupId == groupId, ct).ConfigureAwait(false))
+        {
+            return Result.Failure(new Error("group.has_children", "Remove or re-parent child groups first.", ErrorKind.Conflict));
+        }
+
         db.Groups.Remove(group);
         events.Tenant("group.deleted", null, new { groupId });
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await aclRevision.BumpAsync(ct).ConfigureAwait(false);
         return Result.Success();
     }
 
@@ -363,6 +402,7 @@ public sealed class TenantIdentityAdminService(
             db.GroupMembers.Add(TenantGroupMember.Add(groupId, userId, clock.UtcNow));
             events.Tenant("group.member_added", userId, new { groupId });
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await aclRevision.BumpAsync(ct).ConfigureAwait(false);
         }
 
         return Result.Success();
@@ -379,8 +419,42 @@ public sealed class TenantIdentityAdminService(
         db.GroupMembers.Remove(row);
         events.Tenant("group.member_removed", userId, new { groupId });
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await aclRevision.BumpAsync(ct).ConfigureAwait(false);
         await RecheckCollaborationAsync(userId, ct).ConfigureAwait(false);
         return Result.Success();
+    }
+
+    private async Task<Result<string?>> ValidateParentAsync(Guid groupId, Guid? parentGroupId, CancellationToken ct)
+    {
+        if (parentGroupId is null)
+        {
+            return Result<string?>.Success(null);
+        }
+
+        if (parentGroupId == groupId)
+        {
+            return Result<string?>.Failure(new Error("group.parent_self", "A group cannot be its own parent.", ErrorKind.Validation));
+        }
+
+        var parent = await db.Groups.AsNoTracking().FirstOrDefaultAsync(g => g.Id == parentGroupId, ct).ConfigureAwait(false);
+        if (parent is null)
+        {
+            return Result<string?>.Failure(GroupNotFound);
+        }
+
+        var seen = new HashSet<Guid> { groupId, parentGroupId.Value };
+        var current = parent.ParentGroupId;
+        while (current is not null)
+        {
+            if (!seen.Add(current.Value))
+            {
+                return Result<string?>.Failure(new Error("group.parent_cycle", "Nested groups would form a cycle.", ErrorKind.Validation));
+            }
+
+            current = await db.Groups.AsNoTracking().Where(g => g.Id == current).Select(g => g.ParentGroupId).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        }
+
+        return Result<string?>.Success(parent.Name);
     }
 
     // ── Provider policies ───────────────────────────────────────────────────────────────────────

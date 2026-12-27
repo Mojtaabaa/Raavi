@@ -29,7 +29,7 @@ public sealed class RaaviAuthenticationOptions
 
         public int IdleTimeoutMinutes { get; set; } = 60;
 
-        public int AbsoluteTimeoutHours { get; set; } = 12;
+        public int AbsoluteTimeoutHours { get; set; } = 168;
 
         /// <summary>
         /// Development only: plain-http dev servers (e.g. http://acme.raavi.localhost:5173) cannot store Secure cookies.

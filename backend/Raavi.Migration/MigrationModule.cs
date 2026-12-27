@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Raavi.Application.Abstractions.Migration;
 using Raavi.Infrastructure.Persistence;
 using Raavi.Migration.Confluence;
 using Raavi.Migration.Persistence;
@@ -19,6 +20,9 @@ public sealed class MigrationOptions
 
     /// <summary>Per job; further warnings are only counted.</summary>
     public int MaxEventsPerJob { get; set; } = 2000;
+
+    /// <summary>Cap when scanning Jira remote links during Confluence import (per job).</summary>
+    public int JiraRemoteLinkScanMaxIssues { get; set; } = 3000;
 }
 
 public static class MigrationModule
@@ -34,6 +38,7 @@ public static class MigrationModule
         services.AddSingleton<IConfluenceSourceFactory, ConfluenceSourceFactory>();
         services.AddScoped<MigrationService>();
         services.AddScoped<ConfluenceMigrationJob>();
+        services.AddScoped<IConfluencePageReader, ConfluencePageReader>();
         return services;
     }
 }

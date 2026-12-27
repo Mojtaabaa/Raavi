@@ -94,7 +94,7 @@ describe('webhooks', () => {
     expect(q<HTMLButtonElement>('[data-testid="save-webhook"]').disabled).toBe(false)
     q<HTMLButtonElement>('[data-testid="save-webhook"]').click()
     await settle()
-    expect(f.calls.find((c) => c.method === 'POST')!.body).toEqual({ name: 'Chat', url: 'https://hooks.example.test/chat', events: ['content.published', 'comment.created'], spaceId: 's1', enabled: true })
+    expect(f.calls.find((c) => c.method === 'POST' && c.url === '/api/v1/integrations/webhooks')!.body).toEqual({ name: 'Chat', url: 'https://hooks.example.test/chat', events: ['content.published', 'comment.created'], spaceId: 's1', enabled: true })
     expect(q('[data-testid="secret"]').textContent).toBe('whsec_abc123')
     q<HTMLButtonElement>('[data-testid="secret-done"]').click()
     await settle()

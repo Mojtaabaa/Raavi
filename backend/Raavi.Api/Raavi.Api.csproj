@@ -9,6 +9,7 @@
     <ProjectReference Include="..\Raavi.Migration\Raavi.Migration.csproj" />
     <ProjectReference Include="..\Raavi.Search\Raavi.Search.csproj" />
     <ProjectReference Include="..\Raavi.AI\Raavi.AI.csproj" />
+    <ProjectReference Include="..\Raavi.Agents\Raavi.Agents.csproj" />
     <ProjectReference Include="..\Raavi.Integrations\Raavi.Integrations.csproj" />
     <ProjectReference Include="..\Raavi.Wiki\Raavi.Wiki.csproj" />
   </ItemGroup>

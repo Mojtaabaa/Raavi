@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
 import { activityApi, type ActivityItem, type SecurityRow } from '@/core/api/activity'
 import { useLocaleStore } from '@/stores/locale'
-import ActivityChart from '@/modules/wiki/components/ActivityChart.vue'
+import { ActivityChart } from '@/modules/wiki'
 
 /**
  * Workspace administrators' log: what happened in the workspace (content and space activity) and what happened to accounts and access

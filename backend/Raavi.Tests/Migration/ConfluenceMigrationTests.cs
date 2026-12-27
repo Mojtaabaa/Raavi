@@ -84,8 +84,8 @@ public sealed class ConfluenceMigrationTests(SqlServerFixture fx)
         var job = await JobAsync(admin, id);
 
         Assert.Equal("Completed", job.GetProperty("status").GetString());
-        Assert.Equal((2, 4, 4, 0), (job.GetProperty("spacesDone").GetInt32(), job.GetProperty("pagesTotal").GetInt32(), job.GetProperty("pagesDone").GetInt32(), job.GetProperty("pagesFailed").GetInt32()));
-        Assert.Equal(7, job.GetProperty("versionsDone").GetInt32());
+        Assert.Equal((2, 5, 5, 0), (job.GetProperty("spacesDone").GetInt32(), job.GetProperty("pagesTotal").GetInt32(), job.GetProperty("pagesDone").GetInt32(), job.GetProperty("pagesFailed").GetInt32()));
+        Assert.Equal(8, job.GetProperty("versionsDone").GetInt32());
         Assert.Equal("10.2.13 (build 1)", job.GetProperty("sourceVersion").GetString());
 
         var report = await admin.GetJsonAsync($"api/v1/migrations/confluence/{id}/report");
@@ -173,7 +173,7 @@ public sealed class ConfluenceMigrationTests(SqlServerFixture fx)
         fx.Confluence.Seed();
         var (tenant, admin, _) = await _identity.TenantWithAdminAsync();
         var first = await RunToEndAsync(this, tenant, admin, dryRun: false);
-        Assert.Equal(7, first.GetProperty("versionsDone").GetInt32());
+        Assert.Equal(8, first.GetProperty("versionsDone").GetInt32());
         var homeId = (await admin.GetJsonAsync("api/v1/spaces/ENG")).GetProperty("homePageId").GetGuid();
 
         // The source gains one new version of "Home" and nothing else changes.
@@ -219,7 +219,7 @@ public sealed class ConfluenceMigrationTests(SqlServerFixture fx)
         await StartAsync(admin, id);
         await RunAsync(tenant, id);
         var done = await JobAsync(admin, id);
-        Assert.Equal(("Completed", 4), (done.GetProperty("status").GetString(), done.GetProperty("pagesDone").GetInt32()));
+        Assert.Equal(("Completed", 5), (done.GetProperty("status").GetString(), done.GetProperty("pagesDone").GetInt32()));
 
         // A finished job cannot be paused, and a cancelled one cannot be cancelled again.
         using var late = await admin.PostAsync($"api/v1/migrations/confluence/{id}/pause");
@@ -240,7 +240,7 @@ public sealed class ConfluenceMigrationTests(SqlServerFixture fx)
         var job = await RunToEndAsync(this, tenant, admin, dryRun: false);
         Assert.Equal("CompletedWithErrors", job.GetProperty("status").GetString());
                 // Guide (download failed) + Child (its parent is missing) + Runbook (key conflict); Home was imported.
-        Assert.Equal((3, 1), (job.GetProperty("pagesFailed").GetInt32(), job.GetProperty("pagesDone").GetInt32()));
+        Assert.Equal((3, 2), (job.GetProperty("pagesFailed").GetInt32(), job.GetProperty("pagesDone").GetInt32()));
         var events = (await admin.GetJsonAsync($"api/v1/migrations/confluence/{Id(job)}/events?level=Error")).EnumerateArray().ToArray();
         Assert.Contains(events, e => e.GetProperty("code").GetString() == "space.key_conflict");
         Assert.Contains(events, e => e.GetProperty("code").GetString() == "source.error");
@@ -313,6 +313,21 @@ public sealed class ConfluenceMigrationTests(SqlServerFixture fx)
     }
 
     [Fact]
+    public async Task Blog_posts_import_as_blog_content_type()
+    {
+        fx.Confluence.Seed();
+        var (tenant, admin, _) = await _identity.TenantWithAdminAsync();
+        var job = await RunToEndAsync(this, tenant, admin, dryRun: false);
+        Assert.Equal("Completed", job.GetProperty("status").GetString());
+
+        var posts = (await admin.GetJsonAsync("api/v1/spaces/ENG/blog")).EnumerateArray().ToArray();
+        Assert.Contains(posts, p => p.GetProperty("title").GetString() == "Release notes");
+        var postId = Id(posts.Single(p => p.GetProperty("title").GetString() == "Release notes"));
+        var post = await admin.GetJsonAsync($"api/v1/blog/{postId}");
+        Assert.Equal("We shipped.", post.GetProperty("body").GetProperty("doc").GetProperty("content")[0].GetProperty("content")[0].GetProperty("text").GetString());
+    }
+
+    [Fact]
     public async Task Attachments_are_imported_images_point_at_them_and_oversized_or_foreign_ones_are_reported()
     {
         fx.Confluence.Seed();
@@ -326,7 +341,8 @@ public sealed class ConfluenceMigrationTests(SqlServerFixture fx)
 
         // Files: stored with the page; the 50 MB one is left out (product limit), nothing else.
         var files = (await admin.GetJsonAsync($"api/v1/content/{guide}/attachments")).EnumerateArray().ToArray();
-        var diagram = Assert.Single(files);
+        Assert.Equal(2, files.Length);
+        var diagram = files.Single(f => f.GetProperty("fileName").GetString() == "diagram.png");
         Assert.Equal(("diagram.png", "image/png", true), (diagram.GetProperty("fileName").GetString(), diagram.GetProperty("mediaType").GetString(), diagram.GetProperty("isImage").GetBoolean()));
         Assert.Equal(ImportIds.Attachment(tenant.Id, System(), "101", "diagram.png"), Id(diagram));
         Assert.Equal("logo.png", (await admin.GetJsonAsync($"api/v1/content/{home}/attachments")).EnumerateArray().Single().GetProperty("fileName").GetString());
@@ -336,17 +352,18 @@ public sealed class ConfluenceMigrationTests(SqlServerFixture fx)
             Assert.Equal(FakeConfluence.Png().Length, (await download.Content.ReadAsByteArrayAsync()).Length);
         }
 
-        // The image in the page points at its attachment; an image showing another page's file is kept without a file.
+        // Both images point at attachments stored on this page (foreign files are copied from the other page).
         var images = Walk((await admin.GetJsonAsync($"api/v1/content/{guide}")).GetProperty("body").GetProperty("doc")).Where(n => n.TryGetProperty("type", out var t) && t.GetString() == "image").ToArray();
         Assert.Equal(2, images.Length);
         Assert.Equal(Id(diagram).ToString("D"), images[0].GetProperty("attrs").GetProperty("attachmentId").GetString());
         Assert.Equal("Architecture", images[0].GetProperty("attrs").GetProperty("alt").GetString());
-        Assert.Equal(JsonValueKind.Null, images[1].GetProperty("attrs").GetProperty("attachmentId").ValueKind);
+        var logoId = ImportIds.Attachment(tenant.Id, System(), "101", "logo.png");
+        Assert.Equal(logoId.ToString("D"), images[1].GetProperty("attrs").GetProperty("attachmentId").GetString());
 
         var report = await admin.GetJsonAsync($"api/v1/migrations/confluence/{Id(job)}/report");
         var a = report.GetProperty("attachments");
-        Assert.Equal((3, 2, 1, 0), (a.GetProperty("found").GetInt32(), a.GetProperty("imported").GetInt32(), a.GetProperty("tooLarge").GetInt32(), a.GetProperty("failed").GetInt32()));
-        Assert.Equal(1, report.GetProperty("warningsByCode").GetProperty("image.other_page").GetInt32());
+        Assert.Equal((4, 3, 1, 0), (a.GetProperty("found").GetInt32(), a.GetProperty("imported").GetInt32(), a.GetProperty("tooLarge").GetInt32(), a.GetProperty("failed").GetInt32()));
+        Assert.True(report.GetProperty("searchReindexScheduled").GetBoolean());
         var events = await admin.GetJsonAsync($"api/v1/migrations/confluence/{Id(job)}/events");
         Assert.Contains(events.EnumerateArray(), e => e.GetProperty("code").GetString() == "attachment.too_large" && e.GetProperty("sourceRef").GetString()!.Contains("huge.bin", StringComparison.Ordinal));
     }
@@ -364,15 +381,17 @@ public sealed class ConfluenceMigrationTests(SqlServerFixture fx)
         var eng = await admin.GetJsonAsync("api/v1/spaces/ENG");
         var home = eng.GetProperty("homePageId").GetGuid();
         var guide = Id((await admin.GetJsonAsync($"api/v1/spaces/ENG/tree?parentId={home}")).EnumerateArray().Single());
-        Assert.Empty((await admin.GetJsonAsync($"api/v1/content/{guide}/attachments")).EnumerateArray());
+        var firstGuideFiles = (await admin.GetJsonAsync($"api/v1/content/{guide}/attachments")).EnumerateArray().ToArray();
+        Assert.Single(firstGuideFiles);
+        Assert.Equal("logo.png", firstGuideFiles[0].GetProperty("fileName").GetString());
         Assert.Contains(fx.Confluence.AttachmentDownloads, f => f == "logo.png");
 
         fx.Confluence.BrokenAttachments.Clear();
         fx.Confluence.AttachmentDownloads.Clear();
         var second = await RunToEndAsync(this, tenant, admin, dryRun: false);
         Assert.Equal("Completed", second.GetProperty("status").GetString());
-        Assert.Equal(["diagram.png"], fx.Confluence.AttachmentDownloads); // logo.png was already stored
-        Assert.Single((await admin.GetJsonAsync($"api/v1/content/{guide}/attachments")).EnumerateArray());
+        Assert.Equal(["diagram.png"], fx.Confluence.AttachmentDownloads); // logo.png was copied on the first run
+        Assert.Equal(2, (await admin.GetJsonAsync($"api/v1/content/{guide}/attachments")).EnumerateArray().Count());
 
         fx.Confluence.AttachmentDownloads.Clear();
         await RunToEndAsync(this, tenant, admin, dryRun: false);
@@ -386,8 +405,8 @@ public sealed class ConfluenceMigrationTests(SqlServerFixture fx)
         var (tenant, admin, _) = await _identity.TenantWithAdminAsync();
         await RunToEndAsync(this, tenant, admin, dryRun: false);
         var home = (await admin.GetJsonAsync("api/v1/spaces/ENG")).GetProperty("homePageId").GetGuid();
-        var guide = Id((await admin.GetJsonAsync($"api/v1/spaces/ENG/tree?parentId={home}")).EnumerateArray().Single());
-        var before = (await admin.GetJsonAsync($"api/v1/content/{guide}/attachments")).EnumerateArray().Single();
+        var guide = Id((await admin.GetJsonAsync($"api/v1/spaces/ENG/tree?parentId={home}")).EnumerateArray().Single(n => n.GetProperty("title").GetString() == "Guide"));
+        var before = (await admin.GetJsonAsync($"api/v1/content/{guide}/attachments")).EnumerateArray().Single(a => a.GetProperty("fileName").GetString() == "diagram.png");
         Assert.Equal(FakeConfluence.Png().Length, before.GetProperty("size").GetInt32());
 
         // The source now delivers different bytes for diagram.png and (separately) misreports another file's size.
@@ -398,17 +417,17 @@ public sealed class ConfluenceMigrationTests(SqlServerFixture fx)
         fx.Confluence.AddAttachment("100", "photo.png", FakeConfluence.Png(30), declaredSize: 7);
 
         var plain = await RunToEndAsync(this, tenant, admin, dryRun: false); // no re-conversion: stored files are left alone
-        Assert.Equal(FakeConfluence.Png().Length, (await admin.GetJsonAsync($"api/v1/content/{guide}/attachments")).EnumerateArray().Single().GetProperty("size").GetInt32());
+        Assert.Equal(FakeConfluence.Png().Length, (await admin.GetJsonAsync($"api/v1/content/{guide}/attachments")).EnumerateArray().Single(a => a.GetProperty("fileName").GetString() == "diagram.png").GetProperty("size").GetInt32());
         Assert.Equal(0, (await admin.GetJsonAsync($"api/v1/migrations/confluence/{Id(plain)}/report")).GetProperty("attachments").GetProperty("replaced").GetInt32());
 
         var job = await RunWithAsync(this, tenant, admin, reconvert: true);
         Assert.Equal("Completed", job.GetProperty("status").GetString());
-        Assert.Equal(newer.Length, (await admin.GetJsonAsync($"api/v1/content/{guide}/attachments")).EnumerateArray().Single().GetProperty("size").GetInt32());
+        Assert.Equal(newer.Length, (await admin.GetJsonAsync($"api/v1/content/{guide}/attachments")).EnumerateArray().Single(a => a.GetProperty("fileName").GetString() == "diagram.png").GetProperty("size").GetInt32());
         var report = (await admin.GetJsonAsync($"api/v1/migrations/confluence/{Id(job)}/report")).GetProperty("attachments");
         Assert.Equal((1, 1), (report.GetProperty("replaced").GetInt32(), report.GetProperty("sizeMismatch").GetInt32()));
         var events = await admin.GetJsonAsync($"api/v1/migrations/confluence/{Id(job)}/events");
         Assert.Contains(events.EnumerateArray(), e => e.GetProperty("code").GetString() == "attachment.size_mismatch" && e.GetProperty("sourceRef").GetString()!.Contains("photo.png", StringComparison.Ordinal));
-        Assert.Equal(3, (await admin.GetJsonAsync($"api/v1/content/{home}/attachments")).GetArrayLength() + (await admin.GetJsonAsync($"api/v1/content/{guide}/attachments")).GetArrayLength());
+        Assert.Equal(4, (await admin.GetJsonAsync($"api/v1/content/{home}/attachments")).GetArrayLength() + (await admin.GetJsonAsync($"api/v1/content/{guide}/attachments")).GetArrayLength());
     }
 
     [Fact]
@@ -556,23 +575,24 @@ public sealed class ConfluenceMigrationTests(SqlServerFixture fx)
             new SourceComment("c4", null, true, "first draft", "<p>Is this still true?</p>", null, "Anonymous", at.AddDays(1), true),
             new SourceComment("c5", null, true, null, "<p>no quoted text</p>", "sara", "Sara Source", at.AddDays(2), false), // inline without a selection → page comment + warning
             new SourceComment("c6", null, false, null, "<p> </p>", "sara", "Sara Source", at.AddDays(3), false), // empty → skipped
+            new SourceComment("c7", null, true, new string('x', 600), "<p>long quote anchor</p>", "sara", "Sara Source", at.AddDays(4), false), // long selection → truncated, still imported
         ];
         var (tenant, admin, _) = await _identity.TenantWithAdminAsync();
 
         var dry = await RunToEndAsync(this, tenant, admin, dryRun: true);
-        Assert.Equal(6, (await admin.GetJsonAsync($"api/v1/migrations/confluence/{Id(dry)}/report")).GetProperty("comments").GetProperty("found").GetInt32());
+        Assert.Equal(7, (await admin.GetJsonAsync($"api/v1/migrations/confluence/{Id(dry)}/report")).GetProperty("comments").GetProperty("found").GetInt32());
         Assert.Empty((await admin.GetJsonAsync("api/v1/spaces")).EnumerateArray());
 
         var job = await RunToEndAsync(this, tenant, admin, dryRun: false);
         Assert.Equal("Completed", job.GetProperty("status").GetString());
         var counts = (await admin.GetJsonAsync($"api/v1/migrations/confluence/{Id(job)}/report")).GetProperty("comments");
-        Assert.Equal((6, 5, 1), (counts.GetProperty("found").GetInt32(), counts.GetProperty("imported").GetInt32(), counts.GetProperty("skipped").GetInt32()));
+        Assert.Equal((7, 6, 1), (counts.GetProperty("found").GetInt32(), counts.GetProperty("imported").GetInt32(), counts.GetProperty("skipped").GetInt32()));
 
         var home = (await admin.GetJsonAsync("api/v1/spaces/ENG")).GetProperty("homePageId").GetGuid();
         var guide = Id((await admin.GetJsonAsync($"api/v1/spaces/ENG/tree?parentId={home}")).EnumerateArray().Single());
         var listing = await admin.GetJsonAsync($"api/v1/content/{guide}/comments?includeResolved=true");
         var threads = listing.GetProperty("threads").EnumerateArray().ToArray();
-        Assert.Equal(3, threads.Length); // c1 (+2 replies), c4, c5
+        Assert.Equal(4, threads.Length); // c1 (+2 replies), c4, c5, c7
 
         var t1 = threads.Single(t => t.GetProperty("comments")[0].GetProperty("authorName").GetString() == "Sara Source" && t.GetProperty("comments").GetArrayLength() == 3);
         Assert.Equal(["Sara Source", "Ali Source", "Ghost"], t1.GetProperty("comments").EnumerateArray().Select(c => c.GetProperty("authorName").GetString()!)); // flat, oldest first
@@ -580,9 +600,11 @@ public sealed class ConfluenceMigrationTests(SqlServerFixture fx)
         Assert.Equal(at, t1.GetProperty("comments")[0].GetProperty("createdAt").GetDateTimeOffset());
         Assert.False(t1.GetProperty("comments")[0].GetProperty("rights").GetProperty("canEdit").GetBoolean()); // nobody owns an unmapped comment
 
-        var inline = threads.Single(t => t.GetProperty("kind").GetString() == "Inline");
-        Assert.Equal(("first draft", "Resolved"), (inline.GetProperty("anchor").GetProperty("exact").GetString(), inline.GetProperty("status").GetString()));
-        Assert.Equal("Anonymous", inline.GetProperty("comments")[0].GetProperty("authorName").GetString());
+        var inlineResolved = threads.Single(t => t.GetProperty("kind").GetString() == "Inline" && t.GetProperty("status").GetString() == "Resolved");
+        Assert.Equal("first draft", inlineResolved.GetProperty("anchor").GetProperty("exact").GetString());
+        Assert.Equal("Anonymous", inlineResolved.GetProperty("comments")[0].GetProperty("authorName").GetString());
+        var inlineLong = threads.Single(t => t.GetProperty("kind").GetString() == "Inline" && t.GetProperty("status").GetString() == "Open");
+        Assert.Equal(500, inlineLong.GetProperty("anchor").GetProperty("exact").GetString()!.Length);
         Assert.Equal(1, threads.Count(t => t.GetProperty("kind").GetString() == "Page" && t.GetProperty("comments")[0].GetProperty("authorName").GetString() == "Sara Source" && t.GetProperty("comments").GetArrayLength() == 1));
 
         // Importing comments notifies nobody: no outbox event, no notification.
@@ -591,10 +613,49 @@ public sealed class ConfluenceMigrationTests(SqlServerFixture fx)
         // Re-running creates nothing new.
         var again = await RunToEndAsync(this, tenant, admin, dryRun: false);
         var second = (await admin.GetJsonAsync($"api/v1/migrations/confluence/{Id(again)}/report")).GetProperty("comments");
-        Assert.Equal((0, 6), (second.GetProperty("imported").GetInt32(), second.GetProperty("skipped").GetInt32())); // 5 already imported + the empty one again
-        Assert.Equal(3, (await admin.GetJsonAsync($"api/v1/content/{guide}/comments?includeResolved=true")).GetProperty("threads").GetArrayLength());
+        Assert.Equal((0, 7), (second.GetProperty("imported").GetInt32(), second.GetProperty("skipped").GetInt32())); // 6 already imported + the empty one again
+        Assert.Equal(4, (await admin.GetJsonAsync($"api/v1/content/{guide}/comments?includeResolved=true")).GetProperty("threads").GetArrayLength());
         var events = await admin.GetJsonAsync($"api/v1/migrations/confluence/{Id(job)}/events");
         Assert.Contains(events.EnumerateArray(), e => e.GetProperty("code").GetString() == "comment.skipped");
+    }
+
+    [Fact]
+    public async Task Delta_sync_imports_pages_modified_since_the_last_sync_with_report_and_events()
+    {
+        fx.Confluence.Seed();
+        var (tenant, admin, _) = await _identity.TenantWithAdminAsync();
+
+        using (var saveConn = await admin.PutAsync("api/v1/migrations/confluence/connection", new { url = Url, token = Token }))
+        {
+            Assert.Equal(HttpStatusCode.OK, saveConn.StatusCode);
+        }
+
+        await RunToEndAsync(this, tenant, admin, dryRun: false);
+
+        var engPages = fx.Confluence.Pages["eng"];
+        var idx = engPages.FindIndex(p => p.Page.SourceContentId == "101");
+        var fp = engPages[idx];
+        var now = DateTimeOffset.UtcNow;
+        fp.Versions.Add(new SourceVersion("101", 3, "Guide", "<p>after sync</p>", "ali", "Ali", now, "delta", true));
+        engPages[idx] = fp with { Page = fp.Page with { CurrentVersionNumber = 3 } };
+
+        using var syncResp = await admin.PostAsync("api/v1/migrations/confluence/sync", new { spaces = new[] { "eng" } });
+        var syncCreated = await ReadAsync(syncResp);
+        Assert.Equal("DeltaExecute", syncCreated.GetProperty("mode").GetString());
+        var syncId = Id(syncCreated);
+        await RunAsync(tenant, syncId);
+        var syncJob = await JobAsync(admin, syncId);
+        Assert.Equal("Completed", syncJob.GetProperty("status").GetString());
+        Assert.Equal(1, syncJob.GetProperty("pagesTotal").GetInt32());
+        Assert.True(syncJob.GetProperty("hasReport").GetBoolean());
+
+        var report = await admin.GetJsonAsync($"api/v1/migrations/confluence/{syncId}/report");
+        Assert.Equal("DeltaExecute", report.GetProperty("mode").GetString());
+        var events = await admin.GetJsonAsync($"api/v1/migrations/confluence/{syncId}/events");
+        Assert.Contains(events.EnumerateArray(), e => e.GetProperty("code").GetString() == "sync.delta_since");
+
+        var conn = await admin.GetJsonAsync("api/v1/migrations/confluence/connection");
+        Assert.False(string.IsNullOrEmpty(conn.GetProperty("lastDeltaSyncAt").GetString()));
     }
 
     [Theory]

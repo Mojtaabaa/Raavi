@@ -113,7 +113,9 @@ public sealed class PublishingTests(SqlServerFixture fx)
             Assert.Equal(HttpStatusCode.NotFound, other.StatusCode); // not even the space administrator
         }
 
-        Assert.DoesNotContain("Secret plan", await TreeTitlesAsync(member, key));
+        // Author sees their own unpublished draft in the space tree (IsUnpublished); others do not.
+        Assert.Contains("Secret plan", await TreeTitlesAsync(member, key));
+        Assert.DoesNotContain("Secret plan", await TreeTitlesAsync(admin, key));
         Assert.Contains((await member.GetJsonAsync("api/v1/me/drafts")).EnumerateArray(), d => Id(d) == id);
 
         var published = await PublishAsync(member, id);
@@ -190,6 +192,7 @@ public sealed class PublishingTests(SqlServerFixture fx)
         Assert.Equal("PendingApproval", requested.GetProperty("outcome").GetString());
         Assert.Equal(1, requested.GetProperty("page").GetProperty("version").GetInt32());
         Assert.True(requested.GetProperty("page").GetProperty("pendingApproval").GetBoolean());
+        Assert.Equal("InReview", requested.GetProperty("page").GetProperty("governance").GetProperty("lifecycleStatus").GetString());
 
         await EditDraftAsync(member, id, "Release notes", "edited after the request");
         using (var notAllowed = await member.GetAsync($"api/v1/spaces/{key}/publish-requests"))
@@ -212,6 +215,7 @@ public sealed class PublishingTests(SqlServerFixture fx)
         Assert.Equal(2, page.GetProperty("version").GetInt32());
         Assert.Equal("proposed v2", FirstText(page.GetProperty("body"))); // the snapshot, not the later draft edit
         Assert.True(page.GetProperty("hasDraft").GetBoolean());
+        Assert.Equal("Current", page.GetProperty("governance").GetProperty("lifecycleStatus").GetString());
 
         var again = await PublishAsync(member, id);
         Assert.Equal("PendingApproval", again.GetProperty("outcome").GetString());

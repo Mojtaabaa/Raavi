@@ -79,4 +79,13 @@ public sealed class IdentityTestKit(SqlServerFixture fx)
         await browser.PostOkAsync("api/v1/auth/login/local", new { email, password });
         return browser;
     }
+
+    /// <summary>Create a PAT for the signed-in session user; returns the one-time plaintext and a bearer client.</summary>
+    public async Task<(string Token, BearerClient Client)> CreatePatAsync(Browser session, string name = "integration-test")
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var created = await session.PostOkAsync("api/v1/account/tokens/", new { name });
+        var token = created.GetProperty("token").GetString()!;
+        return (token, new BearerClient(fx.Api, session.Host, token));
+    }
 }

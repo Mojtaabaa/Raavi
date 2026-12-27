@@ -10,11 +10,21 @@ import { commentsApi, type Comment, type Thread } from '@/core/api/comments'
 import type { RaaviDoc } from '@/core/api/wiki'
 import { formatDate } from '@/core/i18n/locales'
 import { useLocaleStore } from '@/stores/locale'
-import RaaviEditor from '@/modules/editor/components/RaaviEditor.vue'
+import { RaaviEditor } from '@/modules/editor'
 import CommentComposer from './CommentComposer.vue'
+import { AiHandoffDialog } from '@/modules/handoff'
+import { docToPlainText } from '@/modules/handoff'
 
 /** One thread: root comment, flat replies, reactions and thread actions. */
-const props = defineProps<{ thread: Thread; reactions: string[]; active: boolean; orphaned: boolean }>()
+const props = defineProps<{
+  thread: Thread
+  reactions: string[]
+  active: boolean
+  orphaned: boolean
+  pageId?: string | null
+  pageTitle?: string | null
+  spaceKey?: string | null
+}>()
 const emit = defineEmits<{ changed: [thread: Thread]; focusAnchor: [id: string]; error: [e: unknown] }>()
 const { t } = useI18n()
 const locale = useLocaleStore()
@@ -38,6 +48,13 @@ const busy = ref(false)
 const picker = ref<InstanceType<typeof Popover> | null>(null)
 const pickerFor = ref<Comment | null>(null)
 const replyComposer = ref<InstanceType<typeof CommentComposer> | null>(null)
+const handoffOpen = ref(false)
+const handoffBody = ref('')
+
+function openHandoff(doc: RaaviDoc | null) {
+  handoffBody.value = docToPlainText(doc)
+  handoffOpen.value = true
+}
 
 const when = (iso: string) => formatDate(iso, locale.locale, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -143,6 +160,16 @@ function openPicker(e: Event, comment: Comment) {
             {{ r.emoji }} <span>{{ r.count }}</span>
           </Button>
           <Button v-if="thread.canReply" text rounded size="small" icon="pi pi-face-smile" :aria-label="t('comments.addReaction')" aria-haspopup="true" @click="(e) => openPicker(e, c)" />
+          <Button
+            v-if="c.body"
+            text
+            size="small"
+            icon="pi pi-external-link"
+            :label="t('handoff.button')"
+            :aria-label="t('handoff.commentAria')"
+            data-testid="comment-handoff"
+            @click="openHandoff(c.body)"
+          />
           <Button v-if="c.rights.canEdit" text size="small" :label="t('comments.edit')" @click="editing = c.id" />
           <Button v-if="c.rights.canDelete" text size="small" severity="danger" :label="t('comments.delete')" @click="remove(c)" />
         </div>
@@ -163,6 +190,14 @@ function openPicker(e: Event, comment: Comment) {
         <Button v-for="e in reactions" :key="e" text size="small" :aria-label="e" @click="pickerFor && react(pickerFor, e)">{{ e }}</Button>
       </div>
     </Popover>
+    <AiHandoffDialog
+      v-model:visible="handoffOpen"
+      :modes="['custom']"
+      :page-id="pageId ?? undefined"
+      :space-key="spaceKey ?? undefined"
+      :content-title="pageTitle ? t('handoff.commentSource', { title: pageTitle }) : null"
+      :get-content="() => handoffBody"
+    />
   </article>
 </template>
 

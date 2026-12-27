@@ -1,0 +1,12 @@
+{
+  "Raavi": {
+    "PublicDocumentation": {
+      "Enabled": true,
+      "SimplePublicPages": true,
+      "RateLimitPerMinute": 60,
+      "AttachmentTokenTtlHours": 24,
+      "PreviewTokenTtlHours": 4,
+      "RobotsDisallowPaths": []
+    }
+  }
+}

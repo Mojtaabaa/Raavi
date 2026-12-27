@@ -7,13 +7,12 @@ import { apiUrl } from '@/core/runtime/base'
 import { isGatewayStatus, markDown, markUp } from './connection'
 
 export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-  ) {
+  readonly detail?: string
+
+  constructor(readonly status: number, readonly code: string, message: string, detail?: string) {
     super(message)
     this.name = 'ApiError'
+    this.detail = detail
   }
 }
 
@@ -31,7 +30,8 @@ async function send(input: string, init?: RequestInit): Promise<Response> {
     else markUp()
     return r
   } catch (e) {
-    // fetch rejects with a TypeError when the connection fails; an aborted request is not a connection problem
+    // fetch rejects with a TypeError when the connection fails; aborted navigations are not a connection problem
+    if (e instanceof DOMException && e.name === 'AbortError') throw e
     if (e instanceof TypeError) markDown()
     throw e
   }
@@ -66,14 +66,14 @@ async function antiforgeryToken(): Promise<string> {
 
 async function toError(r: Response): Promise<ApiError> {
   try {
-    const p = (await r.json()) as { code?: string; title?: string }
-    return new ApiError(r.status, p.code ?? `http.${r.status}`, p.title ?? r.statusText)
+    const p = (await r.json()) as { code?: string; title?: string; detail?: string }
+    return new ApiError(r.status, p.code ?? `http.${r.status}`, p.title ?? r.statusText, p.detail)
   } catch {
     return new ApiError(r.status, `http.${r.status}`, r.statusText)
   }
 }
 
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 export interface ApiResponse<T> {
   data: T
@@ -113,6 +113,20 @@ export async function apiRequest<T>(method: HttpMethod, path: string, body?: unk
     return apiRequest<T>(method, path, body, options, false)
   }
   throw error
+}
+
+/** POST that returns a raw streaming Response (text/event-stream). Throws ApiError on HTTP error. */
+export async function apiStream(path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+  const token = await antiforgeryToken()
+  const r = await send(apiUrl(path), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'X-XSRF-TOKEN': token },
+    credentials: 'same-origin',
+    body: JSON.stringify(body),
+    signal,
+  })
+  if (!r.ok) throw await toError(r)
+  return r
 }
 
 /** Multipart upload (attachments). Same antiforgery and error handling as {@link api}. */

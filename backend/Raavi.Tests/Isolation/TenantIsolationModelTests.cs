@@ -5,6 +5,7 @@ using Raavi.Infrastructure.Persistence;
 using Raavi.Identity.Persistence;
 using Raavi.Tenancy.Persistence;
 using Raavi.Wiki.Persistence;
+using Raavi.Agents.Persistence;
 using Raavi.Tests.Infrastructure;
 
 namespace Raavi.Tests.Isolation;
@@ -19,7 +20,8 @@ public sealed class TenantIsolationModelTests(SqlServerFixture fx)
         await using var scope = fx.UnscopedScope();
         var db = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
         var owned = db.TenantOwnedEntityTypes().Concat(scope.ServiceProvider.GetRequiredService<IdentityDbContext>().TenantOwnedEntityTypes())
-            .Concat(scope.ServiceProvider.GetRequiredService<WikiDbContext>().TenantOwnedEntityTypes()).ToList();
+            .Concat(scope.ServiceProvider.GetRequiredService<WikiDbContext>().TenantOwnedEntityTypes())
+            .Concat(scope.ServiceProvider.GetRequiredService<AgentsDbContext>().TenantOwnedEntityTypes()).ToList();
         Assert.True(owned.Count >= 20, $"expected tenant-owned entities from all modules, found {owned.Count}");
 
         var protectedTables = (await db.Database.SqlQueryRaw<string>("""

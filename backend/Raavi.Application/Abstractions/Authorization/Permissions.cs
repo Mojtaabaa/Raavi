@@ -20,6 +20,9 @@ public enum PermissionAction
     ManageTemplates = 15,
     ManageWorkflows = 16,
     ManageAutomation = 17,
+
+    /// <summary>Task category subtree scope (evaluated with task RBAC grants).</summary>
+    ManageTaskCategories = 18,
 }
 
 /// <summary>Scope levels of the permission model, from widest to narrowest.</summary>
@@ -29,10 +32,18 @@ public enum PermissionScope
     Tenant = 2,
     Space = 3,
     Content = 4,
+
+    /// <summary>Task category node for scoped task RBAC.</summary>
+    TaskCategory = 5,
 }
 
 /// <summary>Identifies a protected resource. The tenant is always taken from <c>ITenantContext</c>, never from this reference.</summary>
-public sealed record ResourceRef(PermissionScope Scope, Guid? SpaceId = null, Guid? ContentId = null, string? ContentType = null);
+public sealed record ResourceRef(
+    PermissionScope Scope,
+    Guid? SpaceId = null,
+    Guid? ContentId = null,
+    string? ContentType = null,
+    Guid? TaskCategoryId = null);
 
 public sealed record AuthorizationDecision(bool IsAllowed, string ReasonCode)
 {

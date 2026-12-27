@@ -3,8 +3,8 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
 import type { RaaviDoc } from '@/core/api/wiki'
-import RaaviEditor from '@/modules/editor/components/RaaviEditor.vue'
-import { SCHEMA_VERSION } from '@/modules/editor/registry'
+import { RaaviEditor } from '@/modules/editor'
+import { SCHEMA_VERSION } from '@/modules/editor'
 
 /** Comment editor: compact Raavi editor (bold/italic/code/links via shortcuts, @mentions). Ctrl/⌘+Enter submits. */
 const props = withDefaults(defineProps<{ initial?: RaaviDoc | null; submitLabel?: string; busy?: boolean; cancellable?: boolean; label?: string }>(), {

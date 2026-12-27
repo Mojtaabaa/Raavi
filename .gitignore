@@ -31,6 +31,7 @@ sandbox/backups/
 *.pfx
 *.key
 *.pem
+*all_keys.txt
 
 # Development e-mail pickup directory (Raavi:Email:Mode = Pickup)
 dev-mail/

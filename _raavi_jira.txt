@@ -1,0 +1,80 @@
+﻿CLAUDE.md:44:Identity tests use `FakeExternalIdentity` (OIDC + Jira over a fake HttpMessageHandler on the `raavi-identity` HttpClient) and `FakeLdapDirectory`; provider definitions for tests live in `SqlServerFixture.Settings`.
+backend/Raavi.Application/Abstractions/Calendar/ICalendarOverlaySource.cs:6:    string ExternalId,
+backend/Raavi.Application/Abstractions/Content/IContentImporter.cs:94:    Task SetHomePageAsync(string sourceSystem, string sourceSpaceId, string sourcePageId, Guid actorId, CancellationToken cancellationToken);
+backend/Raavi.Application/Abstractions/Features/RaaviFeatures.cs:18:    public const string ConfluenceImport = "ConfluenceImport";
+backend/Raavi.Application/Abstractions/Integrations/ITaskJiraLinkScope.cs:7:public sealed record TaskJiraLinkTarget(Guid TaskId, Guid SpaceId, string SpaceKey, string Title);
+backend/Raavi.Application/Abstractions/Integrations/ITaskJiraLinkScope.cs:9:public interface ITaskJiraLinkScope
+backend/Raavi.Application/Abstractions/Integrations/ITaskJiraLinkScope.cs:11:    Task<Result<TaskJiraLinkTarget>> ResolveAsync(Guid taskId, bool requireEdit, CancellationToken ct);
+backend/Raavi.Identity/Application/AccountService.cs:28:        var rows = await db.ExternalIdentities.AsNoTracking().Where(e => e.UserId == current.UserId).OrderBy(e => e.CreatedAt).ToListAsync(ct).ConfigureAwait(false);
+backend/Raavi.Identity/Application/AccountService.cs:40:        var row = await db.ExternalIdentities.FirstOrDefaultAsync(e => e.Id == identityId && e.UserId == userId, ct).ConfigureAwait(false);
+backend/Raavi.Identity/Application/AccountService.cs:47:        var others = await db.ExternalIdentities.CountAsync(e => e.UserId == userId && e.Id != identityId, ct).ConfigureAwait(false);
+backend/Raavi.Identity/Application/AccountService.cs:53:        db.ExternalIdentities.Remove(row);
+backend/Raavi.Identity/Application/SystemUserService.cs:78:                await db.ExternalIdentities.Where(e => e.UserId == id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+backend/Raavi.Identity/Domain/User.cs:194:public sealed class ExternalIdentity : Entity
+backend/Raavi.Identity/Domain/User.cs:196:    private ExternalIdentity() { }
+backend/Raavi.Identity/Domain/User.cs:212:    public static ExternalIdentity Link(Guid userId, string providerId, string subjectId, string? username, string? email, DateTimeOffset now) => new()
+backend/Raavi.Identity/ExternalLogin/ExternalLoginFlow.cs:124:        var code = await pending.SaveHandoffAsync(new RelayHandoff(login, ExternalIdentityDto.From(result.Identity!)), ct).ConfigureAwait(false);
+backend/Raavi.Identity/ExternalLogin/ExternalLoginFlow.cs:174:    private async Task<string> FinishAsync(HttpContext http, PendingLogin login, ExternalIdentity identity, CancellationToken ct)
+backend/Raavi.Identity/ExternalLogin/ExternalSignInService.cs:11:using DomainExternalIdentity = Raavi.Identity.Domain.ExternalIdentity;
+backend/Raavi.Identity/ExternalLogin/ExternalSignInService.cs:12:using ExternalIdentity = Raavi.Identity.Providers.ExternalIdentity;
+backend/Raavi.Identity/ExternalLogin/ExternalSignInService.cs:31:    public async Task<Result<MeDto>> SignInAsync(HttpContext http, ExternalIdentity identity, CancellationToken ct)
+backend/Raavi.Identity/ExternalLogin/ExternalSignInService.cs:48:        var link = await db.ExternalIdentities.FirstOrDefaultAsync(e => e.AuthenticationProviderId == identity.ProviderId && e.ExternalSubjectId == identity.SubjectId, ct).ConfigureAwait(false);
+backend/Raavi.Identity/ExternalLogin/ExternalSignInService.cs:71:            db.ExternalIdentities.Add(DomainExternalIdentity.Link(user.Id, identity.ProviderId, identity.SubjectId, identity.Username, identity.Email, now));
+backend/Raavi.Identity/ExternalLogin/ExternalSignInService.cs:115:    public async Task<Result> LinkAsync(Guid userId, ExternalIdentity identity, CancellationToken ct)
+backend/Raavi.Identity/ExternalLogin/ExternalSignInService.cs:118:        var existing = await db.ExternalIdentities.FirstOrDefaultAsync(e => e.AuthenticationProviderId == identity.ProviderId && e.ExternalSubjectId == identity.SubjectId, ct).ConfigureAwait(false);
+backend/Raavi.Identity/ExternalLogin/ExternalSignInService.cs:131:        db.ExternalIdentities.Add(DomainExternalIdentity.Link(userId, identity.ProviderId, identity.SubjectId, identity.Username, identity.Email, clock.UtcNow));
+backend/Raavi.Identity/ExternalLogin/ExternalSignInService.cs:138:    private static string? CheckGates(TenantProviderPolicy policy, ExternalIdentity identity)
+backend/Raavi.Identity/ExternalLogin/ExternalSignInService.cs:163:    private async Task SyncGroupsAsync(Guid userId, ExternalIdentity identity, TenantProviderPolicy policy, DateTimeOffset now, CancellationToken ct)
+backend/Raavi.Identity/ExternalLogin/ExternalSignInService.cs:198:    private async Task<Result<MeDto>> Fail(string reason, Guid? userId, ExternalIdentity identity, CancellationToken ct)
+backend/Raavi.Identity/ExternalLogin/PendingLogins.cs:34:public sealed record RelayHandoff(PendingLogin Login, ExternalIdentityDto Identity);
+backend/Raavi.Identity/ExternalLogin/PendingLogins.cs:36:/// <summary>Serializable copy of <see cref="ExternalIdentity"/>.</summary>
+backend/Raavi.Identity/ExternalLogin/PendingLogins.cs:37:public sealed record ExternalIdentityDto(string ProviderId, string SubjectId, string? Username, string? Email, bool EmailVerified, string? DisplayName, IReadOnlyList<string> Groups)
+backend/Raavi.Identity/ExternalLogin/PendingLogins.cs:39:    public static ExternalIdentityDto From(ExternalIdentity i) => new(i.ProviderId, i.SubjectId, i.Username, i.Email, i.EmailVerified, i.DisplayName, i.Groups.ToList());
+backend/Raavi.Identity/ExternalLogin/PendingLogins.cs:41:    public ExternalIdentity ToIdentity() => new(ProviderId, SubjectId, Username, Email, EmailVerified, DisplayName, Groups);
+backend/Raavi.Identity/Persistence/IdentityDbContext.cs:11:/// Identity module persistence, schema <c>identity</c>. Global tables: Users, ExternalIdentities, AuthenticationSessions,
+backend/Raavi.Identity/Persistence/IdentityDbContext.cs:24:    public DbSet<ExternalIdentity> ExternalIdentities => Set<ExternalIdentity>();
+backend/Raavi.Identity/Persistence/IdentityDbContext.cs:140:        modelBuilder.Entity<ExternalIdentity>(b =>
+backend/Raavi.Identity/Persistence/IdentityDbContext.cs:142:            b.ToTable("ExternalIdentities");
+backend/Raavi.Identity/Persistence/Migrations/20261106145437_InitialIdentity.Designer.cs:103:            modelBuilder.Entity("Raavi.Identity.Domain.ExternalIdentity", b =>
+backend/Raavi.Identity/Persistence/Migrations/20261106145437_InitialIdentity.Designer.cs:143:                    b.ToTable("ExternalIdentities", "identity");
+backend/Raavi.Identity/Persistence/Migrations/20261106145437_InitialIdentity.Designer.cs:633:            modelBuilder.Entity("Raavi.Identity.Domain.ExternalIdentity", b =>
+backend/Raavi.Identity/Persistence/Migrations/20261106145437_InitialIdentity.cs:201:                name: "ExternalIdentities",
+backend/Raavi.Identity/Persistence/Migrations/20261106145437_InitialIdentity.cs:216:                    table.PrimaryKey("PK_ExternalIdentities", x => x.Id);
+backend/Raavi.Identity/Persistence/Migrations/20261106145437_InitialIdentity.cs:218:                        name: "FK_ExternalIdentities_Users_UserId",
+backend/Raavi.Identity/Persistence/Migrations/20261106145437_InitialIdentity.cs:347:                name: "IX_ExternalIdentities_AuthenticationProviderId_ExternalSubjectId",
+backend/Raavi.Identity/Persistence/Migrations/20261106145437_InitialIdentity.cs:349:                table: "ExternalIdentities",
+backend/Raavi.Identity/Persistence/Migrations/20261106145437_InitialIdentity.cs:354:                name: "IX_ExternalIdentities_UserId",
+backend/Raavi.Identity/Persistence/Migrations/20261106145437_InitialIdentity.cs:356:                table: "ExternalIdentities",
+backend/Raavi.Identity/Persistence/Migrations/20261106145437_InitialIdentity.cs:503:                name: "ExternalIdentities",
+backend/Raavi.Identity/Persistence/Migrations/20261106152959_MembershipIndex.Designer.cs:103:            modelBuilder.Entity("Raavi.Identity.Domain.ExternalIdentity", b =>
+backend/Raavi.Identity/Persistence/Migrations/20261106152959_MembershipIndex.Designer.cs:143:                    b.ToTable("ExternalIdentities", "identity");
+backend/Raavi.Identity/Persistence/Migrations/20261106152959_MembershipIndex.Designer.cs:655:            modelBuilder.Entity("Raavi.Identity.Domain.ExternalIdentity", b =>
+backend/Raavi.Identity/Persistence/Migrations/20261109051912_BootstrapAdministrator.Designer.cs:103:            modelBuilder.Entity("Raavi.Identity.Domain.ExternalIdentity", b =>
+backend/Raavi.Identity/Persistence/Migrations/20261109051912_BootstrapAdministrator.Designer.cs:143:                    b.ToTable("ExternalIdentities", "identity");
+backend/Raavi.Identity/Persistence/Migrations/20261109051912_BootstrapAdministrator.Designer.cs:660:            modelBuilder.Entity("Raavi.Identity.Domain.ExternalIdentity", b =>
+backend/Raavi.Identity/Persistence/Migrations/20261109134311_UserAvatars.Designer.cs:103:            modelBuilder.Entity("Raavi.Identity.Domain.ExternalIdentity", b =>
+backend/Raavi.Identity/Persistence/Migrations/20261109134311_UserAvatars.Designer.cs:143:                    b.ToTable("ExternalIdentities", "identity");
+backend/Raavi.Identity/Persistence/Migrations/20261109134311_UserAvatars.Designer.cs:686:            modelBuilder.Entity("Raavi.Identity.Domain.ExternalIdentity", b =>
+backend/Raavi.Identity/Persistence/Migrations/20261109155345_UserTheme.Designer.cs:103:            modelBuilder.Entity("Raavi.Identity.Domain.ExternalIdentity", b =>
+backend/Raavi.Identity/Persistence/Migrations/20261109155345_UserTheme.Designer.cs:143:                    b.ToTable("ExternalIdentities", "identity");
+backend/Raavi.Identity/Persistence/Migrations/20261109155345_UserTheme.Designer.cs:691:            modelBuilder.Entity("Raavi.Identity.Domain.ExternalIdentity", b =>
+backend/Raavi.Identity/Persistence/Migrations/20261118140000_PersonalAccessTokens.Designer.cs:103:            modelBuilder.Entity("Raavi.Identity.Domain.ExternalIdentity", b =>
+backend/Raavi.Identity/Persistence/Migrations/20261118140000_PersonalAccessTokens.Designer.cs:143:                    b.ToTable("ExternalIdentities", "identity");
+backend/Raavi.Identity/Persistence/Migrations/20261118140000_PersonalAccessTokens.Designer.cs:735:            modelBuilder.Entity("Raavi.Identity.Domain.ExternalIdentity", b =>
+backend/Raavi.Identity/Persistence/Migrations/IdentityDbContextModelSnapshot.cs:100:            modelBuilder.Entity("Raavi.Identity.Domain.ExternalIdentity", b =>
+backend/Raavi.Identity/Persistence/Migrations/IdentityDbContextModelSnapshot.cs:140:                    b.ToTable("ExternalIdentities", "identity");
+backend/Raavi.Identity/Persistence/Migrations/IdentityDbContextModelSnapshot.cs:732:            modelBuilder.Entity("Raavi.Identity.Domain.ExternalIdentity", b =>
+backend/Raavi.Identity/Providers/IAuthenticationProvider.cs:78:public sealed record ExternalIdentity(
+backend/Raavi.Identity/Providers/IAuthenticationProvider.cs:87:public sealed record ExternalAuthenticationResult(bool Succeeded, ExternalIdentity? Identity, string? FailureCode)
+backend/Raavi.Identity/Providers/IAuthenticationProvider.cs:91:    public static ExternalAuthenticationResult Success(ExternalIdentity identity) => new(true, identity, null);
+backend/Raavi.Identity/Providers/IAuthenticationProvider.cs:126:public interface IExternalIdentityResolver
+backend/Raavi.Identity/Providers/IAuthenticationProvider.cs:134:    ValueTask<ProvisioningDecision> ProvisionAsync(ExternalIdentity identity, Guid tenantId, CancellationToken cancellationToken);
+backend/Raavi.Identity/Providers/JiraDataCenterProvider.cs:182:        return ExternalAuthenticationResult.Success(new ExternalIdentity(ProviderId, key, Str(me, "name"), email, settings.TrustEmail && email is not null, Str(me, "displayName"), groups));
+backend/Raavi.Identity/Providers/LdapProvider.cs:155:            return ExternalAuthenticationResult.Success(new ExternalIdentity(
+backend/Raavi.Identity/Providers/LocalAuthenticationProvider.cs:81:            return ExternalAuthenticationResult.Success(new ExternalIdentity(ProviderId, user.Id.ToString(), user.Email, user.Email, user.EmailVerified, user.DisplayName, []));
+backend/Raavi.Identity/Providers/OpenIdConnectProvider.cs:183:        return ExternalAuthenticationResult.Success(new ExternalIdentity(
+backend/Raavi.Infrastructure/Features/RaaviFeatureOptions.cs:27:    public bool ConfluenceImport { get; set; } = true;
+backend/Raavi.Infrastructure/Features/RaaviFeatureOptions.cs:63:            case Raavi.Application.Abstractions.Features.RaaviFeatures.ConfluenceImport:
+backend/Raavi.Infrastructure/Features/RaaviFeatureOptions.cs:64:                enabled = ConfluenceImport;
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:31:public sealed record JiraRemoteLinkDto(string? Id, string GlobalId);
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:348:    public async Task<Result<JiraRemoteLinkDto>> UpsertRemoteLinkAsync(

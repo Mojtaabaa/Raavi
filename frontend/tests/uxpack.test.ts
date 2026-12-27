@@ -39,13 +39,13 @@ describe('smart search highlighting follows the folding', () => {
     const f = fakeFetch({
       'GET /api/v1/spaces': () => json([]),
       'GET /api/v1/ai/status': () => json({ available: false }),
-      'GET /api/v1/ai/search': () => json({ hits: [{ contentId: 'p', title: 'راهنما', spaceKey: 'OPS', snippet: 'این كتاب در سال ١٤٠٥ چاپ شد', score: 1, semantic: false }], mode: 'keyword' }),
+      'GET /api/v1/ai/search': () => json({ hits: [{ contentId: 'p', title: 'راهنما', spaceKey: 'OPS', snippet: 'این كتاب در سال ١٤٠٥ چاپ شد', score: 1, semantic: false }], mode: 'keyword', tasks: [] }),
     })
     configureHttp(f.fn)
     vi.stubGlobal('fetch', f.fn)
     const router = createRaaviRouter(createMemoryHistory())
     await router.push('/search')
-    const w = mount(SmartSearchView, { attachTo: document.body, global: { plugins: [createRaaviI18n('fa'), PrimeVue, router] } })
+    const w = mount(SmartSearchView, { attachTo: document.body, global: { plugins: [createRaaviI18n('fa'), PrimeVue, ToastService, router] } })
     await flushPromises()
     await w.get('[data-testid="smart-q"]').setValue('کتاب ۱۴۰۵')
     await new Promise((r) => setTimeout(r, 450))
@@ -78,7 +78,7 @@ describe('application shell improvements', () => {
       'GET /api/v1/auth/me/workspaces': () => json([]),
       'GET /api/v1/auth/antiforgery': () => json({ token: 'x' }),
       'GET /api/v1/notifications/unread-count': () => json({ count: 0 }),
-      'GET /api/v1/quick-find': () => json({ spaces: [], content: [] }),
+      'GET /api/v1/quick-find': () => json({ spaces: [], content: [], tasks: [] }),
       ...extra,
     })
     configureHttp(f.fn)

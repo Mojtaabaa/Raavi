@@ -19,7 +19,7 @@ function Check([string]$Name, [bool]$Condition) {
 function Throws([scriptblock]$Action) { try { & $Action | Out-Null; return $false } catch { return $true } }
 
 try {
-    $version = 'selftest'
+    $version = '0.0.0-selftest'
     Write-Host '== package'
     $args1 = @{ Version = $version; OutputDirectory = $work }
     if (-not $WithFrontend) { $args1.SkipFrontend = $true }

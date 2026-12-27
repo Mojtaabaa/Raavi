@@ -1,6 +1,8 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Raavi.AI;
 using Raavi.Application.Abstractions.Authorization;
 using Raavi.Infrastructure.Http;
 
@@ -41,6 +43,51 @@ public static class PromptHubEndpoints
         g.MapPost("/prompts/{id:guid}/copied", async (Guid id, UsageEventRequest body, PromptRunService svc, CancellationToken ct) => (await svc.RecordCopyAsync(id, body, ct).ConfigureAwait(false)).ToHttp());
         g.MapPost("/prompts/{id:guid}/manual-use", async (Guid id, UsageEventRequest body, PromptRunService svc, CancellationToken ct) => (await svc.ConfirmManualUseAsync(id, body, ct).ConfigureAwait(false)).ToHttp());
         g.MapPost("/prompts/{id:guid}/execute", async (Guid id, ExecuteRequest body, PromptRunService svc, CancellationToken ct) => (await svc.ExecuteAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        g.MapPost("/prompts/{id:guid}/execute-stream", async (Guid id, ExecuteRequest body, PromptRunService svc, HttpContext http, CancellationToken ct) =>
+        {
+            var begun = await svc.BeginStreamExecutionAsync(id, body, ct).ConfigureAwait(false);
+            if (!begun.IsSuccess)
+            {
+                return begun.Error!.ToProblem();
+            }
+
+            var (exec, versionNumber, rendered) = begun.Value;
+            http.Response.StatusCode = 200;
+            http.Response.ContentType = "text/event-stream; charset=utf-8";
+            http.Response.Headers.CacheControl = "no-cache";
+            http.Response.Headers["X-Accel-Buffering"] = "no";
+
+            try
+            {
+                await foreach (var chunk in svc.StreamExecutionChunksAsync(exec, rendered, ct).ConfigureAwait(false))
+                {
+                    var line = $"data: {JsonSerializer.Serialize(new { text = chunk })}\n\n";
+                    await http.Response.WriteAsync(line, ct).ConfigureAwait(false);
+                    await http.Response.Body.FlushAsync(ct).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                await svc.FailStreamExecutionAsync(exec, "cancelled", CancellationToken.None).ConfigureAwait(false);
+                return Results.Empty;
+            }
+            catch (AiProviderException ex)
+            {
+                await svc.FailStreamExecutionAsync(exec, ex.Code, CancellationToken.None).ConfigureAwait(false);
+                if (!http.Response.HasStarted)
+                {
+                    return Results.Problem(title: ex.Message, statusCode: 503);
+                }
+
+                await http.Response.WriteAsync($"event: error\ndata: {JsonSerializer.Serialize(new { code = ex.Code, message = ex.Message })}\n\n", CancellationToken.None).ConfigureAwait(false);
+            }
+
+            var doneDto = PromptRunService.ToExecutionDto(exec, versionNumber);
+            await http.Response.WriteAsync($"data: {JsonSerializer.Serialize(new { done = true, execution = doneDto })}\n\n", CancellationToken.None).ConfigureAwait(false);
+            await http.Response.WriteAsync("data: [DONE]\n\n", CancellationToken.None).ConfigureAwait(false);
+            await http.Response.Body.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+            return Results.Empty;
+        });
         g.MapGet("/prompt-executions", async (Guid? promptId, int? skip, int? take, PromptRunService svc, CancellationToken ct) => Results.Ok(await svc.HistoryAsync(promptId, skip ?? 0, take ?? 25, ct).ConfigureAwait(false)));
         g.MapGet("/prompt-executions/{id:guid}", async (Guid id, PromptRunService svc, CancellationToken ct) => (await svc.GetExecutionAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
         g.MapGet("/prompts/{id:guid}/stats", async (Guid id, DateTimeOffset? from, DateTimeOffset? to, PromptRunService svc, CancellationToken ct) => (await svc.StatsAsync(id, from, to, ct).ConfigureAwait(false)).ToHttp(Results.Ok));

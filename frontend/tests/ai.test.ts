@@ -93,6 +93,39 @@ describe('ai', () => {
     expect(f.calls.filter((c) => c.method === 'PUT')[2]!.body).toMatchObject({ enabled: false, apiKey: '' })
   })
 
+  it('shows the search index panel with task stats and can start indexing', async () => {
+    const index = {
+      pages: 10,
+      chunks: 120,
+      embeddedChunks: 80,
+      pagesToIndex: 2,
+      embeddingModel: 'text-embedding-3-small',
+      embeddingsOn: true,
+      lastIndexedAt: '2026-12-19T10:00:00+00:00',
+      tasks: 5,
+      tasksToIndex: 1,
+      taskChunks: 5,
+      embeddedTaskChunks: 4,
+      lastTaskIndexedAt: '2026-12-19T11:00:00+00:00',
+    }
+    const f = fakeFetch({
+      ...base,
+      'GET /api/v1/ai/settings': () => withEtag(settings({ embeddingModel: 'text-embedding-3-small' })),
+      'GET /api/v1/ai/usage': () => json(usage),
+      'GET /api/v1/ai/index': () => json(index),
+      'POST /api/v1/ai/index/run': () => json({ ...index, pagesToIndex: 0, tasksToIndex: 0 }),
+    })
+    const w = await open('/admin/ai', f)
+    const panel = w.get('[data-testid="ai-index"]')
+    expect(panel.text()).toContain('10 pages')
+    expect(panel.text()).toContain('5 tasks')
+    expect(panel.text()).toContain('1 tasks waiting')
+    expect(panel.text()).toContain('text-embedding-3-small')
+    await w.get('[data-testid="index-run"]').trigger('click')
+    await flushPromises()
+    expect(f.calls.some((c) => c.method === 'POST' && c.url.includes('/api/v1/ai/index/run'))).toBe(true)
+  })
+
   it('warns when the installation allows no AI host and will not switch AI on without a key', async () => {
     const f = fakeFetch({
       ...base,

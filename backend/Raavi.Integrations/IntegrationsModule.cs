@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -6,6 +8,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Raavi.Application.Abstractions.Authorization;
+using Raavi.Application.Abstractions.Agents;
+using Raavi.Application.Abstractions.Integrations;
 using Raavi.Infrastructure.Http;
 using Raavi.Infrastructure.Messaging;
 using Raavi.Infrastructure.Persistence;
@@ -39,11 +43,27 @@ public static class IntegrationsModule
         services.AddScoped<IssueConnectorService>();
         services.AddScoped<IssueLookupService>();
         services.AddScoped<JiraIssueClient>();
+        services.AddScoped<GitHubIssueClient>();
+        services.AddScoped<GitLabIssueClient>();
+        services.AddScoped<MessagingConnectorService>();
+        services.AddScoped<Raavi.Application.Abstractions.Calendar.ICalendarOverlaySource, JiraCalendarOverlay>();
         services.AddScoped<PageIssueLinkService>();
+        services.AddScoped<IAgentOperationHandler, JiraPageLinkAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, JiraPageUnlinkAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, JiraPageIssueCreateAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, JiraTaskLinkAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, JiraTaskUnlinkAgentOperationHandler>();
+        services.AddScoped<IAgentOperationHandler, JiraTaskIssueCreateAgentOperationHandler>();
+        services.AddScoped<IConfluenceJiraLinkImporter, ConfluenceJiraLinkImporter>();
+        services.AddScoped<IConfluenceJiraRemoteLinkScanner, ConfluenceJiraRemoteLinkScanner>();
         services.AddScoped<PageIssueRemoteLinkJob>();
+        services.AddScoped<TaskIssueLinkService>();
+        services.AddScoped<Raavi.Application.Abstractions.Integrations.ITaskExternalListReader, TaskExternalListReader>();
+        services.AddScoped<TaskIssueRemoteLinkJob>();
         services.AddScoped<Raavi.Application.Abstractions.Ai.IIssueContextReader, IssueContextReader>();
         services.AddScoped<WebhookSender>();
         services.AddScoped<WebhookService>();
+        services.AddScoped<Raavi.Application.Abstractions.Integrations.IWorkflowWebhookInvoker, WorkflowWebhookInvoker>();
         services.AddScoped<IOutboxHandler, WebhookDispatcher>();
         services.AddScoped<IOutboxHandler, PageIssueLinkOutboxHandler>();
         return services;
@@ -133,6 +153,8 @@ public static class IntegrationsModule
         });
         jira.MapGet("/issues/{connectorId:guid}/{issueId}/pages", async (Guid connectorId, string issueId, PageIssueLinkService svc, CancellationToken ct) =>
             (await svc.PagesForIssueAsync(connectorId, issueId, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        jira.MapGet("/migrated-pages/resolve", async (string sourceSystem, string sourceContentId, IMigratedPageResolver resolver, CancellationToken ct) =>
+            (await resolver.ResolveBySourceAsync(sourceSystem, sourceContentId, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
         var pageLinks = api.MapGroup("/pages/{contentId:guid}/jira-links").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser);
         pageLinks.MapGet(string.Empty, async (Guid contentId, PageIssueLinkService svc, CancellationToken ct) =>
@@ -145,5 +167,109 @@ public static class IntegrationsModule
             (await svc.RefreshAsync(contentId, linkId, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
         pageLinks.MapDelete("/{linkId:guid}", async (Guid contentId, Guid linkId, PageIssueLinkService svc, CancellationToken ct) =>
             (await svc.UnlinkAsync(contentId, linkId, ct).ConfigureAwait(false)).ToHttp());
+
+        // ── GitHub write ───────────────────────────────────────────────────────────────────────────
+        var gh = api.MapGroup("/integrations/github/{connectorId:guid}").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser);
+        gh.MapPost("/issues", async (Guid connectorId, GitHubCreateIssueRequest body, string owner, string repo, GitHubIssueClient client, IntegrationsDbContext db, CancellationToken ct) =>
+        {
+            var c = await db.IssueConnectors.AsNoTracking().FirstOrDefaultAsync(x => x.Id == connectorId, ct).ConfigureAwait(false);
+            return c is null
+                ? IssueConnectorService.NotFound.ToProblem()
+                : (await client.CreateIssueAsync(c, owner, repo, body, ct).ConfigureAwait(false)).ToHttp(d => Results.Created(d.Url, d));
+        });
+        gh.MapPost("/issues/{owner}/{repo}/{number:int}/comments", async (Guid connectorId, string owner, string repo, int number, GitHubAddCommentRequest body, GitHubIssueClient client, IntegrationsDbContext db, CancellationToken ct) =>
+        {
+            var c = await db.IssueConnectors.AsNoTracking().FirstOrDefaultAsync(x => x.Id == connectorId, ct).ConfigureAwait(false);
+            return c is null
+                ? IssueConnectorService.NotFound.ToProblem()
+                : (await client.AddCommentAsync(c, owner, repo, number, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok);
+        });
+
+        // ── GitLab write ───────────────────────────────────────────────────────────────────────────
+        var gl = api.MapGroup("/integrations/gitlab/{connectorId:guid}").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser);
+        gl.MapPost("/issues", async (Guid connectorId, GitLabCreateIssueRequest body, string projectPath, GitLabIssueClient client, IntegrationsDbContext db, CancellationToken ct) =>
+        {
+            var c = await db.IssueConnectors.AsNoTracking().FirstOrDefaultAsync(x => x.Id == connectorId, ct).ConfigureAwait(false);
+            return c is null
+                ? IssueConnectorService.NotFound.ToProblem()
+                : (await client.CreateIssueAsync(c, projectPath, body, ct).ConfigureAwait(false)).ToHttp(d => Results.Created(d.Url, d));
+        });
+        gl.MapPost("/issues/{projectPath}/{iid:int}/notes", async (Guid connectorId, string projectPath, int iid, GitLabAddNoteRequest body, GitLabIssueClient client, IntegrationsDbContext db, CancellationToken ct) =>
+        {
+            var c = await db.IssueConnectors.AsNoTracking().FirstOrDefaultAsync(x => x.Id == connectorId, ct).ConfigureAwait(false);
+            return c is null
+                ? IssueConnectorService.NotFound.ToProblem()
+                : (await client.AddNoteAsync(c, projectPath, iid, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok);
+        });
+
+        // ── Messaging connectors (Teams / Google Chat) ─────────────────────────────────────────────
+        var messaging = api.MapGroup("/integrations/messaging").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.TenantAdministrator);
+        messaging.MapGet("/catalog", () => Results.Ok(new { kinds = Enum.GetNames<MessagingConnectorKind>() }));
+        messaging.MapGet(string.Empty, async (MessagingConnectorService svc, CancellationToken ct) => Results.Ok(await svc.ListAsync(ct).ConfigureAwait(false)));
+        messaging.MapPost(string.Empty, async (MessagingConnectorRequest body, MessagingConnectorService svc, CancellationToken ct) =>
+            (await svc.CreateAsync(body, ct).ConfigureAwait(false)).ToHttp(d => Results.Created($"/api/v1/integrations/messaging/{d.Id}", d)));
+        messaging.MapGet("/{id:guid}", async (Guid id, MessagingConnectorService svc, HttpContext http, CancellationToken ct) =>
+            (await svc.GetAsync(id, ct).ConfigureAwait(false)).ToHttp(d => ETags.OkWithETag(http, d, d.Revision)));
+        messaging.MapPut("/{id:guid}", async (Guid id, MessagingConnectorRequest body, MessagingConnectorService svc, HttpContext http, CancellationToken ct) =>
+        {
+            var expected = ETags.RequireIfMatch(http.Request);
+            return expected.IsSuccess
+                ? (await svc.UpdateAsync(id, expected.Value, body, ct).ConfigureAwait(false)).ToHttp(d => ETags.OkWithETag(http, d, d.Revision))
+                : expected.Error!.ToProblem();
+        });
+        messaging.MapDelete("/{id:guid}", async (Guid id, MessagingConnectorService svc, CancellationToken ct) =>
+            (await svc.DeleteAsync(id, ct).ConfigureAwait(false)).ToHttp());
+
+        // Any authenticated member may send through an enabled connector.
+        var messagingSend = api.MapGroup("/integrations/messaging").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser);
+        messagingSend.MapPost("/{id:guid}/send", async (Guid id, SendMessageRequest body, MessagingConnectorService svc, CancellationToken ct) =>
+            (await svc.SendAsync(id, body, ct).ConfigureAwait(false)).ToHttp());
+
+        var taskLinks = api.MapGroup("/tasks/{taskId:guid}/jira-links").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser);
+        taskLinks.MapGet(string.Empty, async (Guid taskId, TaskIssueLinkService svc, CancellationToken ct) =>
+            (await svc.ListForTaskAsync(taskId, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        taskLinks.MapPost("/create", async (Guid taskId, CreateJiraIssueRequest body, TaskIssueLinkService svc, CancellationToken ct) =>
+            (await svc.CreateIssueAsync(taskId, body, ct).ConfigureAwait(false)).ToHttp(d => Results.Created($"/api/v1/tasks/{taskId:D}/jira-links/{d.Id:D}", d)));
+        taskLinks.MapPost(string.Empty, async (Guid taskId, LinkJiraIssueRequest body, TaskIssueLinkService svc, CancellationToken ct) =>
+            (await svc.LinkExistingAsync(taskId, body, ct).ConfigureAwait(false)).ToHttp(d => Results.Created($"/api/v1/tasks/{taskId:D}/jira-links/{d.Id:D}", d)));
+        taskLinks.MapPost("/{linkId:guid}/refresh", async (Guid taskId, Guid linkId, TaskIssueLinkService svc, CancellationToken ct) =>
+            (await svc.RefreshAsync(taskId, linkId, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        taskLinks.MapDelete("/{linkId:guid}", async (Guid taskId, Guid linkId, TaskIssueLinkService svc, CancellationToken ct) =>
+            (await svc.UnlinkAsync(taskId, linkId, ct).ConfigureAwait(false)).ToHttp());
+
+        // Templar server-to-server (Confluence pageId → Raavi page, link issue after create in Jira).
+        var templar = api.MapGroup("/integrations/templar").RequireHostKind(RaaviHostKind.Tenant);
+        templar.MapGet("/migrated-pages/resolve", async (string sourceSystem, string sourceContentId, HttpContext http, IOptions<IntegrationsOptions> options, IMigratedPageResolver resolver, CancellationToken ct) =>
+            TemplarInboundAuthorized(http, options.Value)
+                ? (await resolver.ResolveBySourceForIntegrationAsync(sourceSystem, sourceContentId, ct).ConfigureAwait(false)).ToHttp(Results.Ok)
+                : Results.Unauthorized());
+        templar.MapGet("/migrated-pages/resolve-by-url", async (string url, string? sourceSystem, HttpContext http, IOptions<IntegrationsOptions> options, IMigratedPageResolver resolver, CancellationToken ct) =>
+            TemplarInboundAuthorized(http, options.Value)
+                ? string.IsNullOrWhiteSpace(url)
+                    ? Results.BadRequest()
+                    : (await resolver.ResolveByConfluenceUrlForIntegrationAsync(url, sourceSystem, ct).ConfigureAwait(false)).ToHttp(Results.Ok)
+                : Results.Unauthorized());
+        templar.MapPost("/page-issue-links", async (TemplarPageIssueLinkRequest body, HttpContext http, IOptions<IntegrationsOptions> options, PageIssueLinkService svc, CancellationToken ct) =>
+            !TemplarInboundAuthorized(http, options.Value)
+                ? Results.Unauthorized()
+                : body.ActorUserId == Guid.Empty || body.ContentId == Guid.Empty || body.ConnectorId == Guid.Empty || string.IsNullOrWhiteSpace(body.IssueKey)
+                    ? Results.BadRequest()
+                    : Results.Ok(await svc.ImportFromMigrationAsync(body.ActorUserId, body.ContentId, body.ConnectorId, [body.IssueKey.Trim()], ct).ConfigureAwait(false)));
+    }
+
+    private const string TemplarInboundHeader = "X-Templar-Api-Key";
+
+    private static bool TemplarInboundAuthorized(HttpContext http, IntegrationsOptions options)
+    {
+        var expected = options.TemplarInboundApiKey;
+        if (string.IsNullOrEmpty(expected))
+        {
+            return false;
+        }
+
+        var provided = http.Request.Headers[TemplarInboundHeader].ToString();
+        return provided.Length > 0
+            && provided.Length == expected.Length
+            && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(provided), Encoding.UTF8.GetBytes(expected));
     }
 }

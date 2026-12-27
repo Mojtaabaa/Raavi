@@ -225,8 +225,11 @@ public sealed class PromptHubService(AiDbContext db, ICurrentUser current, IPrin
                 PromptInputs.Validate(input.Variables);
             }
 
-            var prompt = Prompt.Create(me.UserId, input.Title ?? string.Empty, input.Description, input.CategoryId, input.Tags, input.Language, input.Contexts, input.Modes, now);
-            var version = PromptVersion.CreateDraft(prompt.Id, 1, input.Content?.GetRawText() ?? EmptyDocument, input.ChangeNote, me.UserId, now, input.Variables is null ? null : PromptInputs.Serialize(input.Variables));
+            var initialJson = input.Content?.GetRawText() ?? EmptyDocument;
+            var parsed = PromptTemplate.Parse(PromptText.FromDocument(initialJson));
+            var contexts = PromptContextInference.MergeDeclaredContexts(input.Contexts, parsed);
+            var prompt = Prompt.Create(me.UserId, input.Title ?? string.Empty, input.Description, input.CategoryId, input.Tags, input.Language, contexts, input.Modes, now);
+            var version = PromptVersion.CreateDraft(prompt.Id, 1, initialJson, input.ChangeNote, me.UserId, now, input.Variables is null ? null : PromptInputs.Serialize(input.Variables));
             db.Prompts.Add(prompt);
             db.PromptVersions.Add(version);
             prompt.SetDraft(version.Id, 1, now);
@@ -263,7 +266,15 @@ public sealed class PromptHubService(AiDbContext db, ICurrentUser current, IPrin
                 return Result<PromptDetailDto>.Failure(PromptErrors.CategoryNotFound);
             }
 
-            prompt.SetDetails(input.Title ?? prompt.Title, input.Description ?? prompt.Description, input.CategoryId ?? prompt.CategoryId, input.Tags ?? prompt.TagList, input.Language ?? prompt.Language, input.Contexts ?? prompt.ContextList, input.Modes ?? prompt.Modes, now);
+            var modes = input.Modes ?? prompt.Modes;
+            var contexts = input.Contexts ?? prompt.ContextList;
+            if (input.Content is { } contentEl)
+            {
+                var parsed = PromptTemplate.Parse(PromptText.FromDocument(contentEl.GetRawText()));
+                contexts = PromptContextInference.MergeDeclaredContexts(contexts, parsed);
+            }
+
+            prompt.SetDetails(input.Title ?? prompt.Title, input.Description ?? prompt.Description, input.CategoryId ?? prompt.CategoryId, input.Tags ?? prompt.TagList, input.Language ?? prompt.Language, contexts, modes, now);
             if (input.Content is not null || input.Variables is not null)
             {
                 if (input.Variables is not null)
@@ -332,6 +343,9 @@ public sealed class PromptHubService(AiDbContext db, ICurrentUser current, IPrin
             {
                 return Result<PromptDetailDto>.Failure(new Error("prompt.variable_unsupported", "Unsupported variables: " + string.Join(", ", unsupported), ErrorKind.Validation));
             }
+
+            var mergedContexts = PromptContextInference.MergeDeclaredContexts(prompt.ContextList, parsed);
+            prompt.SetDetails(prompt.Title, prompt.Description, prompt.CategoryId, prompt.TagList, prompt.Language, mergedContexts, prompt.Modes, now);
 
             if (!string.IsNullOrWhiteSpace(changeNote))
             {

@@ -1,0 +1,37 @@
+{
+  "schema": "raavi.doc",
+  "schemaVersion": 8,
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "tabs",
+        "attrs": { "activeTab": 0 },
+        "content": [
+          {
+            "type": "tab",
+            "attrs": { "label": "Alpha" },
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": { "textAlign": "end", "dir": null },
+                "content": [{ "type": "text", "text": "First tab" }]
+              }
+            ]
+          },
+          {
+            "type": "tab",
+            "attrs": { "label": "Beta" },
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": { "textAlign": "end", "dir": null },
+                "content": [{ "type": "text", "text": "Second tab" }]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

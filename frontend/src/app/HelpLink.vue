@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 
+import { USER_HELP_PATH } from '@/app/helpUrls'
+
 /** Link to the user guide, which is a static site shipped with the web files (web/help/fa). Opens in its own tab. */
 defineProps<{ compact?: boolean }>()
 const { t } = useI18n()
-const HELP = '/help/fa/'
+const HELP = USER_HELP_PATH
 </script>
 
 <template>

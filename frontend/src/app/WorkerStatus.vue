@@ -34,7 +34,7 @@ async function load() {
   try {
     report.value = await opsApi.workers(isSystem.value)
   } catch {
-    report.value = null
+    /* keep the last report so a slow page (e.g. calendar) does not flash "stopped" on a failed poll */
   }
 }
 

@@ -1,4 +1,5 @@
 using Raavi.AI;
+using Raavi.Agents;
 using Raavi.Integrations;
 using System.Security.Cryptography;
 using System.Text;
@@ -34,6 +35,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
     public const string BaseDomain = "raavi.test";
     public const string SystemApiKey = "test-system-key-0123456789";
     public const string CollaborationServiceKey = "test-collab-service-key-0123456789abcdef";
+    public const string PublicAttachmentSigningKey = "test-public-attachment-signing-key-0123456789ab";
 
     private readonly string _serverConnectionString =
         Environment.GetEnvironmentVariable("RAAVI_TEST_SQL")
@@ -92,6 +94,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
         ["Raavi:Collaboration:PublicUrl"] = "wss://collab.raavi.test",
         ["Raavi:Collaboration:ServerUrl"] = string.Empty, // no collaboration server in API tests: flush/reset/recheck are no-ops
         ["Raavi:Collaboration:ServiceKey"] = CollaborationServiceKey,
+        ["Raavi:PublicDocumentation:AttachmentSigningKey"] = PublicAttachmentSigningKey,
         ["Raavi:Links:PathRewrites:0:Prefix"] = "vianna",
         ["Raavi:Links:PathRewrites:0:BaseUrl"] = "https://svn.viannacloud.ir",
         ["Raavi:Authentication:Session:AllowInsecureHttp"] = "false", // tests always exercise the strict production cookie mode
@@ -153,6 +156,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
         await Raavi.Migration.Persistence.MigrationMigrations.ApplyAsync(Services);
         await Raavi.AI.Persistence.AiMigrations.ApplyAsync(Services);
         await Raavi.Integrations.Persistence.IntegrationsMigrations.ApplyAsync(Services);
+        await Raavi.Agents.Persistence.AgentsMigrations.ApplyAsync(Services);
         HangfireExtensions.InstallSchema(ConnectionString);
     }
 
@@ -190,6 +194,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
         services.AddMigrationModule(configuration);
         services.AddAiModule(configuration);
         services.AddIntegrationsModule(configuration);
+        services.AddAgentsModule(configuration);
         services.Replace(ServiceDescriptor.Singleton<IDnsTxtResolver>(Dns));
         RegisterFakes(services);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });

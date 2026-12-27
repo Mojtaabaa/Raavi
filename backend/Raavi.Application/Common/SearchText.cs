@@ -64,4 +64,46 @@ public static class SearchText
         var arabic = text.Replace('ی', 'ي').Replace('ک', 'ك');
         return [.. new[] { text, persian, arabic }.Distinct(StringComparer.Ordinal)];
     }
+
+    /// <summary>
+    /// Query forms for matching titles in plain SQL: <see cref="Variants"/> plus <see cref="Normalize"/> (alef, digits, ZWNJ, marks, case).
+    /// </summary>
+    public static IReadOnlyList<string> TitleQueryVariants(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return [];
+        }
+
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        void Add(string? s)
+        {
+            if (string.IsNullOrEmpty(s))
+            {
+                return;
+            }
+
+            var t = s.Trim();
+            if (t.Length > 0)
+            {
+                set.Add(t);
+            }
+        }
+
+        var trimmed = text.Trim();
+        foreach (var v in Variants(trimmed))
+        {
+            Add(v);
+            Add(Normalize(v));
+        }
+
+        var folded = Normalize(trimmed);
+        Add(folded);
+        foreach (var v in Variants(folded))
+        {
+            Add(v);
+        }
+
+        return [.. set];
+    }
 }

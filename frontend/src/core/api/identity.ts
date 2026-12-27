@@ -52,6 +52,8 @@ export interface Group {
   description: string | null
   source: string
   memberCount: number
+  parentGroupId?: string | null
+  parentName?: string | null
 }
 
 export interface LinkedIdentity {
@@ -158,7 +160,8 @@ export const identityApi = {
   invite: (email: string, tenantAdministrator: boolean) => api<InvitationCreated>('POST', '/tenant/invitations', { email, tenantAdministrator }),
   revokeInvitation: (id: string) => api<void>('DELETE', `/tenant/invitations/${id}`),
   groups: () => api<Group[]>('GET', '/tenant/groups'),
-  createGroup: (name: string, description: string | null) => api<Group>('POST', '/tenant/groups', { name, description }),
+  createGroup: (name: string, description: string | null, parentGroupId?: string | null) =>
+    api<Group>('POST', '/tenant/groups', { name, description, parentGroupId: parentGroupId || null }),
   deleteGroup: (id: string) => api<void>('DELETE', `/tenant/groups/${id}`),
   groupMembers: (id: string) => api<string[]>('GET', `/tenant/groups/${id}/members`),
   addGroupMember: (id: string, userId: string) => api<void>('POST', `/tenant/groups/${id}/members/${userId}`),
@@ -166,6 +169,7 @@ export const identityApi = {
 
   tenants: () => api<{ items: Tenant[]; total: number }>('GET', '/system/tenants?take=100'),
   createTenant: (t: { code: string; slug: string; displayNameFa: string; displayNameEn: string; defaultLocale: string }) => api<Tenant>('POST', '/system/tenants', t),
+  updateTenant: (id: string, t: { code: string; slug: string; displayNameFa: string; displayNameEn: string }) => api<Tenant>('PUT', `/system/tenants/${id}`, t),
   suspendTenant: (id: string, reason: string) => api<Tenant>('POST', `/system/tenants/${id}/suspend`, { reason }),
   requestTenantDeletion: (id: string, reason: string, confirmCode: string) => api<Tenant>('POST', `/system/tenants/${id}/delete-request`, { reason, confirmCode }),
   cancelTenantDeletion: (id: string) => api<Tenant>('POST', `/system/tenants/${id}/cancel-deletion`),
@@ -174,6 +178,26 @@ export const identityApi = {
   inviteIntoTenant: (id: string, email: string, tenantAdministrator: boolean) =>
     api<InvitationCreated>('POST', `/system/tenants/${id}/invitations`, { email, tenantAdministrator }),
   discover: (code: string) => api<{ url: string }>('GET', `/discovery/tenants/${encodeURIComponent(code)}`),
+}
+
+// ── Personal Access Tokens ────────────────────────────────────────────────────
+export interface PersonalAccessToken {
+  id: string
+  name: string
+  createdAt: string
+  expiresAt: string | null
+  lastUsedAt: string | null
+}
+
+export interface PersonalAccessTokenCreated extends PersonalAccessToken {
+  token: string
+}
+
+export const patApi = {
+  list: () => api<PersonalAccessToken[]>('GET', '/account/tokens/'),
+  create: (name: string, expiresAt?: string | null) =>
+    api<PersonalAccessTokenCreated>('POST', '/account/tokens/', { name, expiresAt: expiresAt ?? null }),
+  revoke: (id: string) => api<void>('DELETE', `/account/tokens/${encodeURIComponent(id)}`),
 }
 
 /** Provider redirect URLs come from our own API; only http(s) targets are ever followed. */

@@ -1,0 +1,26 @@
+{
+  "schema": "raavi.doc",
+  "schemaVersion": 8,
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "tabs",
+        "attrs": { "activeTab": 1 },
+        "content": [
+          {
+            "type": "tab",
+            "attrs": { "label": "Only" },
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": { "textAlign": "end", "dir": null },
+                "content": [{ "type": "text", "text": "Tab body" }]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

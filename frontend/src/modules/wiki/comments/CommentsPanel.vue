@@ -7,7 +7,7 @@ import Checkbox from 'primevue/checkbox'
 import { commentsApi, type Thread } from '@/core/api/comments'
 import type { RaaviDoc } from '@/core/api/wiki'
 import { errorMessage } from '@/core/api/errors'
-import type { AnchorHighlight, TextQuote } from '@/modules/editor/extensions/commentAnchors'
+import type { AnchorHighlight, TextQuote } from '@/modules/editor'
 import CommentComposer from './CommentComposer.vue'
 import CommentThread from './CommentThread.vue'
 
@@ -16,7 +16,14 @@ import CommentThread from './CommentThread.vue'
  * body (`pendingQuote`) and the ids of anchors found in the current text (`located`); this panel reports the anchors
  * to highlight and the focused thread.
  */
-const props = defineProps<{ contentId: string; pendingQuote: TextQuote | null; located: string[]; active: string | null }>()
+const props = defineProps<{
+  contentId: string
+  pendingQuote: TextQuote | null
+  located: string[]
+  active: string | null
+  pageTitle?: string | null
+  spaceKey?: string | null
+}>()
 const emit = defineEmits<{
   'update:pendingQuote': [q: TextQuote | null]
   'update:active': [id: string | null]
@@ -161,6 +168,9 @@ watch(() => props.pendingQuote, async (q) => {
       :reactions="reactions"
       :active="active === th.id"
       :orphaned="th.kind === 'Inline' && !located.includes(th.id)"
+      :page-id="contentId"
+      :page-title="pageTitle"
+      :space-key="spaceKey"
       @changed="changed"
       @focus-anchor="focusAnchor"
       @error="fail"

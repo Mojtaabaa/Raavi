@@ -4,17 +4,39 @@
 .raavi-doc p { margin: 0; }
 .raavi-doc h1, .raavi-doc h2, .raavi-doc h3, .raavi-doc h4, .raavi-doc h5, .raavi-doc h6 { line-height: 1.35; margin-block: 1em 0.3em; }
 .raavi-doc ul, .raavi-doc ol { padding-inline-start: 1.5em; margin: 0; list-style-position: outside; }
-/* List chrome follows the first paragraph's direction so RTL bullets indent on the correct side. */
-.raavi-doc li:has(> p[dir='rtl']) { direction: rtl; unicode-bidi: isolate; }
-.raavi-doc li:has(> p[dir='ltr']) { direction: ltr; unicode-bidi: isolate; }
+/* Confluence nested lists: empty paragraphs and wrapper rows before nested ul/ol. */
+.raavi-doc li > p:where(:empty, :has(> br:only-child), :has(> br.ProseMirror-trailingBreak:only-child)) {
+  display: none;
+  margin: 0;
+  padding: 0;
+  min-block-size: 0;
+}
+/* Spacer rows: empty item with no nested list (indent-only bullets). */
+.raavi-doc li:has(> p:only-child:where(:empty, :has(> br:only-child), :has(> br.ProseMirror-trailingBreak:only-child))):not(:has(> :is(ul, ol, blockquote, table, div))) {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+/* Wrapper row: empty paragraph then nested list (avoid :has(:not(:where…))) — it mis-matches in Chromium). */
+.raavi-doc li:has(> p:where(:empty, :has(> br:only-child), :has(> br.ProseMirror-trailingBreak:only-child)) + :is(ul, ol)) {
+  list-style: none;
+}
+.raavi-doc li:has(> p:only-child:where(:empty, :has(> br:only-child), :has(> br.ProseMirror-trailingBreak:only-child))) { list-style: none; }
+/* List chrome follows the first block's used direction (incl. dir=auto) so RTL bullets indent on the correct side. */
+.raavi-doc li:has(> :dir(rtl)) { direction: rtl; unicode-bidi: isolate; }
+.raavi-doc li:has(> :dir(ltr)) { direction: ltr; unicode-bidi: isolate; }
 .raavi-doc li > p { margin: 0; }
 .raavi-doc blockquote { border-inline-start: 3px solid var(--raavi-border); margin: 0; padding-inline-start: 1em; color: var(--raavi-text-muted); }
-.raavi-doc pre { direction: ltr; text-align: left; background: #0f172a; color: #e2e8f0; padding: 0.8em 1em; border-radius: var(--raavi-radius-sm); overflow-x: auto; font-size: 0.875em; }
+.raavi-doc blockquote:has(> :dir(rtl)) { direction: rtl; unicode-bidi: isolate; }
+.raavi-doc blockquote:has(> :dir(ltr)) { direction: ltr; unicode-bidi: isolate; }
+.raavi-doc pre { direction: ltr; text-align: start; background: #0f172a; color: #e2e8f0; padding: 0.8em 1em; border-radius: var(--raavi-radius-sm); overflow-x: auto; font-size: 0.875em; }
 .raavi-doc code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .raavi-doc :not(pre) > code { background: rgba(127, 127, 127, 0.15); padding: 0.1em 0.3em; border-radius: 3px; font-size: 0.9em; }
 .raavi-doc hr { border: 0; border-block-start: 1px solid var(--raavi-border); margin-block: 1.2em; }
 .raavi-doc a { color: var(--p-primary-color); }
-.raavi-doc mark { padding: 0 0.1em; border-radius: 2px; }
+.raavi-doc mark { padding: 0 0.1em; border-radius: 2px; background: #fde68a; color: #1a0f00; }
+html.raavi-dark .raavi-doc mark { background: color-mix(in srgb, #fde68a 25%, transparent); color: var(--raavi-text); }
 .raavi-doc ul[data-type='taskList'] { list-style: none; padding-inline-start: 0.2em; }
 .raavi-doc ul[data-type='taskList'] li { display: flex; gap: 0.5em; align-items: flex-start; }
 .raavi-doc ul[data-type='taskList'] li > label { margin-block-start: 0.3em; }
@@ -38,6 +60,11 @@
 
 /* Comments (ADR-024): compact composer and inline anchors in the read view. */
 .raavi-doc.compact { min-block-size: 3.2em; }
+
+.raavi-doc .media-embed .frame-wrap,
+.raavi-doc .raavi-embed { margin-block: 0.75rem; }
+.raavi-doc .raavi-embed iframe,
+.raavi-doc .media-embed iframe { inline-size: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: var(--raavi-radius-sm); background: var(--raavi-surface); }
 .raavi-comment-anchor { background: color-mix(in srgb, #f5c400 28%, transparent); border-block-end: 2px solid #d9a800; cursor: pointer; border-radius: 2px; }
 .raavi-comment-anchor.active { background: color-mix(in srgb, #f5c400 55%, transparent); outline: 2px solid #b38600; outline-offset: 1px; }
 
@@ -46,3 +73,14 @@
 .raavi-doc .raavi-variable.control { background: color-mix(in srgb, var(--p-orange-500, #f59e0b) 22%, transparent); }
 .raavi-doc .raavi-variable.unknown { background: color-mix(in srgb, var(--p-red-500, #dc2626) 20%, transparent); text-decoration: underline wavy var(--p-red-500, #dc2626); }
 [data-thread-id] { scroll-margin-block-start: calc(var(--raavi-header-offset, 56px) + 1rem); }
+.raavi-doc .raavi-personal-highlight {
+  cursor: pointer;
+  border-radius: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  scroll-margin-block-start: calc(var(--raavi-header-offset, 56px) + 1rem);
+}
+.raavi-doc .raavi-personal-highlight.active {
+  outline: 2px solid var(--p-primary-color);
+  outline-offset: 1px;
+}

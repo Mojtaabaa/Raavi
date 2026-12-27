@@ -6,6 +6,9 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Identity;
+using Raavi.Application.Abstractions.Tenancy;
+using Raavi.Application.Common;
+using Raavi.Domain.Common;
 using Raavi.Identity.Application;
 using Raavi.Identity.ExternalLogin;
 using Raavi.Identity.Providers;
@@ -215,8 +218,16 @@ public static class IdentityEndpoints
         admin.MapPut("/members/{userId:guid}/roles", async (Guid userId, SetRolesRequest body, TenantIdentityAdminService svc, CancellationToken ct) => (await svc.SetRolesAsync(userId, body, ct).ConfigureAwait(false)).ToHttp());
 
         admin.MapGet("/invitations", async (TenantIdentityAdminService svc, CancellationToken ct) => Results.Ok(await svc.ListInvitationsAsync(ct).ConfigureAwait(false)));
-        admin.MapPost("/invitations", async (HttpContext http, CreateInvitationRequest body, TenantIdentityAdminService svc, CancellationToken ct) =>
-            (await svc.InviteAsync(body, BaseUrl(http), ct).ConfigureAwait(false)).ToHttp(i => Results.Created($"/api/v1/tenant/invitations/{i.Id}", i)));
+        admin.MapPost("/invitations", async (CreateInvitationRequest body, TenantIdentityAdminService svc, ITenantContext tenantCtx, ITenantUrlResolver urls, CancellationToken ct) =>
+        {
+            var tenantBase = await urls.GetCanonicalUrlAsync(tenantCtx.Tenant.TenantId, ct).ConfigureAwait(false);
+            if (tenantBase is null)
+            {
+                return Result<InvitationCreatedDto>.Failure(new Error("tenant.not_found", "Tenant not found.", ErrorKind.NotFound)).ToHttp();
+            }
+
+            return (await svc.InviteAsync(body, tenantBase, ct).ConfigureAwait(false)).ToHttp(i => Results.Created($"/api/v1/tenant/invitations/{i.Id}", i));
+        });
         admin.MapDelete("/invitations/{id:guid}", async (Guid id, TenantIdentityAdminService svc, CancellationToken ct) => (await svc.RevokeInvitationAsync(id, ct).ConfigureAwait(false)).ToHttp());
 
         admin.MapGet("/groups", async (TenantIdentityAdminService svc, CancellationToken ct) => Results.Ok(await svc.ListGroupsAsync(ct).ConfigureAwait(false)));
@@ -238,6 +249,27 @@ public static class IdentityEndpoints
         admin.MapGet("/security-events/search", async (string? q, string? type, DateTimeOffset? from, DateTimeOffset? to, int? skip, int? take, TenantIdentityAdminService svc, CancellationToken ct) =>
             Results.Ok(await svc.SearchSecurityEventsAsync(q, type, from, to, skip ?? 0, take ?? 50, ct).ConfigureAwait(false)));
         admin.MapGet("/security-events", async (int? take, TenantIdentityAdminService svc, CancellationToken ct) => Results.Ok(await svc.ListSecurityEventsAsync(take ?? 100, ct).ConfigureAwait(false)));
+
+        // ── Personal Access Tokens (tenant host) ───────────────────────────────────────────────
+        var pats = api.MapGroup("/account/tokens").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.AuthenticatedUser);
+        pats.MapGet("/", async (PersonalAccessTokenService svc, CancellationToken ct) =>
+            (await svc.ListAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        pats.MapPost("/", async (CreatePatRequest body, PersonalAccessTokenService svc, CancellationToken ct) =>
+            (await svc.CreateAsync(body, ct).ConfigureAwait(false)).ToHttp(d => Results.Created($"/api/v1/account/tokens/{d.Id}", d)));
+        pats.MapDelete("/{id:guid}", async (Guid id, PersonalAccessTokenService svc, CancellationToken ct) =>
+            (await svc.RevokeAsync(id, ct).ConfigureAwait(false)).ToHttp());
+
+        var oauthClients = api.MapGroup("/admin/mcp/oauth-clients").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.TenantAdministrator);
+        oauthClients.MapGet("/", async (McpOAuthClientService svc, CancellationToken ct) =>
+            (await svc.ListAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        oauthClients.MapGet("/{id:guid}", async (Guid id, McpOAuthClientService svc, CancellationToken ct) =>
+            (await svc.GetAsync(id, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        oauthClients.MapPost("/", async (CreateMcpOAuthClientRequest body, McpOAuthClientService svc, CancellationToken ct) =>
+            (await svc.CreateAsync(body, ct).ConfigureAwait(false)).ToHttp(d => Results.Created($"/api/v1/admin/mcp/oauth-clients/{d.Id}", d)));
+        oauthClients.MapPut("/{id:guid}", async (Guid id, UpdateMcpOAuthClientRequest body, McpOAuthClientService svc, CancellationToken ct) =>
+            (await svc.UpdateAsync(id, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        oauthClients.MapDelete("/{id:guid}", async (Guid id, McpOAuthClientService svc, CancellationToken ct) =>
+            (await svc.DeleteAsync(id, ct).ConfigureAwait(false)).ToHttp());
 
         // ── System administration (system host) ────────────────────────────────────────────────
         var system = api.MapGroup("/system").RequireHostKind(RaaviHostKind.System).RequireAuthorization(RaaviPolicies.SystemAdministrator);

@@ -20,7 +20,8 @@ public sealed record ImportPageRequest(
     IReadOnlyList<ImportVersion> Versions,
     IReadOnlyList<string> Labels,
     Guid ActorId,
-    bool Reconvert = false);
+    bool Reconvert = false,
+    string ContentType = "page");
 
 public sealed record ImportedPage(Guid ContentId, bool Created, int VersionsImported, int VersionsSkipped, IReadOnlyList<string> Warnings, int VersionsRewritten = 0);
 
@@ -81,6 +82,11 @@ public interface IContentImporter
     Task<bool> ApplyRestrictionsAsync(string sourceSystem, string pageSourceId, bool restrictView, IReadOnlyList<ImportSubject> view, bool restrictEdit, IReadOnlyList<ImportSubject> edit, Guid ownerId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Adds View grants on an imported space for mapped users and groups (idempotent; never removes grants). Returns how many new grants were added.
+    /// </summary>
+    Task<int> ApplySpaceViewGrantsAsync(Guid spaceId, IReadOnlyList<ImportSubject> subjects, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Imports a page's comments (idempotent by source id; nothing is notified). Authors that are not workspace members are kept
     /// by name only. The page must have been imported.
     /// </summary>
@@ -92,4 +98,7 @@ public interface IContentImporter
     Task<LinkPassResult> ResolveLinksAsync(string sourceSystem, CancellationToken cancellationToken);
 
     Task<ImportedCounts> CountAsync(string sourceSystem, string sourceSpaceId, CancellationToken cancellationToken);
+
+    /// <summary>All imported pages for a source system: Confluence content id → Raavi node id.</summary>
+    Task<IReadOnlyDictionary<string, Guid>> ImportedPageIdsBySourceAsync(string sourceSystem, CancellationToken cancellationToken);
 }

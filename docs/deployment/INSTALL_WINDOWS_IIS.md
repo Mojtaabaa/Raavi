@@ -53,8 +53,9 @@ Optional allow-lists (empty = feature off): `Raavi:Ai:AllowedHosts`, `Raavi:Inte
 ### Issue trackers and Wiki ↔ Jira page links
 
 - Set `Raavi:Integrations:AllowedConnectorHosts` to the Jira / GitHub Enterprise / GitLab host names (e.g. `jira.example.com` or `*.example.com`). Empty = connectors cannot be created or called (SSRF guard).
+- On-prem trackers that speak only **http** (no TLS): set `Raavi:Integrations:AllowHttpConnectorTokens` to `true` in `sandbox/config/integrations.json` (default `false`). Tokens then travel in cleartext on that path — use only on trusted networks.
 - **Lookup** in the editor (issue chip) works with an optional token (public data) or Browse access.
-- **Create / link Jira issues from a wiki page** (Remote Link + Raavi-owned relationship) needs a **Jira** connector with an https token that can **Browse Projects**, **Create Issues** and **Link Issues**. GitHub/GitLab stay read-only.
+- **Create / link Jira issues from a wiki page** (Remote Link + Raavi-owned relationship) needs a **Jira** connector with a token that can **Browse Projects**, **Create Issues** and **Link Issues**. GitHub/GitLab stay read-only.
 - After upgrade the migrator creates `integrations.PageIssueLinks` / `PageIssueLinkContexts` and the integrations outbox; take a backup and stop services first, then run `ConfigSync.ps1`.
 
 ## 3b. One address for everything (no wildcard DNS/TLS) — path addressing and a default workspace
@@ -146,7 +147,7 @@ $a = "$env:windir\System32\inetsrv\appcmd.exe"
 ```
 **Do not set `preserveHostHeader` on the server.** It is a server-wide ARR setting: other sites that proxy to a backend by an internal name (reverse-proxy sites on the same server) then send the public host name to their backend and answer 404 (this happened on the first installation). Raavi does not need it: the rule in `web.config` sends the original host and scheme as `X-Forwarded-Host` / `X-Forwarded-Proto`, and the API trusts them from the proxy on loopback (`KnownProxies`). If your server really lacks any other ARR site you may enable it, but it is not required.
 2. **Site** `RaaviWeb`: physical path `D:\Raavi\web`, https bindings `admin.example.com` and `*.example.com` with the wildcard certificate (a pool with No Managed Code is enough).
-3. `D:\Raavi\web\web.config` (shipped in the package, source `deployment/iis/web.config`) does the rest: proxies `api/`, `hubs/`, `health/` to `http://127.0.0.1:5180`, serves `index.html` for every other non-file URL, sets the Content-Security-Policy and caches only the hashed files in `assets/`. `/internal/*` is **not** proxied on purpose. If your API listens elsewhere, change the two URLs in that file (and re-apply that change after upgrades).
+3. `D:\Raavi\web\web.config` (shipped in the package, source `deployment/iis/web.config`) does the rest: proxies `api/`, `hubs/`, `health/` to `http://127.0.0.1:5180`; proxies **GET/HEAD** on `/docs/{space}/{slug}` and `/p/{space}/{slug}` to the API for public-page HTML (SEO); serves `index.html` for every other non-file URL; sets the Content-Security-Policy and caches only the hashed files in `assets/`. `/internal/*` is **not** proxied on purpose. If your API listens elsewhere, change the proxy target URLs in that file (and re-apply those edits after upgrades).
 4. Never put `sandbox\` inside the web folder; the application refuses to start if it is inside a web root.
 
 ## 8. First start (default administrator)

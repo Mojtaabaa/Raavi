@@ -99,6 +99,61 @@ public static class TenancyEndpoints
             return result.ToHttp(Results.Ok);
         });
 
+        var presentation = api.MapGroup("/tenant/presentation").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.TenantAdministrator);
+        presentation.MapGet(string.Empty, async (TenantConfigurationService svc, CancellationToken ct) => (await svc.GetPresentationAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        presentation.MapPut(string.Empty, async (UpdateTenantWebPresentationRequest body, TenantConfigurationService svc, ITenantDirectory directory, ITenantContext tenant, CancellationToken ct) =>
+        {
+            var result = await svc.UpdatePresentationAsync(body, ct).ConfigureAwait(false);
+            if (result.IsSuccess)
+            {
+                await directory.InvalidateAsync(tenant.Tenant.TenantId, cancellationToken: ct).ConfigureAwait(false);
+            }
+
+            return result.ToHttp(Results.Ok);
+        });
+
+        // ── Tenant host, workspace administrators: branding (colors, welcome message, logo). ──
+        var branding = api.MapGroup("/tenant/branding").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.TenantAdministrator);
+        branding.MapGet(string.Empty, async (TenantConfigurationService svc, CancellationToken ct) =>
+            (await svc.GetBrandingAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        branding.MapPut(string.Empty, async (UpdateBrandingRequest body, TenantConfigurationService svc, ITenantDirectory directory, ITenantContext tenant, CancellationToken ct) =>
+        {
+            var result = await svc.UpdateBrandingAsync(body, ct).ConfigureAwait(false);
+            if (result.IsSuccess)
+            {
+                await directory.InvalidateAsync(tenant.Tenant.TenantId, cancellationToken: ct).ConfigureAwait(false);
+            }
+
+            return result.ToHttp(Results.Ok);
+        });
+        branding.MapPut("/logo", async (IFormFile file, TenantConfigurationService svc, ITenantDirectory directory, ITenantContext tenant, CancellationToken ct) =>
+            {
+                await using var stream = file.OpenReadStream();
+                var result = await svc.SetLogoAsync(stream, file.Length, ct).ConfigureAwait(false);
+                if (result.IsSuccess)
+                {
+                    await directory.InvalidateAsync(tenant.Tenant.TenantId, cancellationToken: ct).ConfigureAwait(false);
+                }
+
+                return result.ToHttp(v => Results.Ok(new { version = v }));
+            })
+            .DisableAntiforgery();
+        branding.MapDelete("/logo", async (TenantConfigurationService svc, ITenantDirectory directory, ITenantContext tenant, CancellationToken ct) =>
+        {
+            var result = await svc.RemoveLogoAsync(ct).ConfigureAwait(false);
+            if (result.IsSuccess)
+            {
+                await directory.InvalidateAsync(tenant.Tenant.TenantId, cancellationToken: ct).ConfigureAwait(false);
+            }
+
+            return result.ToHttp();
+        });
+
+        var feat = api.MapGroup("/tenant/features").RequireHostKind(RaaviHostKind.Tenant).RequireAuthorization(RaaviPolicies.TenantAdministrator);
+        feat.MapGet(string.Empty, async (FeatureSettingsService svc, CancellationToken ct) => (await svc.GetAsync(ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+        feat.MapPut(string.Empty, async (UpdateTenantFeaturesRequest body, FeatureSettingsService svc, CancellationToken ct) =>
+            (await svc.UpdateAsync(body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
         // ── System host, anonymous, rate-limited: login discovery by tenant code. ───────────────────
         api.MapGet("/discovery/tenants/{code}", async (string code, ITenantDirectory directory, ITenantUrlResolver urls, CancellationToken ct) =>
             {
@@ -136,6 +191,9 @@ public static class TenancyEndpoints
 
         system.MapGet("/{tenantId:guid}", async (Guid tenantId, TenantAdministrationService svc, CancellationToken ct) =>
             (await svc.GetAsync(tenantId, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
+
+        system.MapPut("/{tenantId:guid}", async (Guid tenantId, UpdateTenantRequest body, TenantAdministrationService svc, CancellationToken ct) =>
+            (await svc.UpdateAsync(tenantId, body, ct).ConfigureAwait(false)).ToHttp(Results.Ok));
 
         system.MapPost("/{tenantId:guid}/provision", async (Guid tenantId, TenantAdministrationService svc, CancellationToken ct) =>
             (await svc.ProvisionAsync(tenantId, null, null, null, ct).ConfigureAwait(false)).ToHttp(Results.Ok));

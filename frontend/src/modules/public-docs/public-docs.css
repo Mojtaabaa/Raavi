@@ -1,0 +1,116 @@
+.public-docs {
+  min-block-size: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--p-surface-ground);
+  color: var(--p-text-color);
+}
+
+.public-docs__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1.25rem;
+  border-block-end: 1px solid var(--p-surface-border);
+  background: var(--p-surface-card);
+}
+
+.public-docs__brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  text-decoration: none;
+  color: inherit;
+}
+
+.public-docs__shell {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  max-inline-size: 100rem;
+  margin-inline: auto;
+  inline-size: 100%;
+  padding: 1rem 1.25rem 2rem;
+}
+
+.public-docs__shell--with-nav {
+  grid-template-columns: min(16rem, 30vw) minmax(0, 1fr);
+}
+
+.public-docs__shell--with-toc {
+  grid-template-columns: min(16rem, 30vw) minmax(0, 1fr) min(14rem, 28vw);
+}
+
+.public-docs__nav {
+  padding-inline-end: 1rem;
+  border-inline-end: 1px solid var(--p-surface-border);
+}
+
+.public-docs__main {
+  min-inline-size: 0;
+  padding-inline: clamp(0, 2vw, 1.5rem);
+}
+
+.public-docs__toc {
+  padding-inline-start: 1rem;
+  border-inline-start: 1px solid var(--p-surface-border);
+}
+
+.public-docs__page-title {
+  font-size: clamp(1.5rem, 4vw, 2rem);
+  margin-block-end: 0.5rem;
+}
+
+.public-docs__meta {
+  font-size: 0.875rem;
+  color: var(--p-text-muted-color);
+  margin-block-end: 1.5rem;
+}
+
+.public-docs__breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
+  font-size: 0.875rem;
+  margin-block-end: 1rem;
+  list-style: none;
+  padding: 0;
+}
+
+.public-docs__breadcrumbs a {
+  color: var(--p-primary-color);
+  text-decoration: none;
+}
+
+.public-docs__nav-toggle {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .public-docs__shell--with-nav,
+  .public-docs__shell--with-toc {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .public-docs__nav,
+  .public-docs__toc {
+    border: none;
+    padding: 0;
+  }
+
+  .public-docs__nav:not(.public-docs__nav--open) {
+    display: none;
+  }
+
+  .public-docs__toc:not(.public-docs__toc--open) {
+    display: none;
+  }
+
+  .public-docs__nav-toggle {
+    display: inline-flex;
+    margin-block-end: 0.75rem;
+  }
+}

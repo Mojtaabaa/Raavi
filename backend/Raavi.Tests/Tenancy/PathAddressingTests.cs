@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using Raavi.Application.Abstractions.Tenancy;
 using Raavi.Tenancy.Application;
 using Raavi.Tenancy.Resolution;
+using Raavi.Tests.Identity;
 using Raavi.Tests.Infrastructure;
 
 namespace Raavi.Tests.Tenancy;
@@ -191,6 +192,33 @@ public sealed class PathAddressingTests(SqlServerFixture fx)
         Assert.Equal(HttpStatusCode.NotFound, root.StatusCode);
         using var system = await client.GetAsync("system/api/v1/host/context");
         Assert.Equal("system", (await JsonOf(system)).GetProperty("kind").GetString()); // the way back in always exists
+    }
+
+    [Fact]
+    public async Task Tenant_member_invitation_links_use_the_canonical_path_even_when_the_api_request_has_no_prefix()
+    {
+        var tenant = await NewTenantAsync("pinv");
+        var memberEmail = $"{SqlServerFixture.Unique("mbr").ToLowerInvariant()}@example.com";
+        var adminEmail = $"{SqlServerFixture.Unique("adm").ToLowerInvariant()}@example.com";
+        var testTenant = new IdentityTestKit.TestTenant(tenant.Id, tenant.Code, tenant.Slug);
+        var kit = new IdentityTestKit(fx);
+        var adminToken = await kit.SystemInviteAsync(testTenant, adminEmail, admin: true);
+        await kit.AcceptNewAsync(testTenant, adminToken, "Path Admin");
+
+        var factory = fx.Api.WithWebHostBuilder(b => b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Raavi:Hosting:Addressing"] = "Path",
+            ["Raavi:Hosting:DefaultTenantCode"] = tenant.Code,
+        })));
+        _factories.Add(factory);
+        var browser = new Browser(factory, SqlServerFixture.SystemHost);
+        await browser.PrimeAsync();
+        await browser.PostOkAsync("api/v1/auth/login/local", new { email = adminEmail, password = IdentityTestKit.Password });
+
+        var created = await browser.PostOkAsync("api/v1/tenant/invitations", new { email = memberEmail, tenantAdministrator = false });
+        var acceptUrl = new Uri(created.GetProperty("acceptUrl").GetString()!);
+        Assert.Equal($"/t/{tenant.Slug}/invitations/accept", acceptUrl.AbsolutePath);
+        Assert.StartsWith("#token=", acceptUrl.Fragment, StringComparison.Ordinal);
     }
 
     [Fact]

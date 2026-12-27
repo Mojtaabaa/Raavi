@@ -90,6 +90,45 @@ public sealed partial class Tenant : Entity
         DisplayNameEn = RequireName(displayNameEn, "tenant.display_name_en_invalid");
     }
 
+    /// <summary>System administrators only. Not allowed for tombstoned workspaces.</summary>
+    public void ChangeCode(string code)
+    {
+        if (Status is TenantStatus.PendingDeletion or TenantStatus.Deleted)
+        {
+            throw Transition("change the code of");
+        }
+
+        var normalizedCode = (code ?? string.Empty).Trim().ToUpperInvariant();
+        if (!CodePattern().IsMatch(normalizedCode))
+        {
+            throw new DomainException("tenant.code_invalid", "Tenant code must be 3–16 characters: a letter followed by letters or digits.");
+        }
+
+        Code = normalizedCode;
+    }
+
+    /// <summary>System administrators only. Not allowed for tombstoned workspaces.</summary>
+    public void ChangeSlug(string slug)
+    {
+        if (Status is TenantStatus.PendingDeletion or TenantStatus.Deleted)
+        {
+            throw Transition("change the slug of");
+        }
+
+        var normalizedSlug = (slug ?? string.Empty).Trim().ToLowerInvariant();
+        if (!TenantHost.IsValidSlug(normalizedSlug))
+        {
+            throw new DomainException("tenant.slug_invalid", "Tenant slug must be a DNS label of 2–63 lower-case letters, digits or hyphens.");
+        }
+
+        if (ReservedSlugs.Contains(normalizedSlug))
+        {
+            throw new DomainException("tenant.slug_reserved", "This slug is reserved.");
+        }
+
+        Slug = normalizedSlug;
+    }
+
     /// <summary>Provisioning/Suspended/Deactivated → Active.</summary>
     public void Activate(DateTimeOffset now)
     {

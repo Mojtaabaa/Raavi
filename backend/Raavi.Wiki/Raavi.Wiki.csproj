@@ -9,6 +9,8 @@
   <ItemGroup>
     <PackageReference Include="DocumentFormat.OpenXml" />
     <PackageReference Include="HtmlSanitizer" />
+    <PackageReference Include="SmartReader" />
+    <PackageReference Include="PdfPig" />
     <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" />
   </ItemGroup>
 

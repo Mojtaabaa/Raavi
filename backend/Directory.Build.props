@@ -10,6 +10,8 @@
     <InvariantGlobalization>false</InvariantGlobalization>
     <Company>Raavi</Company>
     <Product>Raavi</Product>
-    <Version>0.1.0</Version>
+    <Version>0.30.11.32</Version>
+    <!-- Release packaging sets this per-invocation; EF design-time builds need it until transitive audit CVEs are pinned. -->
+    <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
 </Project>

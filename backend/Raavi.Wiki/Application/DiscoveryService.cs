@@ -11,7 +11,13 @@ namespace Raavi.Wiki.Application;
 /// Permission-filtered listings: quick find by title (the full-text search engine arrives in Phase 7), labels and the
 /// activity feed. Candidates are bounded, then filtered through the authorizer, so results only ever shrink.
 /// </summary>
-public sealed class DiscoveryService(WikiDbContext db, WikiAuthorizer authz, SpaceService spaces, IPrincipalDirectory directory)
+public sealed class DiscoveryService(
+    WikiDbContext db,
+    WikiAuthorizer authz,
+    SpaceService spaces,
+    IPrincipalDirectory directory,
+    TaskVisibilityService taskVisibility,
+    TaskCategoryAssignmentService categoryAssignment)
 {
     private const int CandidateLimit = 200;
 
@@ -21,12 +27,12 @@ public sealed class DiscoveryService(WikiDbContext db, WikiAuthorizer authz, Spa
         limit = Math.Clamp(limit, 1, 50);
         if (q.Length == 0)
         {
-            return new QuickFindDto([], []);
+            return new QuickFindDto([], [], []);
         }
 
         var viewableSpaces = (await authz.ViewableSpaceIdsAsync(ct).ConfigureAwait(false)).ToList();
         var upper = q.ToUpperInvariant();
-        var variants = Raavi.Application.Common.SearchText.Variants(q); // ی/ي and ک/ك spellings of the title
+        var variants = SearchText.TitleQueryVariants(q);
         var matchingSpaces = await db.Spaces.AsNoTracking()
             .Where(s => viewableSpaces.Contains(s.Id) && (variants.Any(v => s.Name.Contains(v)) || s.Key.Contains(upper)))
             .OrderBy(s => s.Name).Take(limit).ToListAsync(ct).ConfigureAwait(false);
@@ -35,7 +41,77 @@ public sealed class DiscoveryService(WikiDbContext db, WikiAuthorizer authz, Spa
             .Where(n => viewableSpaces.Contains(n.SpaceId) && n.Status == ContentStatus.Current && variants.Any(v => n.Title.Contains(v)))
             .OrderByDescending(n => n.UpdatedAt).Take(CandidateLimit).ToListAsync(ct).ConfigureAwait(false);
         var content = await ToListItemsAsync(candidates, limit, ct).ConfigureAwait(false);
-        return new QuickFindDto(matchingSpaces.Select(SpaceService.Summary).ToList(), content);
+        var tasks = await FindTasksAsync(q, variants, viewableSpaces, limit, ct).ConfigureAwait(false);
+        return new QuickFindDto(matchingSpaces.Select(SpaceService.Summary).ToList(), content, tasks);
+    }
+
+    private async Task<IReadOnlyList<QuickFindTaskDto>> FindTasksAsync(
+        string q,
+        IReadOnlyList<string> variants,
+        List<Guid> viewableSpaceIds,
+        int limit,
+        CancellationToken ct)
+    {
+        if (variants.Count == 0 || viewableSpaceIds.Count == 0)
+        {
+            return [];
+        }
+
+        var numberQuery = q.Trim();
+        int? taskNumber = null;
+        if (numberQuery.StartsWith("TASK-", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(numberQuery.AsSpan(5), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var num))
+        {
+            taskNumber = num;
+        }
+
+        var candidates = await db.WorkTasks.AsNoTracking()
+            .Where(t => t.ArchivedAt == null && viewableSpaceIds.Contains(t.SpaceId)
+                && (variants.Any(v => t.Title.Contains(v) || (t.Notes != null && t.Notes.Contains(v)))
+                    || (taskNumber != null && t.Number == taskNumber)
+                    || t.Number.ToString(System.Globalization.CultureInfo.InvariantCulture) == numberQuery))
+            .OrderByDescending(t => t.UpdatedAt)
+            .Take(CandidateLimit)
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (candidates.Count == 0)
+        {
+            return [];
+        }
+
+        var visible = new List<WorkTask>();
+        foreach (var task in candidates)
+        {
+            if (await taskVisibility.CanViewAsync(task, ct).ConfigureAwait(false))
+            {
+                visible.Add(task);
+            }
+
+            if (visible.Count >= limit)
+            {
+                break;
+            }
+        }
+
+        if (visible.Count == 0)
+        {
+            return [];
+        }
+
+        var spaceIds = visible.Select(t => t.SpaceId).Distinct().ToList();
+        var spaceMap = await db.Spaces.AsNoTracking()
+            .Where(s => spaceIds.Contains(s.Id))
+            .ToDictionaryAsync(s => s.Id, s => (s.Key, s.Name), ct).ConfigureAwait(false);
+        var categoryIds = visible.Select(t => t.PrimaryCategoryId).Where(id => id is not null).Select(id => id!.Value).Distinct().ToList();
+        var categoryPaths = await categoryAssignment.BuildCategoryPathsAsync(categoryIds, ct).ConfigureAwait(false);
+        return visible.Select(t =>
+        {
+            var sp = spaceMap[t.SpaceId];
+            var catPath = t.PrimaryCategoryId is { } pcid && categoryPaths.TryGetValue(pcid, out var path)
+                ? path
+                : Array.Empty<string>();
+            return new QuickFindTaskDto(
+                t.Id, t.Number, TaskDisplayNumber.Format(t.Number), t.Title, sp.Key, sp.Name, t.Status.ToString(), catPath);
+        }).ToList();
     }
 
     /// <summary>Labels starting with <paramref name="prefix"/> that are attached to at least one page the caller can view.</summary>
@@ -116,7 +192,7 @@ public sealed class DiscoveryService(WikiDbContext db, WikiAuthorizer authz, Spa
         var keys = await db.Spaces.AsNoTracking().Where(s => spaceIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Key, ct).ConfigureAwait(false);
         var names = await directory.GetUserNamesAsync(visible.Select(e => e.ActorId).Distinct().ToList(), ct).ConfigureAwait(false);
         return Result<IReadOnlyList<ActivityDto>>.Success(visible
-            .Select(e => new ActivityDto(e.Id, e.Kind, e.SpaceId, keys.GetValueOrDefault(e.SpaceId, string.Empty), e.ContentId, e.Title, e.VersionNumber, e.ActorId, names.GetValueOrDefault(e.ActorId), e.OccurredAt))
+            .Select(e => new ActivityDto(e.Id, e.Kind, e.SpaceId, keys.GetValueOrDefault(e.SpaceId, string.Empty), e.ContentId, e.Title, e.VersionNumber, e.ActorId, names.GetValueOrDefault(e.ActorId), null, e.OccurredAt))
             .ToList());
     }
 
@@ -161,8 +237,8 @@ public sealed class DiscoveryService(WikiDbContext db, WikiAuthorizer authz, Spa
             var text = q.Trim();
             var like = Like(text);
             // Names live in the identity module: find the actors whose name matches, then filter by their ids.
-            var actorIds = await db.Activity.AsNoTracking().Select(a => a.ActorId).Distinct().Take(5000).ToListAsync(ct).ConfigureAwait(false);
-            var names = await directory.GetUserNamesAsync(actorIds, ct).ConfigureAwait(false);
+            var allActorIds = await db.Activity.AsNoTracking().Select(a => a.ActorId).Distinct().Take(5000).ToListAsync(ct).ConfigureAwait(false);
+            var names = await directory.GetUserNamesAsync(allActorIds, ct).ConfigureAwait(false);
             var matchingActors = names.Where(n => n.Value.Contains(text, StringComparison.OrdinalIgnoreCase)).Select(n => n.Key).ToList();
             int? version = int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var parsedVersion) ? parsedVersion : null;
             query = query.Where(a =>
@@ -177,9 +253,11 @@ public sealed class DiscoveryService(WikiDbContext db, WikiAuthorizer authz, Spa
         var page = await query.OrderByDescending(a => a.OccurredAt).Skip(Math.Max(0, skip)).Take(Math.Clamp(take, 1, 200)).ToListAsync(ct).ConfigureAwait(false);
         var spaceIds = page.Select(e => e.SpaceId).Distinct().ToList();
         var keys = await db.Spaces.AsNoTracking().Where(s => spaceIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Key, ct).ConfigureAwait(false);
-        var pageNames = await directory.GetUserNamesAsync(page.Select(e => e.ActorId).Distinct().ToList(), ct).ConfigureAwait(false);
+        var actorIds = page.Select(e => e.ActorId).Distinct().ToList();
+        var pageNames = await directory.GetUserNamesAsync(actorIds, ct).ConfigureAwait(false);
+        var avatarVersions = await directory.GetUserAvatarVersionsAsync(actorIds, ct).ConfigureAwait(false);
         var kinds = await db.Activity.AsNoTracking().Select(a => a.Kind).Distinct().OrderBy(k => k).ToListAsync(ct).ConfigureAwait(false);
-        var items = page.Select(e => new ActivityDto(e.Id, e.Kind, e.SpaceId, keys.GetValueOrDefault(e.SpaceId, string.Empty), e.ContentId, e.Title, e.VersionNumber, e.ActorId, pageNames.GetValueOrDefault(e.ActorId), e.OccurredAt)).ToList();
+        var items = page.Select(e => new ActivityDto(e.Id, e.Kind, e.SpaceId, keys.GetValueOrDefault(e.SpaceId, string.Empty), e.ContentId, e.Title, e.VersionNumber, e.ActorId, pageNames.GetValueOrDefault(e.ActorId), avatarVersions.TryGetValue(e.ActorId, out var av) ? av : null, e.OccurredAt)).ToList();
         return new ActivityLogPage(total, items, kinds);
     }
 
@@ -208,6 +286,10 @@ public sealed class DiscoveryService(WikiDbContext db, WikiAuthorizer authz, Spa
         var names = await directory.GetUserNamesAsync(top.Select(x => x.Key).ToList(), ct).ConfigureAwait(false);
         return new ActivityStatsDto(visible.Count, perDay, byKind, top.Select(x => new ActivityActorDto(x.Key, names.GetValueOrDefault(x.Key), x.Count)).ToList(), byHour);
     }
+
+    /// <summary>Permission-filtered content cards (shared with label search).</summary>
+    public Task<IReadOnlyList<ContentListItemDto>> ToListItemsPublicAsync(List<ContentNode> candidates, int limit, CancellationToken ct) =>
+        ToListItemsAsync(candidates, limit, ct);
 
     private async Task<IReadOnlyList<ContentListItemDto>> ToListItemsAsync(List<ContentNode> candidates, int limit, CancellationToken ct)
     {

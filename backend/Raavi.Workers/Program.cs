@@ -26,6 +26,13 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddIdentityCore(builder.Configuration);
 builder.Services.AddWikiModule(builder.Configuration, runOutboxPoller: true);
 builder.Services.AddScoped<TenantFanOut<StaleSweepJob, StaleSweepArgs>>();
+builder.Services.AddScoped<TenantFanOut<CronSweepJob, CronSweepArgs>>();
+builder.Services.AddScoped<TenantFanOut<SpaceQualitySnapshotJob, SpaceQualitySnapshotSweepArgs>>();
+builder.Services.AddScoped<TenantFanOut<CalendarReminderJob, CalendarReminderSweepArgs>>();
+builder.Services.AddScoped<TenantFanOut<TaskReminderJob, TaskReminderSweepArgs>>();
+builder.Services.AddScoped<TenantFanOut<TaskRecurrenceMaterializeJob, TaskRecurrenceMaterializeArgs>>();
+builder.Services.AddScoped<TenantFanOut<TaskSlaSweepJob, TaskSlaSweepArgs>>();
+builder.Services.AddScoped<TenantFanOut<TaskExternalTodoSyncJob, TaskExternalTodoSyncArgs>>();
 builder.Services.AddMigrationModule(builder.Configuration);
 builder.Services.AddIntegrationsModule(builder.Configuration, runOutboxPoller: true);
 builder.Services.AddScoped<DatabaseMaintenanceJob>();
@@ -53,6 +60,54 @@ recurring.AddOrUpdate<TenantFanOut<StaleSweepJob, StaleSweepArgs>>(
     "maintenance",
     j => j.RunAsync(new StaleSweepArgs(1), CancellationToken.None),
     Cron.Daily(3));
+
+recurring.AddOrUpdate<TenantFanOut<CronSweepJob, CronSweepArgs>>(
+    CronSweepJob.RecurringJobId,
+    "maintenance",
+    j => j.RunAsync(new CronSweepArgs(1), CancellationToken.None),
+    "*/15 * * * *");
+
+recurring.AddOrUpdate<TenantFanOut<SpaceQualitySnapshotJob, SpaceQualitySnapshotSweepArgs>>(
+    SpaceQualitySnapshotJob.RecurringJobId,
+    "maintenance",
+    j => j.RunAsync(new SpaceQualitySnapshotSweepArgs(1), CancellationToken.None),
+    Cron.Daily(3, 15));
+
+recurring.AddOrUpdate<TenantFanOut<CalendarReminderJob, CalendarReminderSweepArgs>>(
+    CalendarReminderJob.RecurringJobId,
+    "maintenance",
+    j => j.RunAsync(new CalendarReminderSweepArgs(1), CancellationToken.None),
+    "*/5 * * * *");
+
+recurring.AddOrUpdate<TenantFanOut<CalendarSubscriptionJob, CalendarSubscriptionSweepArgs>>(
+    CalendarSubscriptionJob.RecurringJobId,
+    "maintenance",
+    j => j.RunAsync(new CalendarSubscriptionSweepArgs(1), CancellationToken.None),
+    "*/15 * * * *");
+
+recurring.AddOrUpdate<TenantFanOut<TaskReminderJob, TaskReminderSweepArgs>>(
+    TaskReminderJob.RecurringJobId,
+    "maintenance",
+    j => j.RunAsync(new TaskReminderSweepArgs(1), CancellationToken.None),
+    "*/5 * * * *");
+
+recurring.AddOrUpdate<TenantFanOut<TaskRecurrenceMaterializeJob, TaskRecurrenceMaterializeArgs>>(
+    TaskRecurrenceMaterializeJob.RecurringJobId,
+    "maintenance",
+    j => j.RunAsync(new TaskRecurrenceMaterializeArgs(1), CancellationToken.None),
+    "15 * * * *");
+
+recurring.AddOrUpdate<TenantFanOut<TaskSlaSweepJob, TaskSlaSweepArgs>>(
+    TaskSlaSweepJob.RecurringJobId,
+    "maintenance",
+    j => j.RunAsync(new TaskSlaSweepArgs(1), CancellationToken.None),
+    "0 * * * *");
+
+recurring.AddOrUpdate<TenantFanOut<TaskExternalTodoSyncJob, TaskExternalTodoSyncArgs>>(
+    TaskExternalTodoSyncJob.RecurringJobId,
+    "maintenance",
+    j => j.RunAsync(new TaskExternalTodoSyncArgs(1), CancellationToken.None),
+    "*/30 * * * *");
 
 // Smart-search index (ADR-049): every 15 minutes each active tenant indexes what changed.
 recurring.AddOrUpdate<TenantFanOut<Raavi.AI.AiIndexJob, Raavi.AI.AiIndexArgs>>(

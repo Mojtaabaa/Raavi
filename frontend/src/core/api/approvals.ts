@@ -10,6 +10,16 @@ export interface Approver {
   decision: ApproverDecision
   comment: string | null
   decidedAt: string | null
+  stepIndex: number
+  activeStep: boolean
+}
+
+export type ApprovalFlowKind = 'Parallel' | 'Sequential'
+
+export interface ApprovalStepInput {
+  mode: ApprovalMode
+  userIds: string[]
+  groupIds?: string[]
 }
 
 export interface Approval {
@@ -19,6 +29,8 @@ export interface Approval {
   spaceKey: string
   note: string
   mode: ApprovalMode
+  flowKind: ApprovalFlowKind
+  currentStepIndex: number
   status: ApprovalStatus
   versionNumber: number
   currentVersionNumber: number
@@ -37,7 +49,9 @@ export interface Approval {
 export interface ApprovalRequestInput {
   note: string
   mode: ApprovalMode
-  approverIds: string[]
+  approverIds?: string[]
+  approverGroupIds?: string[]
+  steps?: ApprovalStepInput[]
   dueAt: string | null
 }
 

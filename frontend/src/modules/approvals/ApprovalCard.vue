@@ -49,12 +49,13 @@ const cancel = () => run(() => approvalsApi.cancel(props.approval.id))
     </header>
     <p v-if="approval.note" class="note" dir="auto">{{ approval.note }}</p>
     <p class="muted meta">
-      {{ t(`approvals.modes.${approval.mode}`) }}
+      {{ t(`approvals.flowKinds.${approval.flowKind}`) }} · {{ t(`approvals.modes.${approval.mode}`) }}
+      <template v-if="approval.flowKind === 'Sequential'"> · {{ t('approvals.step', { n: approval.currentStepIndex + 1 }) }} ({{ t('approvals.activeStep') }})</template>
       <template v-if="approval.dueAt"> · <span :class="{ overdue: approval.overdue }" data-testid="approval-due">{{ t('approvals.due', { time: when(approval.dueAt) }) }}<template v-if="approval.overdue"> — {{ t('approvals.overdue') }}</template></span></template>
       <template v-if="approval.pageChanged"> · <span data-testid="page-changed">{{ t('approvals.pageChanged') }}</span></template>
     </p>
     <ul class="approvers">
-      <li v-for="a in approval.approvers" :key="a.userId" data-testid="approver">
+      <li v-for="a in approval.approvers" :key="`${a.stepIndex}-${a.userId}`" :class="{ inactive: !a.activeStep }" data-testid="approver">
         <i :class="a.decision === 'Approved' ? 'pi pi-check-circle ok' : a.decision === 'Rejected' ? 'pi pi-times-circle no' : 'pi pi-clock'" aria-hidden="true" />
         <span>{{ a.name ?? t('wiki.unknownUser') }}</span>
         <span class="muted">{{ t(`approvals.decision.${a.decision}`) }}</span>

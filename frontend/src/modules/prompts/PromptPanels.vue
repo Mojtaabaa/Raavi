@@ -98,12 +98,16 @@ async function restore(v: PromptVersionInfo) {
 
 const pct = (n: number) => (ratings.value && ratings.value.count ? Math.round((100 * n) / ratings.value.count) : 0)
 const usageOf = (id: string) => stats.value?.versions.find((x) => x.versionId === id)
-watch(() => props.prompt.id, load)
+const panelTab = ref('ratings')
+watch(() => props.prompt.id, () => {
+  panelTab.value = 'ratings'
+  void load()
+})
 onMounted(load)
 </script>
 
 <template>
-  <Tabs value="ratings" class="panels" data-testid="prompt-panels">
+  <Tabs v-model:value="panelTab" class="panels" data-testid="prompt-panels">
     <TabList>
       <Tab value="ratings">{{ t('prompts.rating.title') }}</Tab>
       <Tab v-if="canStats" value="stats">{{ t('prompts.stats.title') }}</Tab>

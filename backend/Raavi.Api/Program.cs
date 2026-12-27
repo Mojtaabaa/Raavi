@@ -5,6 +5,7 @@ using Raavi.Identity;
 using Raavi.Identity.Api;
 using Raavi.Identity.Security;
 using Raavi.AI;
+using Raavi.Agents;
 using Raavi.Integrations;
 using Raavi.Migration;
 using Raavi.Infrastructure;
@@ -16,8 +17,10 @@ using Raavi.Infrastructure.Logging;
 using Raavi.Infrastructure.Observability;
 using Raavi.Tenancy;
 using Raavi.Tenancy.Api;
+using Raavi.Search;
 using Raavi.Wiki;
 using Raavi.Wiki.Api;
+using PublicDocsEndpoints = Raavi.Wiki.Api.PublicDocsEndpoints;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -40,6 +43,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
     }
 });
 
+var publicDocsRateLimit = builder.Configuration.GetValue<int?>("Raavi:PublicDocumentation:RateLimitPerMinute") ?? 60;
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -49,6 +53,12 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy(TenancyEndpoints.DiscoveryRateLimitPolicy, ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy(PublicDocsEndpoints.RateLimitPolicy, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = publicDocsRateLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy(ShareLinkEndpoints.RateLimitPolicy, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 
 builder.Services.AddRaaviHttpFoundation();
@@ -65,12 +75,15 @@ builder.Services.AddRaaviPlatformStatus();
 builder.Services.AddRaaviInfrastructure(builder.Configuration);
 builder.Services.AddRaaviJobs(builder.Configuration, runServer: false);
 builder.Services.AddTenancyModule(builder.Configuration);
-builder.Services.AddIdentityModule(builder.Configuration);
+builder.Services.AddIdentityModule(builder.Configuration, builder.Environment);
 builder.Services.AddWikiModule(builder.Configuration);
 builder.Services.AddWikiRealtime();
+builder.Services.AddSearchModule(builder.Configuration);
 builder.Services.AddMigrationModule(builder.Configuration);
 builder.Services.AddAiModule(builder.Configuration);
+builder.Services.AddScoped<Raavi.Application.Abstractions.Wiki.ILegacyWikiAiPromptMigration, Raavi.Api.Orchestration.LegacyWikiAiPromptMigrationService>();
 builder.Services.AddIntegrationsModule(builder.Configuration);
+builder.Services.AddAgentsModule(builder.Configuration);
 builder.Services.AddOpenApi("v1");
 
 var app = builder.Build();
@@ -99,6 +112,9 @@ var api = app.MapRaaviApiV1();
 api.MapTenancyEndpoints();
 api.MapIdentityEndpoints();
 api.MapWikiEndpoints();
+api.MapShareLinkEndpoints();
+api.MapPublicDocsEndpoints();
+app.MapPublicDocsSsrEndpoints();
 api.MapCollaborationEndpoints();
 api.MapCommentEndpoints();
 api.MapTaskEndpoints();
@@ -114,6 +130,9 @@ api.MapApprovalEndpoints();
 api.MapMigrationEndpoints();
 api.MapAiEndpoints();
 api.MapIntegrationsEndpoints();
+api.MapAgentOperationEndpoints();
+app.MapMcpOAuthWellKnownEndpoints();
+app.MapMcpOAuthConnectEndpoints();
 app.MapCollaborationInternalEndpoints();
 app.MapWikiRealtime();
 

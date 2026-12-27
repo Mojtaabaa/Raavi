@@ -19,6 +19,9 @@ const usage = ref<AiUsage | null>(null)
 const saving = ref(false)
 const index = ref<IndexStatus | null>(null)
 const indexing = ref(false)
+const testing = ref(false)
+type TestResult = { success: boolean; model: string; latencyMs: number; reply: string | null; error: string | null } | null
+const testResult = ref<TestResult>(null)
 const form = ref({ enabled: false, baseUrl: '', model: '', embeddingModel: '', apiKey: '', removeKey: false, monthlyTokenCap: 0, maxOutputTokens: 800 })
 
 const fail = (e: unknown) => toast.add({ severity: 'error', summary: errorMessage(e, t, te), life: 6000 })
@@ -42,6 +45,18 @@ async function load() {
   }
 }
 onMounted(load)
+
+async function testConnection() {
+  testing.value = true
+  testResult.value = null
+  try {
+    testResult.value = await aiApi.test()
+  } catch (e) {
+    testResult.value = { success: false, model: form.value.model, latencyMs: 0, reply: null, error: errorMessage(e, t, te) }
+  } finally {
+    testing.value = false
+  }
+}
 
 async function runIndex(rebuild: boolean) {
   indexing.value = true
@@ -85,7 +100,11 @@ async function save() {
 <template>
   <section v-if="current" class="ai" data-testid="ai-settings">
     <h1>{{ t('ai.settingsTitle') }}</h1>
-    <p v-if="!current.hostPolicyConfigured" class="warn" role="alert" data-testid="no-hosts">{{ t('ai.noHosts') }}</p>
+    <div v-if="!current.hostPolicyConfigured" class="warn-box" role="alert" data-testid="no-hosts">
+      <p class="warn">{{ t('ai.noHosts') }}</p>
+      <p class="muted small">{{ t('ai.noHostsHelp') }}</p>
+      <pre class="code-hint">{{ `"Raavi": {\n  "Ai": {\n    "AllowedHosts": ["api.openai.com", "*.openai.azure.com"]\n  }\n}` }}</pre>
+    </div>
     <p class="muted">{{ t('ai.privacy') }}</p>
 
     <form class="form" @submit.prevent="save">
@@ -112,14 +131,27 @@ async function save() {
       <label for="ai-max">{{ t('ai.maxOutput') }}</label>
       <input id="ai-max" v-model.number="form.maxOutputTokens" type="number" min="64" max="4096" data-testid="ai-max" />
 
-      <Button type="submit" :label="t('common.save')" :loading="saving" :disabled="!valid" data-testid="ai-save" />
+      <div class="btn-row">
+        <Button type="submit" :label="t('common.save')" :loading="saving" :disabled="!valid" data-testid="ai-save" />
+        <Button type="button" outlined :label="t('ai.test')" icon="pi pi-bolt" :loading="testing" :disabled="!current?.hasApiKey && !form.apiKey" data-testid="ai-test" @click="testConnection" />
+      </div>
+      <div v-if="testResult" :class="['test-result', testResult.success ? 'ok' : 'fail']" data-testid="ai-test-result">
+        <i :class="testResult.success ? 'pi pi-check-circle' : 'pi pi-times-circle'" aria-hidden="true" />
+        <span v-if="testResult.success">{{ t('ai.testOk', { model: testResult.model, ms: testResult.latencyMs }) }}</span>
+        <span v-else>{{ testResult.error }}</span>
+      </div>
     </form>
 
     <section v-if="index" class="usage" :aria-label="t('ai.index.title')" data-testid="ai-index">
       <h2>{{ t('ai.index.title') }}</h2>
       <p>{{ t('ai.index.summary', { pages: index.pages, chunks: index.chunks, embedded: index.embeddedChunks }) }}</p>
+      <p v-if="index.tasks > 0 || index.tasksToIndex > 0 || index.taskChunks > 0" class="muted">
+        {{ t('ai.index.tasksSummary', { tasks: index.tasks, chunks: index.taskChunks, embedded: index.embeddedTaskChunks }) }}
+        <template v-if="index.tasksToIndex > 0"> · {{ t('ai.index.tasksPending', { n: index.tasksToIndex }) }}</template>
+      </p>
       <p class="muted">{{ index.embeddingsOn ? t('ai.index.hybrid', { model: index.embeddingModel }) : t('ai.index.keywordOnly') }}<template v-if="index.pagesToIndex > 0"> · {{ t('ai.index.pending', { n: index.pagesToIndex }) }}</template></p>
       <p v-if="index.lastIndexedAt" class="muted small">{{ t('ai.index.last', { time: formatDate(index.lastIndexedAt, localeStore.locale, { dateStyle: 'medium', timeStyle: 'short' }) }) }}</p>
+      <p v-if="index.lastTaskIndexedAt" class="muted small">{{ t('ai.index.tasksLast', { time: formatDate(index.lastTaskIndexedAt, localeStore.locale, { dateStyle: 'medium', timeStyle: 'short' }) }) }}</p>
       <div class="idx-actions">
         <Button size="small" outlined icon="pi pi-refresh" :label="t('ai.index.run')" :loading="indexing" data-testid="index-run" @click="runIndex(false)" />
         <Button size="small" text severity="secondary" icon="pi pi-replay" :label="t('ai.index.rebuild')" :loading="indexing" data-testid="index-rebuild" @click="runIndex(true)" />
@@ -147,7 +179,13 @@ h2 { margin: 0; font-size: 1.1rem; }
 .form { display: grid; gap: var(--raavi-space-2); }
 .form input:not([type='checkbox']) { font: inherit; padding: 0.4rem; }
 .check { display: flex; gap: 0.5rem; align-items: center; }
-.warn { color: var(--raavi-danger, #b91c1c); margin: 0; }
+.warn { color: var(--raavi-danger); margin: 0; }
+.warn-box { border: 1px solid color-mix(in srgb, var(--raavi-danger) 40%, var(--raavi-border)); border-radius: var(--raavi-radius-sm); padding: var(--raavi-space-3); background: color-mix(in srgb, var(--raavi-danger) 6%, var(--raavi-surface)); display: grid; gap: var(--raavi-space-1); }
+.code-hint { background: var(--raavi-surface-raised); border: 1px solid var(--raavi-border); border-radius: var(--raavi-radius-sm); padding: var(--raavi-space-2) var(--raavi-space-3); font-size: 0.8rem; overflow-x: auto; margin: 0; direction: ltr; }
+.btn-row { display: flex; gap: var(--raavi-space-2); flex-wrap: wrap; }
+.test-result { display: flex; align-items: center; gap: var(--raavi-space-2); padding: var(--raavi-space-2) var(--raavi-space-3); border-radius: var(--raavi-radius-sm); font-size: 0.9rem; }
+.test-result.ok { background: color-mix(in srgb, var(--raavi-success) 10%, var(--raavi-surface)); color: var(--raavi-success); border: 1px solid color-mix(in srgb, var(--raavi-success) 40%, var(--raavi-border)); }
+.test-result.fail { background: color-mix(in srgb, var(--raavi-danger) 10%, var(--raavi-surface)); color: var(--raavi-danger); border: 1px solid color-mix(in srgb, var(--raavi-danger) 40%, var(--raavi-border)); }
 .muted { color: var(--raavi-text-muted); margin: 0; }
 .top { margin: 0; padding-inline-start: 1.2rem; }
 .idx-actions { display: flex; gap: var(--raavi-space-2); flex-wrap: wrap; }

@@ -15,8 +15,9 @@ public sealed class ApprovalDomainTests
 
     private static (ApprovalRequest Request, List<ApprovalAssignment> Slots) Make(ApprovalMode mode, int approvers = 2)
     {
-        var request = ApprovalRequest.Create(Guid.NewGuid(), Guid.NewGuid(), 3, "please", mode, null, Guid.NewGuid(), Now);
-        return (request, Enumerable.Range(0, approvers).Select(_ => ApprovalAssignment.Create(request.Id, Guid.NewGuid())).ToList());
+        var ids = Enumerable.Range(0, approvers).Select(_ => Guid.NewGuid()).ToList();
+        var request = ApprovalRequest.Create(Guid.NewGuid(), Guid.NewGuid(), 3, "please", [new ApprovalStepDefinition(mode, ids, [])], null, Guid.NewGuid(), Now);
+        return (request, ids.Select(id => ApprovalAssignment.Create(request.Id, 0, id)).ToList());
     }
 
     private static string Code(Action a) => Assert.Throws<DomainException>(a).Code;
@@ -26,22 +27,21 @@ public sealed class ApprovalDomainTests
     {
         var (all, slots) = Make(ApprovalMode.All);
         slots[0].Decide(ApprovalDecision.Approved, null, Now);
-        Assert.False(all.Resolve(slots, Now));
+        Assert.Equal(ApprovalResolveOutcome.StillPending, all.ResolveStep(slots, 0, Now).Outcome);
         Assert.Equal(ApprovalStatus.Pending, all.Status);
         slots[1].Decide(ApprovalDecision.Approved, "ok", Now);
-        Assert.True(all.Resolve(slots, Now));
+        Assert.Equal(ApprovalResolveOutcome.Finished, all.ResolveStep(slots, 0, Now).Outcome);
         Assert.Equal((ApprovalStatus.Approved, 3), (all.Status, all.Revision)); // every decision bumps the concurrency token
-        Assert.False(all.Resolve(slots, Now)); // final: nothing changes any more
 
         var (any, anySlots) = Make(ApprovalMode.Any, 3);
         anySlots[1].Decide(ApprovalDecision.Approved, null, Now);
-        Assert.True(any.Resolve(anySlots, Now));
+        Assert.Equal(ApprovalResolveOutcome.Finished, any.ResolveStep(anySlots, 0, Now).Outcome);
         Assert.Equal(ApprovalStatus.Approved, any.Status);
 
         var (rejected, rejSlots) = Make(ApprovalMode.Any, 3);
         rejSlots[0].Decide(ApprovalDecision.Approved, null, Now);
         rejSlots[2].Decide(ApprovalDecision.Rejected, "no", Now);
-        Assert.True(rejected.Resolve(rejSlots, Now));
+        Assert.Equal(ApprovalResolveOutcome.Finished, rejected.ResolveStep(rejSlots, 0, Now).Outcome);
         Assert.Equal(ApprovalStatus.Rejected, rejected.Status); // a rejection wins even over an approval in mode Any
 
         var (cancelled, _) = Make(ApprovalMode.All);
@@ -53,15 +53,18 @@ public sealed class ApprovalDomainTests
     [Fact]
     public void Inputs_are_validated()
     {
-        Assert.Equal("approval.note_invalid", Code(() => ApprovalRequest.Create(Guid.NewGuid(), Guid.NewGuid(), 1, new string('n', 501), ApprovalMode.All, null, Guid.NewGuid(), Now)));
-        Assert.Equal("approval.mode_invalid", Code(() => ApprovalRequest.Create(Guid.NewGuid(), Guid.NewGuid(), 1, null, (ApprovalMode)9, null, Guid.NewGuid(), Now)));
-        Assert.Equal("approval.due_invalid", Code(() => ApprovalRequest.Create(Guid.NewGuid(), Guid.NewGuid(), 1, null, ApprovalMode.All, Now.AddMinutes(-1), Guid.NewGuid(), Now)));
-        Assert.Equal("approval.due_invalid", Code(() => ApprovalRequest.Create(Guid.NewGuid(), Guid.NewGuid(), 1, null, ApprovalMode.All, Now.AddYears(2), Guid.NewGuid(), Now)));
-        var due = ApprovalRequest.Create(Guid.NewGuid(), Guid.NewGuid(), 1, null, ApprovalMode.All, Now.AddDays(1), Guid.NewGuid(), Now);
+        static ApprovalRequest Mk(string? note, ApprovalMode mode, DateTimeOffset? due) =>
+            ApprovalRequest.Create(Guid.NewGuid(), Guid.NewGuid(), 1, note, [new ApprovalStepDefinition(mode, [Guid.NewGuid()], [])], due, Guid.NewGuid(), Now);
+
+        Assert.Equal("approval.note_invalid", Code(() => Mk(new string('n', 501), ApprovalMode.All, null)));
+        Assert.Equal("approval.mode_invalid", Code(() => ApprovalRequest.Create(Guid.NewGuid(), Guid.NewGuid(), 1, null, [new ApprovalStepDefinition((ApprovalMode)9, [Guid.NewGuid()], [])], null, Guid.NewGuid(), Now)));
+        Assert.Equal("approval.due_invalid", Code(() => Mk(null, ApprovalMode.All, Now.AddMinutes(-1))));
+        Assert.Equal("approval.due_invalid", Code(() => Mk(null, ApprovalMode.All, Now.AddYears(2))));
+        var due = Mk(null, ApprovalMode.All, Now.AddDays(1));
         Assert.False(due.IsOverdue(Now));
         Assert.True(due.IsOverdue(Now.AddDays(2)));
 
-        var slot = ApprovalAssignment.Create(Guid.NewGuid(), Guid.NewGuid());
+        var slot = ApprovalAssignment.Create(Guid.NewGuid(), 0, Guid.NewGuid());
         Assert.Equal("approval.decision_invalid", Code(() => slot.Decide(ApprovalDecision.Pending, null, Now)));
         Assert.Equal("approval.comment_required", Code(() => slot.Decide(ApprovalDecision.Rejected, "  ", Now)));
         Assert.Equal("approval.comment_invalid", Code(() => slot.Decide(ApprovalDecision.Approved, new string('c', 1001), Now)));
@@ -257,5 +260,39 @@ public sealed class ApprovalTests(SqlServerFixture fx)
             using var decide = await who.PostAsync($"api/v1/approvals/{id}/decision", new { decision = "Approved" });
             Assert.Equal(HttpStatusCode.NotFound, decide.StatusCode);
         }
+    }
+
+    [Fact]
+    public async Task Sequential_chain_advances_steps_before_the_request_is_approved()
+    {
+        var (tenant, admin, _) = await _kit.Identity.TenantWithAdminAsync();
+        var (a, _, aId) = await _kit.Identity.AddMemberAsync(tenant, admin);
+        var (b, _, bId) = await _kit.Identity.AddMemberAsync(tenant, admin);
+        var key = (await CreateSpaceAsync(admin)).GetProperty("key").GetString()!;
+        var page = Id(await CreatePageAsync(admin, key, "Rollout plan"));
+
+        var created = await RequestAsync(admin, page, new
+        {
+            steps = new object[]
+            {
+                new { mode = "Any", userIds = new[] { aId } },
+                new { mode = "All", userIds = new[] { bId } },
+            },
+        });
+        var id = created.GetProperty("id").GetGuid();
+        Assert.Equal(("Sequential", 0), (created.GetProperty("flowKind").GetString(), created.GetProperty("currentStepIndex").GetInt32()));
+        await _kit.DispatchOutboxAsync();
+        Assert.Single(await InboxAsync(a));
+        Assert.Empty(await InboxAsync(b));
+
+        var afterA = await DecideAsync(a, id, "Approved");
+        Assert.Equal("Pending", afterA.GetProperty("status").GetString());
+        Assert.Equal(1, afterA.GetProperty("currentStepIndex").GetInt32());
+        await _kit.DispatchOutboxAsync();
+        Assert.Empty(await InboxAsync(a));
+        Assert.Single(await InboxAsync(b));
+
+        var done = await DecideAsync(b, id, "Approved");
+        Assert.Equal("Approved", done.GetProperty("status").GetString());
     }
 }

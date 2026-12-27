@@ -196,7 +196,7 @@ internal sealed class WorkersHealthCheck(IConfiguration configuration) : SqlProb
             }
 
             var age = DateTime.UtcNow - DateTime.SpecifyKind(beat.Value, DateTimeKind.Utc);
-            return age > TimeSpan.FromMinutes(2)
+            return age > WorkersStatus.Alive
                 ? HealthCheckResult.Degraded("The worker has not reported for " + (int)age.TotalMinutes + " minutes.")
                 : HealthCheckResult.Healthy("The worker is running.");
         }

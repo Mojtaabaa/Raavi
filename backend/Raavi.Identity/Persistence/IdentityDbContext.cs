@@ -47,6 +47,10 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
     public DbSet<UserTenantMembership> MembershipIndex => Set<UserTenantMembership>();
 
+    public DbSet<PersonalAccessToken> PersonalAccessTokens => Set<PersonalAccessToken>();
+
+    public DbSet<McpOAuthClient> McpOAuthClients => Set<McpOAuthClient>();
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         SyncMembershipIndex();
@@ -226,6 +230,8 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             b.Property(x => x.ExternalKey).HasMaxLength(256);
             b.HasAlternateKey(x => new { x.TenantId, x.Id });
             b.HasIndex(x => new { x.TenantId, x.NormalizedName }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.ParentGroupId });
+            b.HasOne<TenantGroup>().WithMany().HasForeignKey(x => new { x.TenantId, x.ParentGroupId }).HasPrincipalKey(g => new { g.TenantId, g.Id }).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<TenantGroupMember>(b =>
@@ -280,6 +286,31 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             ConfigureEvent(b);
             b.HasIndex(x => new { x.TenantId, x.OccurredAt }).IsClustered();
         });
+
+        modelBuilder.Entity<PersonalAccessToken>(b =>
+        {
+            b.ToTable("PersonalAccessTokens");
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.TokenHash).HasMaxLength(64).IsUnicode(false);
+            b.Property(x => x.Name).HasMaxLength(PersonalAccessToken.MaxNameLength);
+            b.HasIndex(x => x.TokenHash).IsUnique();
+            b.HasIndex(x => new { x.UserId, x.TenantId });
+            b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<McpOAuthClient>(b =>
+        {
+            b.ToTable("McpOAuthClients");
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.ClientId).HasMaxLength(McpOAuthClient.MaxClientIdLength).IsUnicode(false);
+            b.Property(x => x.DisplayName).HasMaxLength(McpOAuthClient.MaxDisplayNameLength);
+            b.Property(x => x.OpenIddictApplicationId).HasMaxLength(450);
+            b.Property(x => x.RedirectUrisJson).HasMaxLength(McpOAuthClient.MaxRedirectUrisJsonLength);
+            b.Property(x => x.AllowedScopesJson).HasMaxLength(McpOAuthClient.MaxScopesJsonLength);
+            b.HasIndex(x => x.ClientId).IsUnique();
+        });
+
+        modelBuilder.UseOpenIddict();
 
         base.OnModelCreating(modelBuilder);
     }

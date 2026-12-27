@@ -43,6 +43,7 @@ public static class ApiFoundationExtensions
 
         app.UseMiddleware<CorrelationIdMiddleware>();
         app.UseExceptionHandler();
+        app.UseMiddleware<ServerErrorLoggingMiddleware>();
         app.UseStatusCodePages();
         if (!app.Environment.IsDevelopment())
         {

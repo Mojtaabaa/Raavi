@@ -16,7 +16,8 @@ namespace Raavi.Infrastructure.Http;
 /// </summary>
 public static class WorkersStatus
 {
-    public static readonly TimeSpan Alive = TimeSpan.FromMinutes(2);
+    /// <summary>Hangfire heartbeats ~30s apart; allow extra slack when SQL is busy (e.g. heavy calendar loads).</summary>
+    public static readonly TimeSpan Alive = TimeSpan.FromMinutes(3);
 
     public sealed record ServerInfo(string Name, DateTimeOffset? StartedAt, DateTimeOffset LastHeartbeat, int Workers, bool Alive);
 
@@ -71,7 +72,10 @@ public static class WorkersStatus
         }
 
         var last = servers.Count == 0 ? (DateTimeOffset?)null : servers.Max(x => x.LastHeartbeat);
-        var state = servers.Any(x => x.Alive) ? "Running" : servers.Count == 0 ? "NeverStarted" : "Stopped";
+        var processing = jobs.GetValueOrDefault("Processing");
+        var state = servers.Any(x => x.Alive) || processing > 0
+            ? "Running"
+            : servers.Count == 0 ? "NeverStarted" : "Stopped";
         return new Report(state, now, last, servers, jobs);
     }
 

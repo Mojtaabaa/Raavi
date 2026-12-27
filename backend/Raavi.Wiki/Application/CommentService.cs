@@ -56,7 +56,7 @@ public static class CommentErrors
 /// author, page editors and space administrators resolve. Every change that should notify someone writes an outbox
 /// event in the same transaction — recipients are computed (and their access re-checked) by <see cref="NotificationFanOut"/>.
 /// </summary>
-public sealed class CommentService(WikiDbContext db, PageService pages, IPrincipalDirectory directory, ICurrentUser current, IClock clock)
+public sealed class CommentService(WikiDbContext db, PageService pages, IPrincipalDirectory directory, ICurrentUser current, IClock clock, WikiPageSearchIndexService searchIndex)
 {
     public const int MaxCommentsPerPage = 2000;
 
@@ -96,6 +96,7 @@ public sealed class CommentService(WikiDbContext db, PageService pages, IPrincip
         await AutoWatchAsync(node.Id, current.UserId, now, ct).ConfigureAwait(false);
         await PublishAsync(CommentEventTypes.Created, loaded.Value, comment, body, now, ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await searchIndex.RefreshAsync(node.Id, ct).ConfigureAwait(false);
         var thread = await ToThreadsAsync(loaded.Value, [comment], [comment], ct).ConfigureAwait(false);
         return Result<ThreadDto>.Success(thread[0]);
     }
@@ -122,6 +123,7 @@ public sealed class CommentService(WikiDbContext db, PageService pages, IPrincip
         await AutoWatchAsync(loaded.Node.Id, current.UserId, now, ct).ConfigureAwait(false);
         await PublishAsync(CommentEventTypes.Created, loaded, reply, body, now, ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await searchIndex.RefreshAsync(loaded.Node.Id, ct).ConfigureAwait(false);
         return Result<CommentDto>.Success((await ToDtosAsync(loaded, [reply], ct).ConfigureAwait(false))[0]);
     }
 
@@ -147,6 +149,7 @@ public sealed class CommentService(WikiDbContext db, PageService pages, IPrincip
 
         comment.Edit(RaaviDocument.Parse(request.Body), clock.UtcNow);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await searchIndex.RefreshAsync(loaded.Node.Id, ct).ConfigureAwait(false);
         return Result<CommentDto>.Success((await ToDtosAsync(loaded, [comment], ct).ConfigureAwait(false))[0]);
     }
 
@@ -167,6 +170,7 @@ public sealed class CommentService(WikiDbContext db, PageService pages, IPrincip
 
         comment.Delete(current.UserId, clock.UtcNow);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await searchIndex.RefreshAsync(loaded.Node.Id, ct).ConfigureAwait(false);
         return Result.Success();
     }
 

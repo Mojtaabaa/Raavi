@@ -24,7 +24,7 @@ const body = {
   ] },
 }
 const page = {
-  id: 'p1', spaceId: 's1', spaceKey: 'ENG', spaceName: 'Engineering', parentId: null, contentType: 'page', title: 'Index', slug: 'index', status: 'Current', body, version: 2, labels: [], breadcrumbs: [],
+  id: 'p1', spaceId: 's1', spaceKey: 'ENG', spaceName: 'Engineering', parentId: null, contentType: 'page', title: 'Index', slug: 'index', status: 'Current', body, version: 2, publishedChangeSummary: null, labels: [], breadcrumbs: [],
   isRestricted: false, createdBy: 'u1', createdByName: 'Sara', createdAt: '2026-11-07T08:00:00Z', updatedBy: 'u1', updatedByName: 'Sara', updatedAt: '2026-11-07T08:00:00Z', revision: 2, rights,
   publishedAt: null, hasDraft: false, draftUpdatedAt: null, scheduledPublishAt: null, pendingApproval: false, requirePublishApproval: false,
 }
@@ -71,7 +71,7 @@ describe('dynamic lists in pages (children, content by label)', () => {
   it('lists the child pages and the pages with the labels, deduplicated, filtered to the space and capped', async () => {
     const f = fakeFetch({
       ...base,
-      'GET /api/v1/spaces/ENG/tree': () => json([{ id: 'c1', parentId: 'p1', contentType: 'page', title: 'Child one', slug: 'child-one', position: 0, hasChildren: false }, { id: 'c2', parentId: 'p1', contentType: 'page', title: 'Child two', slug: 'child-two', position: 1, hasChildren: false }]),
+      'GET /api/v1/spaces/ENG/tree': () => json([{ id: 'c1', parentId: 'p1', contentType: 'page', title: 'Child one', slug: 'child-one', position: 0, hasChildren: false, revision: 1 }, { id: 'c2', parentId: 'p1', contentType: 'page', title: 'Child two', slug: 'child-two', position: 1, hasChildren: false, revision: 1 }]),
       'GET /api/v1/labels/howto/content': () => json([item('a', 'Beta'), item('b', 'Alpha'), item('x', 'Elsewhere', 'OPS')]),
       'GET /api/v1/labels/runbook/content': () => json([item('b', 'Alpha'), item('c', 'Gamma'), item('d', 'Delta')]),
     })

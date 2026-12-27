@@ -1,0 +1,264 @@
+{
+  "runAt": "2026-11-28T06:19:43.368Z",
+  "sdkVersion": "1.32.2",
+  "verificationModes": {
+    "mockIntegration": true,
+    "localHttpIntegration": true,
+    "liveTenant": "not_tested"
+  },
+  "protocolNote": "MCP SDK — JSON-RPC over stdio or Streamable HTTP (stateless POST /mcp in Raavi host)",
+  "sections": {
+    "protocol_stdio": [
+      {
+        "name": "initialize/serverVersion",
+        "ok": true,
+        "detail": "{\"name\":\"raavi-mcp\",\"version\":\"0.1.0\"}"
+      },
+      {
+        "name": "tools/list",
+        "ok": true,
+        "detail": "count=9 profile=KnowledgeReader"
+      },
+      {
+        "name": "resources/list",
+        "ok": true,
+        "detail": "count=0"
+      },
+      {
+        "name": "resources/templates",
+        "ok": true,
+        "detail": "count=2"
+      },
+      {
+        "name": "resources/read_valid_space",
+        "ok": true,
+        "detail": "space resource"
+      },
+      {
+        "name": "resources/read_private_space",
+        "ok": true,
+        "detail": "rejected"
+      },
+      {
+        "name": "resources/read_invalid_space_uri",
+        "ok": true,
+        "detail": "rejected"
+      },
+      {
+        "name": "resources/read_private_page_text",
+        "ok": true,
+        "detail": "rejected"
+      },
+      {
+        "name": "resources/read_malformed_page_uri",
+        "ok": true,
+        "detail": "rejected"
+      },
+      {
+        "name": "prompts/list",
+        "ok": true,
+        "detail": "unsupported (deferred Prompt Hub)"
+      },
+      {
+        "name": "initialize/serverVersion",
+        "ok": true,
+        "detail": "{\"name\":\"raavi-mcp\",\"version\":\"0.1.0\"}"
+      },
+      {
+        "name": "tools/list",
+        "ok": true,
+        "detail": "count=0 profile=ProjectManager"
+      },
+      {
+        "name": "resources/list",
+        "ok": true,
+        "detail": "count=0"
+      },
+      {
+        "name": "resources/templates",
+        "ok": true,
+        "detail": "count=2"
+      },
+      {
+        "name": "resources/read_valid_space",
+        "ok": true,
+        "detail": "space resource"
+      },
+      {
+        "name": "resources/read_private_space",
+        "ok": true,
+        "detail": "rejected"
+      },
+      {
+        "name": "resources/read_invalid_space_uri",
+        "ok": true,
+        "detail": "rejected"
+      },
+      {
+        "name": "resources/read_private_page_text",
+        "ok": true,
+        "detail": "rejected"
+      },
+      {
+        "name": "resources/read_malformed_page_uri",
+        "ok": true,
+        "detail": "rejected"
+      },
+      {
+        "name": "prompts/list",
+        "ok": true,
+        "detail": "unsupported (deferred Prompt Hub)"
+      }
+    ],
+    "tools_stdio": [
+      {
+        "name": "search_pages",
+        "ok": true,
+        "detail": "len=183"
+      },
+      {
+        "name": "ask_raavi",
+        "ok": true,
+        "detail": "len=78"
+      },
+      {
+        "name": "get_page",
+        "ok": true,
+        "detail": "len=263"
+      },
+      {
+        "name": "get_page_summary",
+        "ok": true,
+        "detail": "len=68"
+      },
+      {
+        "name": "get_space_info",
+        "ok": true,
+        "detail": "len=121"
+      },
+      {
+        "name": "get_page_tree",
+        "ok": true,
+        "detail": "len=154"
+      },
+      {
+        "name": "get_related_pages",
+        "ok": true,
+        "detail": "len=35"
+      },
+      {
+        "name": "get_page_history",
+        "ok": true,
+        "detail": "len=69"
+      },
+      {
+        "name": "compare_page_versions",
+        "ok": true,
+        "detail": "len=56"
+      }
+    ],
+    "security": [
+      {
+        "name": "token_not_in_stdio_stderr",
+        "ok": true,
+        "detail": "ok"
+      },
+      {
+        "name": "token_not_in_stdio_stderr",
+        "ok": true,
+        "detail": "ok"
+      },
+      {
+        "name": "invalid_pat",
+        "ok": true,
+        "detail": "[AUTHENTICATION_REQUIRED] Invalid or expired token."
+      },
+      {
+        "name": "expired_pat",
+        "ok": true,
+        "detail": "[AUTHENTICATION_REQUIRED] Invalid or expired token."
+      },
+      {
+        "name": "revoked_pat",
+        "ok": true,
+        "detail": "[AUTHENTICATION_REQUIRED] Invalid or expired token."
+      },
+      {
+        "name": "private_page_404",
+        "ok": true,
+        "detail": "[RESOURCE_NOT_FOUND] Not found"
+      },
+      {
+        "name": "cross_tenant_page_404",
+        "ok": true,
+        "detail": "[RESOURCE_NOT_FOUND] Not found"
+      },
+      {
+        "name": "disabled_profile_no_tools",
+        "ok": true,
+        "detail": "count=0"
+      },
+      {
+        "name": "profile_cannot_invoke_unregistered_tool",
+        "ok": true,
+        "detail": "MCP error -32602: Tool get_page not found"
+      },
+      {
+        "name": "nonexistent_tool",
+        "ok": true,
+        "detail": "MCP error -32602: Tool nonexistent_tool not found"
+      },
+      {
+        "name": "http_mcp_no_bearer",
+        "ok": true,
+        "detail": "status=401"
+      },
+      {
+        "name": "token_not_in_http_stderr",
+        "ok": true,
+        "detail": "ok"
+      }
+    ],
+    "protocol_http": [
+      {
+        "name": "startup",
+        "ok": true,
+        "detail": "port=30889"
+      },
+      {
+        "name": "health",
+        "ok": true,
+        "detail": "status=200"
+      },
+      {
+        "name": "tools/list",
+        "ok": true,
+        "detail": "count=9"
+      },
+      {
+        "name": "tools/call",
+        "ok": true,
+        "detail": "{\n  \"success\": true,\n  \"data\": {\n    \"key\": \"DEMO\",\n    \"name\": \"Demo\",\n    \"rig"
+      },
+      {
+        "name": "shutdown",
+        "ok": true,
+        "detail": "exit=null"
+      }
+    ],
+    "stability": [
+      {
+        "name": "concurrent_5_stdio",
+        "ok": true,
+        "detail": "ms=138,127,108,94,111"
+      }
+    ],
+    "live_tenant": [
+      {
+        "name": "status",
+        "ok": true,
+        "detail": "Not Tested — set RAAVI_VERIFY_BASE_URL and RAAVI_VERIFY_PAT for live tenant verification"
+      }
+    ]
+  }
+}

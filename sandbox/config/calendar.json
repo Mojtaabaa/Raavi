@@ -1,0 +1,20 @@
+{
+  "Raavi": {
+    "Calendar": {
+      "Templar": {
+        "Enabled": false,
+        "BaseUrl": "",
+        "ApiKey": ""
+      },
+      "Google": {
+        "ClientId": "",
+        "ClientSecret": ""
+      },
+      "Outlook": {
+        "ClientId": "",
+        "ClientSecret": "",
+        "TenantId": "common"
+      }
+    }
+  }
+}

@@ -19,7 +19,16 @@ import { fakeFetch, json, problem, type Handler } from './support/fakeApi'
 
 const tenantCtx = {
   kind: 'tenant',
-  tenant: { slug: 'acme', displayName: { fa: 'اکمی', en: 'Acme' }, defaultLocale: 'en', timeZone: 'UTC', calendar: 'gregorian', branding: { primaryColor: null, secondaryColor: null, welcomeMessageFa: null, welcomeMessageEn: null } },
+  tenant: {
+    slug: 'acme',
+    displayName: { fa: 'اکمی', en: 'Acme' },
+    defaultLocale: 'en',
+    timeZone: 'UTC',
+    calendar: 'gregorian',
+    branding: { primaryColor: null, secondaryColor: null, welcomeMessageFa: null, welcomeMessageEn: null },
+    features: {},
+    presentation: { pageBodyExtraClass: null, pageBodyDirection: 'auto', pageBodyExtraCss: null, googleAnalyticsMeasurementId: null },
+  },
 }
 const me = { id: 'u1', displayName: 'Sara', email: 's@x.io', preferredLocale: 'en', hostKind: 'tenant', isTenantAdministrator: false, isSystemAdministrator: false, provider: 'local' }
 const space = {
@@ -30,9 +39,14 @@ const space = {
 const rights = { canEdit: false, canCreateChild: false, canMove: false, canArchive: false, canDelete: false, canRestrict: false, canPublish: false, canApprove: false, canComment: false, canModerateComments: false }
 const page: Page = {
   id: 'p1', spaceId: 's1', spaceKey: 'ENG', spaceName: 'Engineering', parentId: 'a', contentType: 'page', title: 'Runbook', slug: 'runbook', status: 'Current',
-  body: textToDoc('<script>alert(1)</script>\nSecond line'), version: 3, labels: ['ops'], breadcrumbs: [{ id: 'a', title: 'Operations', contentType: 'page' }],
+  body: textToDoc('<script>alert(1)</script>\nSecond line'), version: 3, publishedChangeSummary: null, labels: ['ops'], breadcrumbs: [{ id: 'a', title: 'Operations', contentType: 'page' }],
   isRestricted: true, createdBy: 'u1', createdByName: 'Sara', createdAt: '2026-11-07T08:00:00Z', updatedBy: 'u1', updatedByName: 'Sara', updatedAt: '2026-11-07T08:00:00Z',
   revision: 3, rights, publishedAt: '2026-11-07T08:00:00Z', hasDraft: false, draftUpdatedAt: null, scheduledPublishAt: null, pendingApproval: false, requirePublishApproval: false,
+  governance: null,
+  showPageGovernance: true,
+  showPageRelationships: true,
+  showPageRelatedTasks: true,
+  showPageApprovals: true,
 }
 
 function withETag(body: unknown, etag: string): Response {
@@ -49,6 +63,7 @@ async function mountAt(path: string, routes: Record<string, Handler>) {
     'GET /api/v1/auth/antiforgery': () => json({ token: 'xsrf' }),
     'GET /api/v1/spaces/ENG': () => withETag(space, '"r1"'),
     'GET /api/v1/spaces/ENG/tree': () => json([]),
+    'GET /api/v1/spaces/ENG/shortcuts': () => json([]),
     ...routes,
   })
   vi.stubGlobal('fetch', f.fn)
@@ -126,6 +141,51 @@ describe('wiki views', () => {
     vi.unstubAllGlobals()
   })
 
+  it('loads the draft editor after create when reusing PageEditView on the same component instance', async () => {
+    const created = {
+      ...page,
+      id: 'p-new',
+      title: 'New page',
+      status: 'Draft',
+      rights: { ...rights, canEdit: true, canPublish: true, canCreateChild: true },
+    }
+    const draft = {
+      contentId: 'p-new',
+      exists: false,
+      title: 'New page',
+      body: { schema: 'raavi.doc', schemaVersion: SCHEMA_VERSION, doc: { type: 'doc', content: [{ type: 'paragraph' }] } },
+      baseVersion: 0,
+      publishedVersion: 0,
+      isStale: false,
+      revision: 0,
+      updatedByName: null,
+      updatedAt: null,
+      contributors: [],
+      scheduledPublishAt: null,
+      scheduledByName: null,
+      pendingRequest: null,
+    }
+    const { wrapper, router } = await mountAt('/spaces/ENG/create', {
+      'GET /api/v1/spaces/ENG/templates': () => json([]),
+      'GET /api/v1/spaces/ENG/confluence-import': () => json(null),
+      'GET /api/v1/spaces/ENG/shortcuts': () => json([]),
+      'GET /api/v1/notifications/unread-count': () => json({ count: 0 }),
+      'GET /api/v1/collaboration/config': () => json({ enabled: false }),
+      'GET /api/v1/content/p-new': () => withETag(created, '"r1"'),
+      'GET /api/v1/content/p-new/draft': () => withETag(draft, '"r0"'),
+      'GET /api/v1/editor/schema': () => json({ schema: 'raavi.doc', schemaVersion: SCHEMA_VERSION, maxBytes: 5242880, extensions: manifests.map((m) => ({ id: m.id, name: m.name, version: m.version, kind: m.kind, insertable: true })) }),
+      'GET /api/v1/editor/link-rewrites': () => json([]),
+    })
+    expect(wrapper.find('form.editor-page').exists()).toBe(true)
+    expect(wrapper.findComponent(RaaviEditor).exists()).toBe(false)
+    // Same component instance as after "create draft" → page-edit (Vue reuses the view).
+    await router.replace({ name: 'page-edit', params: { key: 'ENG', id: 'p-new' } })
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.findComponent(RaaviEditor).exists()).toBe(true)
+    expect(wrapper.find('[data-testid="document-body"]').exists()).toBe(true)
+  })
+
   it('autosaves the shared draft with If-Match and reports a concurrent change instead of overwriting it', async () => {
     const editable = { ...page, rights: { ...rights, canEdit: true, canPublish: true } }
     const draft = { contentId: 'p1', exists: true, title: 'Runbook', body: page.body, baseVersion: 3, publishedVersion: 3, isStale: false, revision: 2, updatedByName: 'Sara', updatedAt: '2026-11-07T08:00:00Z', contributors: ['Sara'], scheduledPublishAt: null, scheduledByName: null, pendingRequest: null }
@@ -137,7 +197,7 @@ describe('wiki views', () => {
       'GET /api/v1/editor/link-rewrites': () => json([{ prefix: 'vianna', baseUrl: 'https://svn.viannacloud.ir' }]),
     })
     await new Promise((r) => setTimeout(r, 400)) // the editor's initial normalisation is not a user change
-    const editor = wrapper.findComponent(RaaviEditor).vm.editor as Editor
+    const editor = wrapper.findComponent(RaaviEditor).vm.editor as unknown as Editor
     expect(editor.isEditable).toBe(true)
     editor.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'changed text' }] }] }, { emitUpdate: true })
     await new Promise((r) => setTimeout(r, 1700)) // autosave debounce
@@ -192,7 +252,12 @@ describe('wiki views', () => {
     const { wrapper, calls } = await mountAt('/spaces', {
       'GET /api/v1/spaces-capabilities': () => json({ canCreateSpaces: false }),
       'GET /api/v1/spaces': () => json([]),
-      'GET /api/v1/quick-find': () => json({ spaces: [], content: [{ id: 'p1', contentType: 'page', title: 'Runbook', slug: 'runbook', spaceId: 's1', spaceKey: 'ENG', spaceName: 'Engineering', updatedAt: '2026-11-07T08:00:00Z' }] }),
+      'GET /api/v1/quick-find': () =>
+        json({
+          spaces: [],
+          content: [{ id: 'p1', contentType: 'page', title: 'Runbook', slug: 'runbook', spaceId: 's1', spaceKey: 'ENG', spaceName: 'Engineering', updatedAt: '2026-11-07T08:00:00Z' }],
+          tasks: [],
+        }),
     })
     expect(wrapper.find('[data-testid="quick-find"]').exists()).toBe(true)
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))

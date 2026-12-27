@@ -82,6 +82,9 @@ public sealed class TenantGroup : Entity, ITenantOwned
 
     public DateTimeOffset CreatedAt { get; private set; }
 
+    /// <summary>Parent group for nested membership (ADR-012). Null = top-level.</summary>
+    public Guid? ParentGroupId { get; private set; }
+
     /// <summary>Group mirrored from an external provider (key = "{providerId}:{externalGroup}"). Membership is synchronized at each sign-in.</summary>
     public static TenantGroup CreateExternal(string name, string externalKey, DateTimeOffset now)
     {
@@ -115,6 +118,21 @@ public sealed class TenantGroup : Entity, ITenantOwned
         Name = n;
         NormalizedName = n.ToUpperInvariant();
         Description = string.IsNullOrEmpty(d) ? null : d;
+    }
+
+    public void SetParent(Guid? parentGroupId)
+    {
+        if (Source == GroupSource.External)
+        {
+            throw new DomainException("group.external_parent", "External groups cannot be nested.");
+        }
+
+        if (parentGroupId == Id)
+        {
+            throw new DomainException("group.parent_self", "A group cannot be its own parent.");
+        }
+
+        ParentGroupId = parentGroupId;
     }
 }
 

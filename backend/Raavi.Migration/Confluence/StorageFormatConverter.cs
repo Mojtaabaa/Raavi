@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -11,6 +12,11 @@ public enum ReferenceKind
     Page = 1,
     Attachment = 2,
     User = 3,
+    ExternalImage = 4,
+    Issue = 5,
+
+    /// <summary>Image (or link) that references another page's attachment — copied onto the importing page during the job.</summary>
+    OtherPageAttachment = 6,
 }
 
 /// <summary>A reference found in the source body that is resolved in the link pass (CONFLUENCE_MIGRATION.md §2.7).</summary>
@@ -89,6 +95,7 @@ public static partial class StorageFormatConverter
         }
 
         var doc = new JsonObject { ["type"] = "doc", ["content"] = new JsonArray([.. state.Blocks]) };
+        PruneGhostListItems(doc);
         return new StorageConversion(doc, state.Warnings, state.References, state.Unsupported);
     }
 
@@ -182,7 +189,7 @@ public static partial class StorageFormatConverter
         return n.NamespaceName.Length == 0 && n.LocalName is "p" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" or "ul" or "ol" or "blockquote" or "pre" or "hr" or "table" or "div" or "fieldset";
     }
 
-    private static readonly HashSet<string> InlineMacros = new(StringComparer.OrdinalIgnoreCase) { "status", "anchor" };
+    private static readonly HashSet<string> InlineMacros = new(StringComparer.OrdinalIgnoreCase) { "status", "anchor", "color", "colour", "mention" };
 
     private static List<JsonNode> Block(XElement e, State state)
     {
@@ -194,7 +201,7 @@ public static partial class StorageFormatConverter
                 "layout" or "layout-section" or "layout-cell" or "rich-text-body" => Blocks(e.Nodes(), state),
                 "task-list" => [TaskList(e, state)],
                 "image" => [Image(e, state)],
-                "structured-macro" => Macro(e, state),
+                "structured-macro" or "macro" => Macro(e, state),
                 _ => [UnsupportedElement(e, "ac:" + name, state)],
             };
         }
@@ -235,6 +242,7 @@ public static partial class StorageFormatConverter
         foreach (var li in e.Elements().Where(x => x.Name.LocalName == "li"))
         {
             var content = Blocks(li.Nodes(), state);
+            CollapseLeadingEmptyParagraphs(content);
             if (content.Count == 0 || (string?)content[0]["type"] != "paragraph")
             {
                 content.Insert(0, Paragraph([]));
@@ -333,6 +341,9 @@ public static partial class StorageFormatConverter
         var attachment = e.Element(Ri + "attachment");
         var url = e.Element(Ri + "url");
         var alt = Attr(e, "alt") ?? string.Empty;
+        int? width = int.TryParse(Attr(e, "width"), out var w) && w > 0 ? w : null;
+        int? height = int.TryParse(Attr(e, "height"), out var h) && h > 0 ? h : null;
+
         if (attachment is not null)
         {
             var file = attachment.Attribute(Ri + "filename")?.Value ?? string.Empty;
@@ -340,24 +351,91 @@ public static partial class StorageFormatConverter
             // An attachment of this very page has a deterministic id, so the image can point at it now. An image that shows a file
             // of another page cannot (its page is not known by id yet): it is kept without a file and reported.
             JsonNode? id = null;
-            if (state.Context is { } ctx && file.Length > 0 && attachment.Element(Ri + "page") is null)
+            if (state.Context is { } ctx && file.Length > 0)
             {
                 id = Raavi.Application.Abstractions.Content.ImportIds.Attachment(ctx.TenantId, ctx.SourceSystem, ctx.PageSourceId, file).ToString("D");
-            }
-            else if (attachment.Element(Ri + "page") is not null)
-            {
-                state.Warn("image.other_page", $"The image '{file}' belongs to another page and was kept without a file.");
+                if (attachment.Element(Ri + "page") is { } otherPage)
+                {
+                    var otherId = otherPage.Attribute(Ri + "content-id")?.Value;
+                    var pageTitle = PageTitleOf(attachment);
+                    var space = SpaceOf(attachment);
+                    state.References.Add(new SourceReference(ReferenceKind.OtherPageAttachment, space, pageTitle, file, otherId));
+                }
             }
 
-            return new JsonObject { ["type"] = "image", ["attrs"] = new JsonObject { ["attachmentId"] = id, ["alt"] = Cut(alt.Length > 0 ? alt : file, 500) } };
+            var attrs = new JsonObject { ["attachmentId"] = id, ["alt"] = Cut(alt.Length > 0 ? alt : file, 500) };
+            if (width is not null)
+            {
+                attrs["width"] = width.Value;
+            }
+
+            if (height is not null)
+            {
+                attrs["height"] = height.Value;
+            }
+
+            return new JsonObject { ["type"] = "image", ["attrs"] = attrs };
         }
 
-        // External images are not fetched or embedded (privacy, SSRF); keep the address as a link in a paragraph.
         var href = url?.Attribute(Ri + "value")?.Value;
+        // For HTTP/HTTPS images in a known context: download and store as a Raavi attachment so the image is self-contained.
+        if (!string.IsNullOrEmpty(href) && state.Context is { } imgCtx
+            && Uri.TryCreate(href, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
+        {
+            var syntheticFile = ExternalImageFileName(href);
+            var extId = Raavi.Application.Abstractions.Content.ImportIds.Attachment(imgCtx.TenantId, imgCtx.SourceSystem, imgCtx.PageSourceId, syntheticFile).ToString("D");
+            state.References.Add(new SourceReference(ReferenceKind.ExternalImage, null, href, syntheticFile, null));
+            var attrs = new JsonObject { ["attachmentId"] = extId, ["alt"] = Cut(alt.Length > 0 ? alt : href, 500) };
+            if (width is not null)
+            {
+                attrs["width"] = width.Value;
+            }
+
+            if (height is not null)
+            {
+                attrs["height"] = height.Value;
+            }
+
+            return new JsonObject { ["type"] = "image", ["attrs"] = attrs };
+        }
+
+        // No context or non-HTTP scheme: fall back to a link in a paragraph.
         state.Warn("image.external", "An external image was converted to a link.");
         return string.IsNullOrEmpty(href) || !IsSafeHref(href)
             ? Paragraph([Text(alt.Length > 0 ? alt : "[image]", [])])
             : Paragraph([Text(alt.Length > 0 ? alt : href, [LinkMark(href)])]);
+    }
+
+    private static string ExternalImageFileName(string url)
+    {
+        try
+        {
+            var urlHash = System.Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(url)))[..8];
+            var last = new Uri(url).Segments.Last().Trim('/');
+            var idx = last.IndexOf('?', StringComparison.Ordinal);
+            if (idx >= 0)
+            {
+                last = last[..idx];
+            }
+
+            var safe = new string([.. last.Where(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_')]);
+            if (safe.Length > 60)
+            {
+                safe = safe[..60];
+            }
+
+            if (safe.Length == 0)
+            {
+                safe = "image";
+            }
+
+            return $"__ext__{urlHash}_{safe}";
+        }
+        catch
+        {
+            var urlHash = System.Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(url)))[..8];
+            return $"__ext__{urlHash}_image";
+        }
     }
 
     // ── Macros ─────────────────────────────────────────────────────────────────────────────────
@@ -404,6 +482,42 @@ public static partial class StorageFormatConverter
                 }
 
                 return [UnsupportedMacro(e, name, state)];
+            case "include":
+                {
+                    // Full-page include only. Excerpt-include needs raavi.excerpt first.
+                    var page = e.Descendants(Ri + "page").FirstOrDefault();
+                    var title = page?.Attribute(Ri + "content-title")?.Value?.Trim()
+                        ?? Param("contentTitle")?.Trim()
+                        ?? Param("page")?.Trim();
+                    var space = page?.Attribute(Ri + "space-key")?.Value?.Trim()
+                        ?? Param("space")?.Trim()
+                        ?? Param("spaceKey")?.Trim();
+                    // "SPACE:Title" form used by some Confluence versions in the page parameter.
+                    if (title is { Length: > 0 } && title.Contains(':', StringComparison.Ordinal) && string.IsNullOrEmpty(space))
+                    {
+                        var colon = title.IndexOf(':', StringComparison.Ordinal);
+                        space = title[..colon].Trim();
+                        title = title[(colon + 1)..].Trim();
+                    }
+
+                    if (string.IsNullOrEmpty(title) || e.Elements(Ac + "parameter").Any(x => Attr(x, "name") is { Length: > 0 } n && n is not ("" or "page" or "space" or "spaceKey" or "contentTitle")))
+                    {
+                        return [UnsupportedMacro(e, name, state)];
+                    }
+
+                    space ??= state.Context?.SpaceKey ?? string.Empty;
+                    state.References.Add(new SourceReference(ReferenceKind.Page, string.IsNullOrEmpty(space) ? null : space, title, null, null));
+                    return [new JsonObject
+                    {
+                        ["type"] = "include",
+                        ["attrs"] = new JsonObject
+                        {
+                            ["pageId"] = null,
+                            ["spaceKey"] = Cut(space, 50),
+                            ["title"] = Cut(title, 500),
+                        },
+                    }];
+                }
             case "contentbylabel":
                 {
                     var labels = ParseLabels(Param("labels"), Param("cql"));
@@ -422,6 +536,107 @@ public static partial class StorageFormatConverter
                     var max = int.TryParse(Param("max") ?? Param("maxResults"), out var m) && m is >= 1 and <= 100 ? m : 20;
                     return [new JsonObject { ["type"] = "contentByLabel", ["attrs"] = new JsonObject { ["labels"] = Cut(string.Join(',', labels), 300), ["maxItems"] = max, ["currentSpaceOnly"] = selfOnly } }];
                 }
+
+            case "divider" or "pagebreak" or "page-break":
+                return [new JsonObject { ["type"] = "horizontalRule" }];
+
+            case "anchor":
+                return []; // inline anchors are stripped; block anchors are dropped silently
+
+            case "excerpt":
+                {
+                    var named = Param("name")?.Trim() ?? string.Empty;
+                    var content = body is null ? [] : Blocks(body.Nodes(), state);
+                    return [new JsonObject
+                    {
+                        ["type"] = "excerpt",
+                        ["attrs"] = new JsonObject { ["named"] = Cut(named, 200) },
+                        ["content"] = new JsonArray([.. NonEmpty(content)]),
+                    }];
+                }
+
+            case "page-tree" or "pagetree":
+                {
+                    var depth = int.TryParse(Param("depth"), out var ptd) && ptd is >= 1 and <= 5 ? ptd : 1;
+                    return [new JsonObject { ["type"] = "children", ["attrs"] = new JsonObject { ["depth"] = depth } }];
+                }
+
+            case "jira":
+                {
+                    var key = (Param("key") ?? Param("issueKey") ?? string.Empty).Trim().ToUpperInvariant();
+                    if (string.IsNullOrEmpty(key))
+                    {
+                        return [UnsupportedMacro(e, name, state)];
+                    }
+
+                    state.References.Add(new SourceReference(ReferenceKind.Issue, null, key, null, null));
+                    return
+                    [
+                        new JsonObject
+                        {
+                            ["type"] = "paragraph",
+                            ["content"] = new JsonArray(
+                                new JsonObject
+                                {
+                                    ["type"] = "issue",
+                                    ["attrs"] = new JsonObject { ["connector"] = null, ["reference"] = key },
+                                }),
+                        },
+                    ];
+                }
+
+            case "gallery":
+                return []; // gallery is a visual attachment thumbnail grid — drop silently
+
+            case "excerpt-include":
+                {
+                    var pageTitle = e.Descendants(Ri + "page").FirstOrDefault()?.Attribute(Ri + "content-title")?.Value?.Trim()
+                        ?? Param("0") ?? Param("page") ?? string.Empty;
+                    var spaceKey = e.Descendants(Ri + "page").FirstOrDefault()?.Attribute(Ri + "space-key")?.Value?.Trim() ?? state.Context?.SpaceKey ?? string.Empty;
+                    var noPanelStyle = string.Equals(Param("nopanel"), "true", StringComparison.OrdinalIgnoreCase);
+                    if (!string.IsNullOrEmpty(pageTitle))
+                    {
+                        state.References.Add(new SourceReference(ReferenceKind.Page, string.IsNullOrEmpty(spaceKey) ? null : spaceKey, pageTitle, null, null));
+                    }
+
+                    return [new JsonObject
+                    {
+                        ["type"] = "excerptInclude",
+                        ["attrs"] = new JsonObject
+                        {
+                            ["pageId"] = null,
+                            ["pageTitle"] = Cut(pageTitle, 500),
+                            ["noPanelStyle"] = noPanelStyle,
+                        },
+                    }];
+                }
+
+            case "column" or "section":
+                return body is null ? [] : Blocks(body.Nodes(), state);
+
+            case "details" or "details-summary" or "purpose-based-layout":
+                return body is null ? [] : Blocks(body.Nodes(), state);
+
+            case "recently-updated" or "recently-updated-dashboard":
+                {
+                    var limit = int.TryParse(Param("max") ?? Param("maxResults"), out var rum) && rum is >= 1 and <= 100 ? rum : 10;
+                    var ruSpaceKey = Param("spaces")?.Trim() ?? state.Context?.SpaceKey ?? string.Empty;
+                    if (ruSpaceKey is "@self") { ruSpaceKey = state.Context?.SpaceKey ?? string.Empty; }
+                    if (ruSpaceKey is "@all") { ruSpaceKey = string.Empty; }
+                    return [new JsonObject { ["type"] = "recentlyUpdated", ["attrs"] = new JsonObject { ["limit"] = limit, ["spaceKey"] = Cut(ruSpaceKey, 50) } }];
+                }
+
+            case "roadmap":
+                {
+                    var rmTitle = Cut(Param("title")?.Trim() ?? string.Empty, 200);
+                    return [new JsonObject { ["type"] = "roadmap", ["attrs"] = new JsonObject { ["title"] = rmTitle, ["items"] = "[]" } }];
+                }
+
+            case "contributors" or "contributors-summary"
+                or "change-history" or "pagetree-search" or "livesearch" or "nav-links" or "page-index"
+                or "search" or "create-from-template" or "tasklist" or "metadata-list" or "metadata"
+                or "drawio" or "lucidchart" or "gliffy" or "iframe" or "html" or "widget":
+                return [UnsupportedMacro(e, name, state)];
 
             default:
                 return [UnsupportedMacro(e, name, state)];
@@ -626,10 +841,30 @@ public static partial class StorageFormatConverter
                     lifted.Add(Image(e, state));
                     return;
                 case "structured-macro" when InlineMacros.Contains(Attr(e, "name") ?? string.Empty):
-                    if (string.Equals(Attr(e, "name"), "status", StringComparison.OrdinalIgnoreCase))
                     {
+                        var macroName = Attr(e, "name") ?? string.Empty;
                         string? Param(string p) => e.Elements(Ac + "parameter").FirstOrDefault(x => Attr(x, "name") == p)?.Value;
-                        inline.AddNode(StatusNode(Param("title"), Param("colour")));
+                        if (string.Equals(macroName, "status", StringComparison.OrdinalIgnoreCase))
+                        {
+                            inline.AddNode(StatusNode(Param("title"), Param("colour")));
+                        }
+                        else if (string.Equals(macroName, "color", StringComparison.OrdinalIgnoreCase)
+                              || string.Equals(macroName, "colour", StringComparison.OrdinalIgnoreCase))
+                        {
+                            // Strip the color; keep the body text with existing marks.
+                            var colorBody = e.Element(Ac + "rich-text-body");
+                            if (colorBody is not null)
+                            {
+                                AddInlineChildren(colorBody, marks, inline, state);
+                            }
+                        }
+                        else if (string.Equals(macroName, "mention", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var key = Param("atlassian-user-key") ?? Param("userkey") ?? Param("username");
+                            var label = e.Element(Ac + "plain-text-link-body")?.Value?.Trim();
+                            inline.AddText("@" + (string.IsNullOrEmpty(label) ? key ?? "user" : label), marks);
+                        }
+                        // anchor: falls through — no output
                     }
 
                     return;
@@ -740,7 +975,35 @@ public static partial class StorageFormatConverter
             return !href.StartsWith("//", StringComparison.Ordinal);
         }
 
-        return href.StartsWith('#') || (Uri.TryCreate(href, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" or "mailto" or "raavi");
+        if (href.StartsWith('#'))
+        {
+            return true;
+        }
+
+        if (LooksLikePathPrefixHref(href))
+        {
+            return true;
+        }
+
+        return Uri.TryCreate(href, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" or "mailto" or "raavi";
+    }
+
+    private static bool LooksLikePathPrefixHref(string href)
+    {
+        if (href.StartsWith('/') || href.Contains("://", StringComparison.Ordinal) || href.StartsWith("//", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        foreach (var ch in href)
+        {
+            if (char.IsWhiteSpace(ch) || char.IsControl(ch))
+            {
+                return false;
+            }
+        }
+
+        return href.Contains('/', StringComparison.Ordinal);
     }
 
     private static JsonObject Mark(string mark)
@@ -779,6 +1042,177 @@ public static partial class StorageFormatConverter
         }
 
         return node;
+    }
+
+    private static bool IsEmptyParagraph(JsonNode node)
+    {
+        if ((string?)node["type"] != "paragraph")
+        {
+            return false;
+        }
+
+        if (node["content"] is not JsonArray c || c.Count == 0)
+        {
+            return true;
+        }
+
+        foreach (var child in c)
+        {
+            if (child is not JsonObject inline)
+            {
+                return false;
+            }
+
+            var type = (string?)inline["type"];
+            if (type == "hardBreak")
+            {
+                continue;
+            }
+
+            if (type == "text")
+            {
+                var text = (string?)inline["text"] ?? string.Empty;
+                if (!IsInvisibleText(text))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsInvisibleText(string text) =>
+        string.IsNullOrWhiteSpace(text.Replace('\u00a0', ' ').Replace('\u200b', ' ').Replace('\ufeff', ' '));
+
+    /// <summary>Drop listItem siblings that only exist as Confluence indent spacers (same rules as wiki ListGhostPruner).</summary>
+    private static void PruneGhostListItems(JsonObject doc)
+    {
+        if (doc["content"] is JsonArray root)
+        {
+            WalkListGhosts(root);
+        }
+    }
+
+    private static void WalkListGhosts(JsonArray nodes)
+    {
+        for (var i = nodes.Count - 1; i >= 0; i--)
+        {
+            if (nodes[i] is not JsonObject node)
+            {
+                continue;
+            }
+
+            if (node["content"] is not JsonArray inner)
+            {
+                continue;
+            }
+
+            WalkListGhosts(inner);
+            var type = (string?)node["type"];
+            if (type is "bulletList" or "orderedList")
+            {
+                HoistWrapperListItems(inner);
+                for (var j = inner.Count - 1; j >= 0; j--)
+                {
+                    if (inner[j] is JsonObject item && IsGhostOnlyListItem(item))
+                    {
+                        inner.RemoveAt(j);
+                    }
+                }
+            }
+            else if (type == "listItem")
+            {
+                while (inner.Count >= 2 && inner[0] is JsonObject p && inner[1] is JsonObject q && IsEmptyParagraph(p) && IsEmptyParagraph(q))
+                {
+                    inner.RemoveAt(0);
+                }
+            }
+        }
+    }
+
+    private static bool IsGhostOnlyListItem(JsonObject item)
+    {
+        if (item["content"] is not JsonArray content || content.Count == 0)
+        {
+            return true;
+        }
+
+        if (content.Any(n => n is JsonObject o && (string?)o["type"] is "bulletList" or "orderedList"))
+        {
+            return false;
+        }
+
+        return content.All(n => n is JsonObject o && (string?)o["type"] == "paragraph" && IsEmptyParagraph(o));
+    }
+
+    /// <summary>Confluence storage often emits one empty &lt;p&gt; per nested list level; keep at most one schema-required paragraph.</summary>
+    private static void CollapseLeadingEmptyParagraphs(List<JsonNode> content)
+    {
+        while (content.Count >= 2 && IsEmptyParagraph(content[0]) && IsEmptyParagraph(content[1]))
+        {
+            content.RemoveAt(0);
+        }
+    }
+
+  private static void HoistWrapperListItems(JsonArray items)
+    {
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (items[i] is not JsonObject item || item["content"] is not JsonArray liContent || !IsWrapperOnlyListItem(liContent))
+            {
+                continue;
+            }
+
+            var nested = liContent.OfType<JsonObject>().First(o => o["type"]?.GetValue<string>() is "bulletList" or "orderedList");
+            if (nested["content"] is not JsonArray nestedItems || nestedItems.Count == 0)
+            {
+                continue;
+            }
+
+            items.RemoveAt(i);
+            for (var j = nestedItems.Count - 1; j >= 0; j--)
+            {
+                items.Insert(i, nestedItems[j]!.DeepClone());
+            }
+
+            i--;
+        }
+    }
+
+    private static bool IsWrapperOnlyListItem(JsonArray content)
+    {
+        JsonObject? nestedList = null;
+        foreach (var node in content)
+        {
+            if (node is not JsonObject block)
+            {
+                return false;
+            }
+
+            var type = block["type"]?.GetValue<string>();
+            if (type is "bulletList" or "orderedList")
+            {
+                if (nestedList is not null)
+                {
+                    return false;
+                }
+
+                nestedList = block;
+                continue;
+            }
+
+            if (type != "paragraph" || !IsEmptyParagraph(block))
+            {
+                return false;
+            }
+        }
+
+        return nestedList is not null;
     }
 
     // Keep Encoding referenced for callers measuring sizes.

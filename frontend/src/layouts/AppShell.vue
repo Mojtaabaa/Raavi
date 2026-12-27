@@ -12,10 +12,13 @@ import { identityApi } from '@/core/api/identity'
 import { useLocaleStore } from '@/stores/locale'
 import { useHostStore } from '@/stores/host'
 import { useAuthStore } from '@/stores/auth'
+import { useFeatureStore } from '@/stores/features'
 import CommandPalette from '@/modules/wiki/components/CommandPalette.vue'
+import QuickCaptureDialog from '@/modules/capture/QuickCaptureDialog.vue'
 import NotificationBell from '@/modules/notifications/NotificationBell.vue'
 import BrandLogo from '@/app/BrandLogo.vue'
 import HelpLink from '@/app/HelpLink.vue'
+import { TECHNICAL_HELP_PATH } from '@/app/helpUrls'
 import Breadcrumbs from '@/app/Breadcrumbs.vue'
 import ShortcutsDialog from '@/app/ShortcutsDialog.vue'
 import NavDropdown, { type NavItem } from './NavDropdown.vue'
@@ -31,6 +34,7 @@ const route = useRoute()
 const store = useLocaleStore()
 const host = useHostStore()
 const auth = useAuthStore()
+const features = useFeatureStore()
 
 // The header wraps to two lines on medium screens; things that stick below it (editor toolbar, space sidebar) need its real height.
 const headerEl = ref<HTMLElement | null>(null)
@@ -70,7 +74,7 @@ const brandName = computed(() => {
 const isSystemHost = computed(() => host.context?.kind === 'system')
 
 /** Items used every day stay in the bar; the rest sit behind "More" (on narrow screens everything is in the folded menu anyway). */
-const RARELY = new Set(['calendar', 'approvals', 'prompts'])
+const RARELY = new Set(['calendar', 'approvals', 'prompts', 'status', 'knowledge-queue', 'decisions-hub', 'incidents-hub', 'systems-hub'])
 const allNav = computed<NavItem[]>(() => {
   const me = auth.me
   if (!me) return []
@@ -81,22 +85,32 @@ const allNav = computed<NavItem[]>(() => {
           { to: { name: 'system-users' }, label: t('systemUsers.title'), icon: 'pi pi-users' },
           { to: { name: 'system-email' }, label: t('email.title'), icon: 'pi pi-envelope' },
           { to: { name: 'system-errors' }, label: t('errorLog.title'), icon: 'pi pi-exclamation-triangle' },
+          { href: TECHNICAL_HELP_PATH, label: t('help.technicalOpen'), icon: 'pi pi-wrench' },
         ]
       : []
   }
   return [
-    { to: { name: 'home' }, label: t('nav.home'), icon: 'pi pi-home' },
-    { to: { name: 'spaces' }, label: t('nav.spaces'), icon: 'pi pi-th-large' },
-    { to: { name: 'tasks' }, label: t('nav.tasks'), icon: 'pi pi-check-square' },
-    { to: { name: 'calendar' }, label: t('nav.calendar'), icon: 'pi pi-calendar' },
+    ...(features.on('Wiki') ? [{ to: { name: 'home' }, label: t('nav.home'), icon: 'pi pi-home' }] : []),
+    { to: { name: 'inbox' }, label: t('nav.inbox'), icon: 'pi pi-inbox' },
+    ...(features.on('Wiki')
+      ? [
+          { to: { name: 'knowledge-queue' }, label: t('nav.knowledgeQueue'), icon: 'pi pi-globe' },
+          { to: { name: 'decisions-hub' }, label: t('nav.decisions'), icon: 'pi pi-book' },
+          { to: { name: 'systems-hub' }, label: t('nav.systems'), icon: 'pi pi-server' },
+        ]
+      : []),
+    ...(features.on('Wiki') ? [{ to: { name: 'spaces' }, label: t('nav.spaces'), icon: 'pi pi-th-large' }] : []),
+    ...(features.on('Tasks') ? [{ to: { name: 'tasks' }, label: t('nav.tasks'), icon: 'pi pi-check-square' }] : []),
+    ...(features.on('Calendar') ? [{ to: { name: 'calendar' }, label: t('nav.calendar'), icon: 'pi pi-calendar' }] : []),
     { to: { name: 'approvals' }, label: t('nav.approvals'), icon: 'pi pi-verified' },
-    { to: { name: 'search' }, label: t('smartSearch.nav'), icon: 'pi pi-sparkles' },
+    ...(features.on('Wiki') ? [{ to: { name: 'search' }, label: t('smartSearch.nav'), icon: 'pi pi-sparkles' }] : []),
     { to: { name: 'prompts' }, label: t('prompts.title'), icon: 'pi pi-bookmark' },
+    { to: { name: 'status' }, label: t('status.title'), icon: 'pi pi-heart' },
   ]
 })
 
-const nav = computed(() => allNav.value.filter((i) => !RARELY.has(i.to.name)))
-const moreNav = computed(() => allNav.value.filter((i) => RARELY.has(i.to.name)))
+const nav = computed(() => allNav.value.filter((i) => !i.to || !RARELY.has(i.to.name)))
+const moreNav = computed(() => allNav.value.filter((i) => i.to && RARELY.has(i.to.name)))
 
 /** Administration pages of a workspace administrator: one menu instead of nine header links (the header overflowed on narrow screens). */
 const adminNav = computed<NavItem[]>(() => {
@@ -106,14 +120,31 @@ const adminNav = computed<NavItem[]>(() => {
     { to: { name: 'admin-members' }, label: t('nav.members'), icon: 'pi pi-users' },
     { to: { name: 'admin-groups' }, label: t('nav.groups'), icon: 'pi pi-sitemap' },
     { to: { name: 'admin-providers' }, label: t('nav.providers'), icon: 'pi pi-key' },
-    { to: { name: 'admin-permissions' }, label: t('nav.permissions'), icon: 'pi pi-shield' },
+    ...(features.on('Wiki') ? [{ to: { name: 'admin-permissions' }, label: t('nav.permissions'), icon: 'pi pi-shield' }] : []),
+    { to: { name: 'admin-branding' }, label: t('branding.title'), icon: 'pi pi-palette' },
     { to: { name: 'admin-display' }, label: t('display.title'), icon: 'pi pi-clock' },
+    { to: { name: 'admin-presentation' }, label: t('presentation.title'), icon: 'pi pi-sliders-h' },
+    { to: { name: 'admin-features' }, label: t('features.title'), icon: 'pi pi-sliders-h' },
     { to: { name: 'admin-ai' }, label: t('nav.ai'), icon: 'pi pi-sparkles' },
+    { to: { name: 'admin-integrations' }, label: t('nav.integrations'), icon: 'pi pi-share-alt' },
     { to: { name: 'admin-connectors' }, label: t('nav.connectors'), icon: 'pi pi-github' },
+    { to: { name: 'admin-messaging' }, label: t('nav.messaging'), icon: 'pi pi-comments' },
     { to: { name: 'admin-webhooks' }, label: t('nav.webhooks'), icon: 'pi pi-link' },
     { to: { name: 'admin-activity' }, label: t('activityLog.title'), icon: 'pi pi-history' },
+    ...(features.on('Wiki') ? [{ to: { name: 'admin-labels' }, label: t('wiki.labels.adminTitle'), icon: 'pi pi-tags' }] : []),
+    ...(features.on('Tasks')
+      ? [
+          { to: { name: 'admin-task-categories' }, label: t('nav.taskCategories'), icon: 'pi pi-sitemap' },
+          { to: { name: 'admin-task-security' }, label: t('nav.taskSecurity'), icon: 'pi pi-shield' },
+        ]
+      : []),
+    ...(features.on('Wiki') ? [{ to: { name: 'admin-knowledge-maintenance' }, label: t('nav.knowledgeMaintenance'), icon: 'pi pi-wrench' }] : []),
+    { to: { name: 'admin-mcp' }, label: t('nav.mcpAgents'), icon: 'pi pi-android' },
     { to: { name: 'admin-export' }, label: t('nav.export'), icon: 'pi pi-download' },
     { to: { name: 'admin-migrations' }, label: t('nav.migrations'), icon: 'pi pi-cloud-download' },
+    { to: { name: 'admin-path-rewrites' }, label: t('nav.pathRewrites'), icon: 'pi pi-external-link' },
+    { to: { name: 'admin-handoff-providers' }, label: t('nav.handoffProviders'), icon: 'pi pi-share-alt' },
+    { href: TECHNICAL_HELP_PATH, label: t('help.technicalOpen'), icon: 'pi pi-wrench' },
   ]
 })
 /** Workspace switcher: the signed-in user's own active workspaces (each workspace host has its own sign-in). */
@@ -130,14 +161,76 @@ function switchWorkspace(w: Workspace | null) {
 
 /** Quick find (Ctrl/⌘+K) on tenant hosts for signed-in members. */
 const paletteOpen = ref(false)
+const captureOpen = ref(false)
 const shortcutsOpen = ref(false)
 const menuOpen = ref(false) // the navigation folds behind a button on narrow screens
 watch(() => route?.fullPath, () => (menuOpen.value = false))
 /** True while the person is typing somewhere: single-key shortcuts must not fire then. */
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
-const canSearch = computed(() => !!auth.me && !isSystemHost.value)
+const canSearch = computed(() => !!auth.me && !isSystemHost.value && features.on('Wiki'))
+let goPending = false
+let goTimer: ReturnType<typeof setTimeout> | null = null
+function clearGoChord() {
+  goPending = false
+  if (goTimer) {
+    clearTimeout(goTimer)
+    goTimer = null
+  }
+}
+function armGoChord() {
+  clearGoChord()
+  goPending = true
+  goTimer = setTimeout(clearGoChord, 1200)
+}
 function onGlobalKey(e: KeyboardEvent) {
   if (!e.ctrlKey && !e.metaKey && !e.altKey && !isTyping(e.target)) {
+    if (goPending) {
+      clearGoChord()
+      if (e.key === 'h' && auth.me && features.on('Wiki')) {
+        e.preventDefault()
+        void router.push({ name: 'home' })
+        return
+      }
+      if (e.key === 'i' && auth.me) {
+        e.preventDefault()
+        void router.push({ name: 'inbox' })
+        return
+      }
+      if (e.key === 'f' && auth.me && features.on('Wiki')) {
+        e.preventDefault()
+        void router.push({ name: 'favorites' })
+        return
+      }
+      if (e.key === 'c' && auth.me && features.on('Wiki')) {
+        e.preventDefault()
+        void router.push({ name: 'collections' })
+        return
+      }
+      if (e.key === 'q' && auth.me && features.on('Wiki')) {
+        e.preventDefault()
+        void router.push({ name: 'knowledge-queue' })
+        return
+      }
+      if (e.key === 's' && canSearch.value) {
+        e.preventDefault()
+        void router.push({ name: 'search' })
+        return
+      }
+      if (e.key === 't' && auth.me && features.on('Tasks')) {
+        e.preventDefault()
+        void router.push({ name: 'tasks' })
+        return
+      }
+      if (e.key === 'd' && auth.me && features.on('Wiki')) {
+        e.preventDefault()
+        void router.push({ name: 'decisions-hub' })
+        return
+      }
+    }
+    if (e.key === 'g' && auth.me) {
+      armGoChord()
+      return
+    }
     if (e.key === '?') {
       e.preventDefault()
       shortcutsOpen.value = true
@@ -149,13 +242,32 @@ function onGlobalKey(e: KeyboardEvent) {
       return
     }
   }
-  if (canSearch.value && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+  if (canSearch.value && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !e.shiftKey && !isTyping(e.target)) {
     e.preventDefault()
     paletteOpen.value = true
+    return
+  }
+  if (auth.me && !isSystemHost.value && (e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'k' && !isTyping(e.target)) {
+    e.preventDefault()
+    captureOpen.value = true
   }
 }
-onMounted(() => window.addEventListener('keydown', onGlobalKey))
-onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKey))
+function onShortcutsEvent() {
+  shortcutsOpen.value = true
+}
+function onCaptureEvent() {
+  captureOpen.value = true
+}
+onMounted(() => {
+  window.addEventListener('keydown', onGlobalKey)
+  window.addEventListener('raavi:shortcuts', onShortcutsEvent)
+  window.addEventListener('raavi:quick-capture', onCaptureEvent)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onGlobalKey)
+  window.removeEventListener('raavi:shortcuts', onShortcutsEvent)
+  window.removeEventListener('raavi:quick-capture', onCaptureEvent)
+})
 
 async function signOut() {
   await auth.logout()
@@ -175,9 +287,12 @@ async function signOut() {
       <i :class="menuOpen ? 'pi pi-times' : 'pi pi-bars'" aria-hidden="true" /> <span>{{ t('shell.menu') }}</span>
     </button>
     <nav v-if="nav.length" id="main-nav" :class="['nav', { open: menuOpen }]" :aria-label="t('nav.main')">
-      <RouterLink v-for="item in nav" :key="item.label" :to="item.to" class="nav-link" active-class="active">
-        <i :class="item.icon" aria-hidden="true" /> <span>{{ item.label }}</span>
-      </RouterLink>
+      <template v-for="item in nav" :key="item.label">
+        <a v-if="item.href" class="nav-link" :href="item.href" target="_blank" rel="noopener"><i :class="item.icon" aria-hidden="true" /> <span>{{ item.label }}</span></a>
+        <RouterLink v-else-if="item.to" :to="item.to" class="nav-link" active-class="active">
+          <i :class="item.icon" aria-hidden="true" /> <span>{{ item.label }}</span>
+        </RouterLink>
+      </template>
       <NavDropdown v-if="moreNav.length" :items="moreNav" :label="t('nav.more')" icon="pi pi-ellipsis-h" toggle-testid="more-menu" list-testid="more-list" />
       <NavDropdown v-if="adminNav.length" :items="adminNav" :label="t('nav.administration')" icon="pi pi-cog" toggle-testid="admin-menu" list-testid="admin-list" />
     </nav>
@@ -188,6 +303,16 @@ async function signOut() {
       <Button text size="small" icon="pi pi-palette" :aria-label="t('theme.title')" :title="t('theme.title')" data-testid="theme-button" @click="themePopover?.toggle($event)" />
       <Popover ref="themePopover"><div class="theme-pop"><ThemePicker /></div></Popover>
       <Button v-if="canSearch" text size="small" icon="pi pi-search" :label="t('wiki.quickFind.button')" :aria-keyshortcuts="'Control+K'" data-testid="quick-find" @click="paletteOpen = true" />
+      <Button
+        v-if="auth.me && !isSystemHost"
+        text
+        size="small"
+        icon="pi pi-bookmark"
+        :label="t('capture.button')"
+        :aria-keyshortcuts="'Control+Shift+K'"
+        data-testid="quick-capture"
+        @click="captureOpen = true"
+      />
       <template v-if="auth.me">
         <Select
           v-if="workspaces.length > 1"
@@ -207,6 +332,7 @@ async function signOut() {
     </div>
   </header>
   <CommandPalette v-if="canSearch" v-model:visible="paletteOpen" />
+  <QuickCaptureDialog v-if="auth.me && !isSystemHost" v-model:visible="captureOpen" />
   <ShortcutsDialog v-model:visible="shortcutsOpen" />
   <BackToTop />
   <main id="main" class="shell-main" tabindex="-1">
@@ -229,7 +355,8 @@ async function signOut() {
   border-block-end: 1px solid var(--raavi-border);
   flex-wrap: wrap;
 }
-.brand { display: flex; align-items: center; gap: var(--raavi-space-2); font-weight: 700; }
+.brand { display: flex; align-items: center; gap: var(--raavi-space-2); font-weight: 700; min-inline-size: 0; }
+.brand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: min(12rem, 40vw); }
 .brand-mark { flex: none; }
 .nav { display: flex; gap: var(--raavi-space-1); flex-wrap: wrap; align-items: center; }
 .menu-toggle { display: none; align-items: center; gap: var(--raavi-space-1); font: inherit; border: 1px solid var(--raavi-border); background: transparent; color: var(--raavi-text); padding: 0.3rem 0.7rem; border-radius: var(--raavi-radius-sm); cursor: pointer; }
@@ -256,8 +383,10 @@ async function signOut() {
 .shell-main { padding: var(--raavi-space-6) var(--raavi-space-4); outline: none; }
 @media (max-width: 640px) {
   .user-name { display: none; }
-  /* Phones: icons only for the quick-find and sign-out buttons; the rest of the header wraps. */
-  .end :deep(.p-button-label) { display: none; }
+  .brand-name { max-inline-size: min(9rem, 32vw); }
+  /* Phones: hide button captions only when an icon is shown (avoids blank text-only controls). */
+  .end :deep(.p-button:has(.p-button-icon) .p-button-label) { display: none; }
+  .end :deep(.p-selectbutton) { flex-wrap: wrap; max-inline-size: 100%; }
   .shell-header { gap: var(--raavi-space-2); padding-inline: var(--raavi-space-2); }
   .shell-main { padding-inline: var(--raavi-space-2); }
 }

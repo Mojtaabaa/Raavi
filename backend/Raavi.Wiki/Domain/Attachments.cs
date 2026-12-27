@@ -1,3 +1,4 @@
+using System.Text;
 using Raavi.Domain.Common;
 
 namespace Raavi.Wiki.Domain;
@@ -18,14 +19,18 @@ public sealed class Attachment : Entity, ITenantOwned
 
     public string FileName { get; private set; } = string.Empty;
 
-    /// <summary>Media type determined by content sniffing on upload — never the client's Content-Type.</summary>
+    /// <summary>Media type from magic bytes, safe extension hints, and UTF-8 text heuristics — never the client's Content-Type.</summary>
     public string MediaType { get; private set; } = "application/octet-stream";
 
     public long Size { get; private set; }
 
     public string Sha256 { get; private set; } = string.Empty;
 
-    public byte[] Data { get; private set; } = [];
+    /// <summary>Bytes stored in SQL (Phase 4). Null when <see cref="StorageKey"/> is set (Phase 7 / S3).</summary>
+    public byte[]? Data { get; private set; }
+
+    /// <summary>Object-storage key (S3 path). Null for SQL-backed attachments.</summary>
+    public string? StorageKey { get; private set; }
 
     public Guid CreatedBy { get; private set; }
 
@@ -40,7 +45,7 @@ public sealed class Attachment : Entity, ITenantOwned
         {
             ContentId = contentId,
             FileName = CleanFileName(fileName),
-            MediaType = Sniff(data),
+            MediaType = ResolveMediaType(CleanFileName(fileName), data),
             Size = data.LongLength,
             Sha256 = sha256,
             Data = data,
@@ -48,6 +53,20 @@ public sealed class Attachment : Entity, ITenantOwned
             CreatedAt = now,
         };
     }
+
+    /// <summary>Creates an attachment whose bytes live in object storage (S3 / Phase 7). Data stays null.</summary>
+    public static Attachment CreateExternal(Guid contentId, string fileName, string mediaType, long size, string sha256, string storageKey, Guid userId, DateTimeOffset now) =>
+        new()
+        {
+            ContentId = contentId,
+            FileName = CleanFileName(fileName),
+            MediaType = mediaType,
+            Size = size,
+            Sha256 = sha256,
+            StorageKey = storageKey,
+            CreatedBy = userId,
+            CreatedAt = now,
+        };
 
     /// <summary>Strips paths and control characters; keeps Unicode (Persian) names.</summary>
     /// <summary>An imported file: keeps its original time and the deterministic id the converted page bodies already reference.</summary>
@@ -73,10 +92,14 @@ public sealed class Attachment : Entity, ITenantOwned
     {
         ArgumentNullException.ThrowIfNull(data);
         Data = data;
+        StorageKey = null;
         Size = data.LongLength;
         Sha256 = sha256;
-        MediaType = Sniff(data);
+        MediaType = ResolveMediaType(FileName, data);
     }
+
+    /// <summary>True when bytes live in object storage (not SQL).</summary>
+    public bool IsExternal => StorageKey is not null;
 
     public static string CleanFileName(string? name)
     {
@@ -118,6 +141,166 @@ public sealed class Attachment : Entity, ITenantOwned
             return "application/pdf";
         }
 
+        if (d.StartsWith("ID3"u8) || (d.Length >= 2 && d[0] == 0xFF && (d[1] & 0xE0) == 0xE0))
+        {
+            return "audio/mpeg";
+        }
+
+        if (d.StartsWith("OggS"u8))
+        {
+            return "audio/ogg";
+        }
+
+        if (d.Length >= 12 && d[4..8].SequenceEqual("ftyp"u8))
+        {
+            return "video/mp4";
+        }
+
+        if (d.Length >= 12 && d[..4].SequenceEqual("RIFF"u8) && d[8..12].SequenceEqual("WAVE"u8))
+        {
+            return "audio/wav";
+        }
+
+        if (d.StartsWith((ReadOnlySpan<byte>)[0x1A, 0x45, 0xDF, 0xA3]))
+        {
+            return "video/webm";
+        }
+
         return "application/octet-stream";
     }
+
+    /// <summary>Sniff first, then extension / UTF-8 text when bytes are inconclusive.</summary>
+    public static string ResolveMediaType(string fileName, ReadOnlySpan<byte> data)
+    {
+        var sniffed = Sniff(data);
+        if (LooksLikeUtf8Text(data)
+            && (sniffed.StartsWith("video/", StringComparison.Ordinal)
+                || sniffed.StartsWith("audio/", StringComparison.Ordinal)
+                || string.Equals(sniffed, "application/octet-stream", StringComparison.Ordinal)))
+        {
+            return "text/plain";
+        }
+
+        if (!string.Equals(sniffed, "application/octet-stream", StringComparison.Ordinal))
+        {
+            return sniffed;
+        }
+
+        if (TryMediaTypeFromExtension(fileName, out var fromExt))
+        {
+            return fromExt;
+        }
+
+        if (LooksLikeUtf8Text(data))
+        {
+            return "text/plain";
+        }
+
+        return sniffed;
+    }
+
+    public static bool TryMediaTypeFromExtension(string fileName, out string mediaType)
+    {
+        mediaType = string.Empty;
+        var ext = Path.GetExtension(fileName);
+        if (ext.Length == 0)
+        {
+            return false;
+        }
+
+        var mapped = ext.ToLowerInvariant() switch
+        {
+            ".txt" or ".log" or ".ini" or ".cfg" => "text/plain",
+            ".md" or ".markdown" => "text/markdown",
+            ".csv" => "text/csv",
+            ".json" => "application/json",
+            ".xml" or ".xsl" => "application/xml",
+            ".sql" or ".cs" or ".py" or ".js" or ".ts" or ".css" or ".html" or ".htm" or ".yaml" or ".yml" => "text/plain",
+            ".svg" => "image/svg+xml",
+            ".mp3" => "audio/mpeg",
+            ".wav" => "audio/wav",
+            ".ogg" or ".oga" => "audio/ogg",
+            ".m4a" => "audio/mp4",
+            ".webm" => "video/webm",
+            ".mp4" or ".m4v" => "video/mp4",
+            ".mov" => "video/quicktime",
+            ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ".xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ".pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            _ => null,
+        };
+
+        if (mapped is null)
+        {
+            return false;
+        }
+
+        mediaType = mapped;
+        return true;
+    }
+
+    public const int MaxTextSniffBytes = 512 * 1024;
+
+    public static bool LooksLikeUtf8Text(ReadOnlySpan<byte> data)
+    {
+        if (data.Length == 0 || data.Length > MaxTextSniffBytes)
+        {
+            return false;
+        }
+
+        if (data.Contains((byte)0))
+        {
+            return false;
+        }
+
+        if (!IsValidUtf8(data))
+        {
+            return false;
+        }
+
+        foreach (var c in Encoding.UTF8.GetString(data))
+        {
+            if (char.IsControl(c) && c is not '\t' and not '\n' and not '\r')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsValidUtf8(ReadOnlySpan<byte> data)
+    {
+        var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+        try
+        {
+            _ = encoding.GetString(data);
+            return true;
+        }
+        catch (DecoderFallbackException)
+        {
+            return false;
+        }
+    }
+
+    public static bool IsSafeRasterImage(string mediaType) =>
+        mediaType.StartsWith("image/", StringComparison.Ordinal)
+        && !string.Equals(mediaType, "image/svg+xml", StringComparison.Ordinal);
+
+    public static bool IsTextPreviewType(string mediaType) =>
+        mediaType.StartsWith("text/", StringComparison.Ordinal)
+        || string.Equals(mediaType, "application/json", StringComparison.Ordinal)
+        || string.Equals(mediaType, "application/xml", StringComparison.Ordinal);
+
+    public static bool SupportsInlineBrowserDisplay(string mediaType) =>
+        IsSafeRasterImage(mediaType)
+        || string.Equals(mediaType, "application/pdf", StringComparison.Ordinal)
+        || string.Equals(mediaType, "image/svg+xml", StringComparison.Ordinal)
+        || mediaType.StartsWith("audio/", StringComparison.Ordinal)
+        || mediaType.StartsWith("video/", StringComparison.Ordinal)
+        || IsTextPreviewType(mediaType);
+
+    /// <summary>Content-Type for <c>/preview</c> responses; octet-stream when the browser cannot render safely.</summary>
+    public static string GetPreviewServeType(string mediaType) =>
+        SupportsInlineBrowserDisplay(mediaType) ? mediaType : "application/octet-stream";
 }

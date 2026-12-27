@@ -3,7 +3,9 @@
     "Integrations": {
       "AllowedWebhookHosts": [],
       "AllowedConnectorHosts": [],
-      "TimeoutSeconds": 10
+      "AllowHttpConnectorTokens": false,
+      "TimeoutSeconds": 10,
+      "TemplarInboundApiKey": ""
     }
   }
 }

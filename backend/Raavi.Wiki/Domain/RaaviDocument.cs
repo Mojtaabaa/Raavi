@@ -36,6 +36,14 @@ public sealed class RaaviDocument
         [2] = doc => doc,
         // v3 → v4: whiteboard embed node; existing trees stay valid.
         [3] = doc => doc,
+        // v4 → v5: page include node; existing trees stay valid.
+        [4] = doc => doc,
+        // v5 → v6: media embed node; existing trees stay valid.
+        [5] = doc => doc,
+        // v6 → v7: advanced macros (columns, recently-updated, roadmap, excerpt-include); existing trees stay valid.
+        [6] = doc => doc,
+        // v7 → v8: tabs, countdown, page properties; existing trees stay valid.
+        [7] = doc => doc,
     };
 
     private RaaviDocument(JsonObject doc)
@@ -97,7 +105,42 @@ public sealed class RaaviDocument
         }
 
         using var parsed = JsonDocument.Parse(new JsonObject { ["type"] = "doc", ["content"] = content }.ToJsonString());
-        return new RaaviDocument(EditorSchema.Current.Canonicalize(parsed.RootElement));
+        return WrapCanonical(EditorSchema.Current.Canonicalize(parsed.RootElement));
+    }
+
+    /// <summary>Appends plain-text blocks after existing body content; full document is re-validated.</summary>
+    public static RaaviDocument AppendPlainText(RaaviDocument existing, string text)
+    {
+        ArgumentNullException.ThrowIfNull(existing);
+        var addition = FromPlainText(text);
+        if (addition.PlainText.Length == 0)
+        {
+            return existing;
+        }
+
+        var docNode = existing.Doc.DeepClone().AsObject();
+        var content = docNode["content"] as JsonArray ?? new JsonArray();
+        if (addition.Doc["content"] is JsonArray blocks)
+        {
+            foreach (var block in blocks)
+            {
+                if (block is null)
+                {
+                    continue;
+                }
+
+                content.Add(block.DeepClone());
+            }
+        }
+
+        docNode["content"] = content;
+        using var envelope = JsonDocument.Parse(new JsonObject
+        {
+            ["schema"] = SchemaName,
+            ["schemaVersion"] = CurrentSchemaVersion,
+            ["doc"] = docNode,
+        }.ToJsonString());
+        return Parse(envelope.RootElement);
     }
 
     public static RaaviDocument Parse(JsonElement element)
@@ -150,10 +193,16 @@ public sealed class RaaviDocument
             }
 
             using var migrated = JsonDocument.Parse(upgraded.ToJsonString(), new JsonDocumentOptions { MaxDepth = 256 });
-            return new RaaviDocument(EditorSchema.Current.Canonicalize(migrated.RootElement));
+            return WrapCanonical(EditorSchema.Current.Canonicalize(migrated.RootElement));
         }
 
-        return new RaaviDocument(EditorSchema.Current.Canonicalize(doc));
+        return WrapCanonical(EditorSchema.Current.Canonicalize(doc));
+    }
+
+    private static RaaviDocument WrapCanonical(JsonObject canonical)
+    {
+        ListGhostPruner.Prune(canonical);
+        return new RaaviDocument(canonical);
     }
 
     public static RaaviDocument Parse(string json)

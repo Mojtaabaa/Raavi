@@ -19,7 +19,7 @@ public enum DirectoryEntryKind
 public sealed record PrincipalContact(Guid UserId, string DisplayName, string? VerifiedEmail, string? PreferredLocale);
 
 /// <summary>A user or group of the current tenant, for permission pickers and author display.</summary>
-public sealed record DirectoryEntry(DirectoryEntryKind Kind, Guid Id, string DisplayName, string? Detail);
+public sealed record DirectoryEntry(DirectoryEntryKind Kind, Guid Id, string DisplayName, string? Detail, int? AvatarVersion = null);
 
 /// <summary>
 /// Read-only directory of the current tenant's principals, implemented by the Identity module and consumed by other
@@ -52,6 +52,15 @@ public interface IPrincipalDirectory
     /// <summary>Names of groups of the current tenant (others are omitted).</summary>
     Task<IReadOnlyDictionary<Guid, string>> GetGroupNamesAsync(IReadOnlyCollection<Guid> groupIds, CancellationToken cancellationToken = default);
 
+    /// <summary>Distinct active member user ids of the given groups in the current tenant (unknown groups are ignored).</summary>
+    Task<IReadOnlyList<Guid>> GetActiveGroupMemberUserIdsAsync(IReadOnlyCollection<Guid> groupIds, CancellationToken cancellationToken = default);
+
     /// <summary>Active members and groups whose name (or member e-mail) contains <paramref name="query"/>.</summary>
     Task<IReadOnlyList<DirectoryEntry>> SearchAsync(string query, int take, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Avatar versions for the given users. Only users who have uploaded a picture are present in the result.
+    /// The version is used by callers to build an immutable <c>/api/v1/members/{id}/avatar?v={ver}</c> URL.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, int>> GetUserAvatarVersionsAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default);
 }

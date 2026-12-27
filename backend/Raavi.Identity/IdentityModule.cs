@@ -12,6 +12,7 @@ using Raavi.Identity.Api;
 using Raavi.Identity.Application;
 using Raavi.Identity.Persistence;
 using Raavi.Identity.Providers;
+using Raavi.Identity.McpOAuth;
 using Raavi.Identity.Security;
 using Raavi.Identity.SystemAccess;
 using Raavi.Infrastructure.Persistence;
@@ -83,15 +84,21 @@ public static class IdentityModule
     }
 
     /// <summary>HTTP authentication, authorization policies, antiforgery and login rate limiting (API host only).</summary>
-    public static IServiceCollection AddIdentityModule(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddIdentityModule(this IServiceCollection services, IConfiguration configuration, Microsoft.Extensions.Hosting.IHostEnvironment environment)
     {
         services.AddIdentityCore(configuration);
+        services.AddMcpOAuthOpenIddict(configuration, environment);
         services.AddOptions<SystemApiKeyOptions>().Bind(configuration.GetSection(SystemApiKeyOptions.Section));
         services.AddHostedService<BootstrapAdministratorSeeder>();
 
+        services.AddScoped<PersonalAccessTokenService>();
+        services.AddScoped<McpOAuthClientService>();
+
         services.AddAuthentication(RaaviSessionAuthenticationHandler.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, RaaviSessionAuthenticationHandler>(RaaviSessionAuthenticationHandler.SchemeName, null)
-            .AddScheme<AuthenticationSchemeOptions, SystemApiKeyAuthenticationHandler>(SystemApiKeyAuthenticationHandler.SchemeName, null);
+            .AddScheme<AuthenticationSchemeOptions, SystemApiKeyAuthenticationHandler>(SystemApiKeyAuthenticationHandler.SchemeName, null)
+            .AddScheme<AuthenticationSchemeOptions, PersonalAccessTokenAuthenticationHandler>(PersonalAccessTokenAuthenticationHandler.SchemeName, null)
+            .AddScheme<AuthenticationSchemeOptions, McpOAuthAccessTokenAuthenticationHandler>(McpOAuthAccessTokenAuthenticationHandler.SchemeName, null);
 
         services.AddAuthorizationBuilder()
             .AddPolicy(RaaviPolicies.SystemAdministrator, p => p
@@ -102,10 +109,15 @@ public static class IdentityModule
                 .AddAuthenticationSchemes(RaaviSessionAuthenticationHandler.SchemeName)
                 .RequireAuthenticatedUser()
                 .RequireRole(RaaviPolicies.TenantAdministratorRole))
-            .AddPolicy(RaaviPolicies.AuthenticatedUser, p => p
-                .AddAuthenticationSchemes(RaaviSessionAuthenticationHandler.SchemeName)
-                .RequireAuthenticatedUser()
-                .RequireClaim(RaaviPolicies.ActorTypeClaim, "user"));
+            .AddPolicy(RaaviPolicies.AuthenticatedUser, p =>
+            {
+                p.AddAuthenticationSchemes(
+                    RaaviSessionAuthenticationHandler.SchemeName,
+                    PersonalAccessTokenAuthenticationHandler.SchemeName,
+                    McpOAuthAccessTokenAuthenticationHandler.SchemeName);
+                p.RequireAuthenticatedUser();
+                p.RequireClaim(RaaviPolicies.ActorTypeClaim, "user");
+            });
 
         services.AddAntiforgery();
         services.AddOptions<Microsoft.AspNetCore.Antiforgery.AntiforgeryOptions>()
@@ -120,13 +132,23 @@ public static class IdentityModule
                 o.Cookie.Path = "/";
             });
 
-        services.Configure<RateLimiterOptions>(o => o.AddPolicy(IdentityEndpoints.LoginRateLimitPolicy, ctx =>
+        services.Configure<RateLimiterOptions>(o =>
         {
-            var limit = ctx.RequestServices.GetRequiredService<IConfiguration>().GetValue("Raavi:Security:RateLimiting:LoginPerMinutePerIp", 10);
-            return RateLimitPartition.GetFixedWindowLimiter(
-                "login:" + (ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
-        }));
+            o.AddPolicy(IdentityEndpoints.LoginRateLimitPolicy, ctx =>
+            {
+                var limit = ctx.RequestServices.GetRequiredService<IConfiguration>().GetValue("Raavi:Security:RateLimiting:LoginPerMinutePerIp", 10);
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    "login:" + (ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
+            });
+            o.AddPolicy(McpOAuthConnectEndpoints.ConnectRateLimitPolicy, ctx =>
+            {
+                var limit = ctx.RequestServices.GetRequiredService<IConfiguration>().GetValue("Raavi:Security:RateLimiting:OAuthConnectPerMinutePerIp", 60);
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    "mcp-oauth:" + (ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
+            });
+        });
 
         return services;
     }

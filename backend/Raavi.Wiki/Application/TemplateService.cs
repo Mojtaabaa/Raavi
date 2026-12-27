@@ -15,7 +15,7 @@ namespace Raavi.Wiki.Application;
 /// Page templates. Space templates are managed by holders of <see cref="PermissionAction.ManageTemplates"/> on the space;
 /// global templates (all spaces) by tenant administrators. Readers of a space see its templates plus the global ones.
 /// </summary>
-public sealed class TemplateService(WikiDbContext db, WikiAuthorizer authz, SpaceService spaces, ICurrentUser current, IClock clock)
+public sealed class TemplateService(WikiDbContext db, WikiAuthorizer authz, SpaceService spaces, ICurrentUser current, IClock clock, IPrincipalDirectory directory)
 {
     public async Task<Result<IReadOnlyList<TemplateDto>>> ListForSpaceAsync(string spaceKey, CancellationToken ct)
     {
@@ -25,15 +25,17 @@ public sealed class TemplateService(WikiDbContext db, WikiAuthorizer authz, Spac
             return Result<IReadOnlyList<TemplateDto>>.Failure(WikiErrors.SpaceNotFound);
         }
 
+        await KnowledgeSystemTemplates.EnsureAsync(db, current.UserId, clock.UtcNow, ct).ConfigureAwait(false);
         var principal = await authz.PrincipalAsync(ct).ConfigureAwait(false);
-        var rows = await db.Templates.AsNoTracking().Where(t => t.SpaceId == space.Space.Id || t.SpaceId == null).OrderBy(t => t.SpaceId == null).ThenBy(t => t.Name).ToListAsync(ct).ConfigureAwait(false);
+        var rows = await db.Templates.AsNoTracking().Where(t => t.SpaceId == space.Space.Id || t.SpaceId == null).OrderBy(t => t.SpaceId == null).ThenBy(t => t.Category).ThenBy(t => t.Name).ToListAsync(ct).ConfigureAwait(false);
         return Result<IReadOnlyList<TemplateDto>>.Success(rows.Select(t => ToDto(t, t.SpaceId is null ? principal.IsTenantAdministrator : space.CanWrite(PermissionAction.ManageTemplates))).ToList());
     }
 
     public async Task<IReadOnlyList<TemplateDto>> ListGlobalAsync(CancellationToken ct)
     {
+        await KnowledgeSystemTemplates.EnsureAsync(db, current.UserId, clock.UtcNow, ct).ConfigureAwait(false);
         var principal = await authz.PrincipalAsync(ct).ConfigureAwait(false);
-        var rows = await db.Templates.AsNoTracking().Where(t => t.SpaceId == null).OrderBy(t => t.Name).ToListAsync(ct).ConfigureAwait(false);
+        var rows = await db.Templates.AsNoTracking().Where(t => t.SpaceId == null).OrderBy(t => t.Category).ThenBy(t => t.Name).ToListAsync(ct).ConfigureAwait(false);
         return rows.Select(t => ToDto(t, principal.IsTenantAdministrator)).ToList();
     }
 
@@ -63,7 +65,8 @@ public sealed class TemplateService(WikiDbContext db, WikiAuthorizer authz, Spac
         }
 
         var body = request.Body is { } b ? RaaviDocument.Parse(b) : RaaviDocument.Empty;
-        var template = Template.Create(spaceId, request.Name, request.Description, body, current.UserId, clock.UtcNow);
+        var variables = ParseVariables(request.Variables);
+        var template = Template.Create(spaceId, request.Name, request.Description, body, current.UserId, clock.UtcNow, variables, request.Category);
         db.Templates.Add(template);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Result<TemplateDto>.Success(ToDto(template, true));
@@ -95,7 +98,64 @@ public sealed class TemplateService(WikiDbContext db, WikiAuthorizer authz, Spac
             return Result<TemplateDto>.Failure(ETags.PreconditionFailed);
         }
 
-        template.Update(request.Name, request.Description, request.Body is { } b ? RaaviDocument.Parse(b) : RaaviDocument.Empty, current.UserId, clock.UtcNow);
+        await ArchiveRevisionAsync(template, ct).ConfigureAwait(false);
+        template.Update(request.Name, request.Description, request.Body is { } b ? RaaviDocument.Parse(b) : RaaviDocument.Empty, current.UserId, clock.UtcNow, ParseVariables(request.Variables), request.Category);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Result<TemplateDto>.Success(ToDto(template, true));
+    }
+
+    public async Task<Result<IReadOnlyList<TemplateRevisionDto>>> ListRevisionsAsync(Guid templateId, CancellationToken ct)
+    {
+        var loaded = await LoadAsync(templateId, track: false, ct).ConfigureAwait(false);
+        if (!loaded.IsSuccess)
+        {
+            return Result<IReadOnlyList<TemplateRevisionDto>>.Failure(loaded.Error!);
+        }
+
+        var rows = await db.TemplateRevisions.AsNoTracking()
+            .Where(r => r.TemplateId == templateId)
+            .OrderByDescending(r => r.Revision)
+            .Take(TemplateRevision.MaxRevisionsPerTemplate)
+            .ToListAsync(ct).ConfigureAwait(false);
+        var names = await directory.GetUserNamesAsync(rows.Select(r => r.SavedBy).Distinct().ToList(), ct).ConfigureAwait(false);
+        return Result<IReadOnlyList<TemplateRevisionDto>>.Success(rows.Select(r => new TemplateRevisionDto(r.Revision, r.Name, r.Category, r.SavedAt, r.SavedBy, names.GetValueOrDefault(r.SavedBy))).ToList());
+    }
+
+    public async Task<Result<TemplateDto>> RestoreRevisionAsync(Guid templateId, int revision, int expectedRevision, CancellationToken ct)
+    {
+        var loaded = await LoadAsync(templateId, track: true, ct).ConfigureAwait(false);
+        if (!loaded.IsSuccess)
+        {
+            return Result<TemplateDto>.Failure(loaded.Error!);
+        }
+
+        var (template, canManage) = loaded.Value;
+        if (!canManage)
+        {
+            return Result<TemplateDto>.Failure(WikiErrors.Forbidden);
+        }
+
+        if (template.Revision != expectedRevision)
+        {
+            return Result<TemplateDto>.Failure(ETags.PreconditionFailed);
+        }
+
+        if (KnowledgeSystemTemplates.TryParseKey(template.Description) is not null)
+        {
+            return Result<TemplateDto>.Failure(new Error("template.system_locked", "System templates cannot be restored from history.", ErrorKind.Validation));
+        }
+
+        var snap = await db.TemplateRevisions.AsNoTracking().FirstOrDefaultAsync(r => r.TemplateId == templateId && r.Revision == revision, ct).ConfigureAwait(false);
+        if (snap is null)
+        {
+            return Result<TemplateDto>.Failure(new Error("template.revision_not_found", "That template revision was not found.", ErrorKind.NotFound));
+        }
+
+        var variables = string.IsNullOrWhiteSpace(snap.VariablesJson)
+            ? null
+            : System.Text.Json.JsonSerializer.Deserialize<List<TemplateVariable>>(snap.VariablesJson);
+        await ArchiveRevisionAsync(template, ct).ConfigureAwait(false);
+        template.RestoreFromRevision(snap.Name, snap.Description, RaaviDocument.Parse(snap.ContentJson), variables, snap.Category, current.UserId, clock.UtcNow);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Result<TemplateDto>.Success(ToDto(template, true));
     }
@@ -145,6 +205,41 @@ public sealed class TemplateService(WikiDbContext db, WikiAuthorizer authz, Spac
     private static TemplateDto ToDto(Template t, bool canManage)
     {
         using var doc = JsonDocument.Parse(RaaviDocument.Parse(t.ContentJson).Json);
-        return new TemplateDto(t.Id, t.SpaceId, t.Name, t.Description, doc.RootElement.Clone(), t.UpdatedAt, t.Revision, canManage);
+        var systemKey = KnowledgeSystemTemplates.TryParseKey(t.Description);
+        var variables = t.GetVariables().Select(v => new TemplateVariableDto(v.Key, v.Label, v.Kind, v.Required, v.DefaultValue)).ToList();
+        return new TemplateDto(t.Id, t.SpaceId, t.Name, t.Description, doc.RootElement.Clone(), t.UpdatedAt, t.Revision, canManage, t.Category, systemKey is not null, systemKey, variables.Count > 0 ? variables : null);
+    }
+
+    private async Task ArchiveRevisionAsync(Template template, CancellationToken ct)
+    {
+        db.TemplateRevisions.Add(TemplateRevision.Snapshot(template, current.UserId, clock.UtcNow));
+        var overflow = await db.TemplateRevisions.AsNoTracking()
+            .Where(r => r.TemplateId == template.Id)
+            .OrderByDescending(r => r.SavedAt)
+            .Skip(TemplateRevision.MaxRevisionsPerTemplate)
+            .Select(r => r.Id)
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (overflow.Count > 0)
+        {
+            await db.TemplateRevisions.Where(r => overflow.Contains(r.Id)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    private static List<TemplateVariable>? ParseVariables(IReadOnlyList<TemplateVariableInput>? inputs)
+    {
+        if (inputs is null || inputs.Count == 0)
+        {
+            return null;
+        }
+
+        var result = new List<TemplateVariable>(inputs.Count);
+        foreach (var v in inputs)
+        {
+            var key = v.Key?.Trim() ?? string.Empty;
+            var label = v.Label?.Trim() ?? key;
+            var kind = v.Kind?.Trim() ?? "text";
+            result.Add(new TemplateVariable(key, label, kind, v.Required, v.DefaultValue?.Trim()));
+        }
+        return result;
     }
 }

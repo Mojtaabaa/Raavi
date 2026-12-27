@@ -1,6 +1,9 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Raavi.Application.Abstractions.Content;
+using Raavi.Application.Abstractions.Integrations;
 using Raavi.Application.Abstractions.Ai;
 using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Identity;
@@ -37,18 +40,145 @@ public sealed class PageIssueLinkService(
     JiraIssueClient jira,
     IPermissionEvaluator authz,
     IPageTextReader pages,
+    IPageIssueMigrationPageLookup migrationPages,
+    IKnowledgeRelationshipProjection relationships,
     ITenantUrlResolver urls,
     IPrincipalDirectory directory,
     ITenantContext tenant,
     ICurrentUser current,
     IClock clock,
-    ITenantJobScheduler jobs)
+    ITenantJobScheduler jobs,
+    ILinkHrefRewriter hrefRewriter,
+    IConfiguration configuration)
 {
+    public const string RelationshipSourceSystem = "jira";
+
+    public static string ExternalKey(Guid connectorId, string issueId) => $"jira:{connectorId:N}/{issueId}";
     public static readonly Error NotFound = new("jira_link.not_found", "Link not found.", ErrorKind.NotFound);
     public static readonly Error PageNotFound = new("jira_link.page_not_found", "Page not found.", ErrorKind.NotFound);
     public static readonly Error Forbidden = new("jira_link.forbidden", "You are not allowed to change links on this page.", ErrorKind.Forbidden);
     public static readonly Error Duplicate = new("jira_link.duplicate", "This page is already linked to that Jira issue.", ErrorKind.Conflict);
     public static readonly Error NotJira = new("jira_link.not_jira", "Choose an enabled Jira connector.", ErrorKind.Validation);
+
+    public sealed record JiraPageLinkAgentPreview(
+        Guid PageId, string PageTitle, string? SpaceKey, Guid ConnectorId, string ConnectorName,
+        string IssueId, string IssueKey, string? Summary, string? Status, string? IssueType, string? ProjectKey);
+
+    public sealed record JiraPageUnlinkAgentPreview(
+        Guid PageId, string PageTitle, string? SpaceKey, Guid LinkId, Guid ConnectorId, string ConnectorName,
+        string IssueKey, string? Summary, string? Status);
+
+    public sealed record JiraPageCreateIssueAgentPreview(
+        Guid PageId, string PageTitle, string? SpaceKey, Guid ConnectorId, string ConnectorName,
+        string ProjectKey, string IssueTypeId, string Summary, string? Description, bool AppendSourceTemplate);
+
+    /// <summary>Agent prepare: authorize page, resolve issue in Jira (read-only). Does not persist links.</summary>
+    public async Task<Result<JiraPageLinkAgentPreview>> ValidateLinkExistingForAgentAsync(Guid contentId, LinkJiraIssueRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var page = await RequirePageAsync(contentId, PermissionAction.Edit, ct).ConfigureAwait(false);
+        if (!page.IsSuccess)
+        {
+            return Result<JiraPageLinkAgentPreview>.Failure(page.Error!);
+        }
+
+        var connector = await LoadJiraAsync(request.ConnectorId, ct).ConfigureAwait(false);
+        if (!connector.IsSuccess)
+        {
+            return Result<JiraPageLinkAgentPreview>.Failure(connector.Error!);
+        }
+
+        var detail = await jira.GetIssueAsync(connector.Value, request.IssueKeyOrId, ct).ConfigureAwait(false);
+        if (!detail.IsSuccess)
+        {
+            return Result<JiraPageLinkAgentPreview>.Failure(detail.Error!);
+        }
+
+        var duplicate = await db.PageIssueLinks.AsNoTracking().AnyAsync(
+            l => l.ContentId == contentId && l.ConnectorId == connector.Value.Id && l.IssueId == detail.Value.Id && l.StatusFlag == PageIssueLinkStatus.Active, ct).ConfigureAwait(false);
+        if (duplicate)
+        {
+            return Result<JiraPageLinkAgentPreview>.Failure(Duplicate);
+        }
+
+        return Result<JiraPageLinkAgentPreview>.Success(new JiraPageLinkAgentPreview(
+            contentId, page.Value.Title, page.Value.SpaceKey, connector.Value.Id, connector.Value.Name,
+            detail.Value.Id, detail.Value.Key, detail.Value.Summary, detail.Value.Status, detail.Value.IssueType, detail.Value.ProjectKey));
+    }
+
+    /// <summary>Agent prepare: authorize and resolve active link row (no mutation).</summary>
+    public async Task<Result<JiraPageUnlinkAgentPreview>> ValidateUnlinkForAgentAsync(Guid contentId, Guid linkId, CancellationToken ct)
+    {
+        var page = await RequirePageAsync(contentId, PermissionAction.Edit, ct).ConfigureAwait(false);
+        if (!page.IsSuccess)
+        {
+            return Result<JiraPageUnlinkAgentPreview>.Failure(page.Error!);
+        }
+
+        var link = await db.PageIssueLinks.AsNoTracking()
+            .FirstOrDefaultAsync(l => l.Id == linkId && l.ContentId == contentId && l.StatusFlag == PageIssueLinkStatus.Active, ct).ConfigureAwait(false);
+        if (link is null)
+        {
+            return Result<JiraPageUnlinkAgentPreview>.Failure(NotFound);
+        }
+
+        var connector = await db.IssueConnectors.AsNoTracking().FirstOrDefaultAsync(c => c.Id == link.ConnectorId, ct).ConfigureAwait(false);
+        var connectorName = connector?.Name ?? string.Empty;
+        return Result<JiraPageUnlinkAgentPreview>.Success(new JiraPageUnlinkAgentPreview(
+            contentId, page.Value.Title, page.Value.SpaceKey, linkId, link.ConnectorId, connectorName,
+            link.IssueKey, link.Summary, link.Status));
+    }
+
+    /// <summary>Agent prepare: same validation as <see cref="CreateIssueAsync"/> without Jira create or Raavi persist.</summary>
+    public async Task<Result<JiraPageCreateIssueAgentPreview>> ValidateCreateIssueForAgentAsync(Guid contentId, CreateJiraIssueRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var page = await RequirePageAsync(contentId, PermissionAction.Edit, ct).ConfigureAwait(false);
+        if (!page.IsSuccess)
+        {
+            return Result<JiraPageCreateIssueAgentPreview>.Failure(page.Error!);
+        }
+
+        var connector = await LoadJiraAsync(request.ConnectorId, ct).ConfigureAwait(false);
+        if (!connector.IsSuccess)
+        {
+            return Result<JiraPageCreateIssueAgentPreview>.Failure(connector.Error!);
+        }
+
+        var projectKey = (request.ProjectKey ?? string.Empty).Trim();
+        if (projectKey.Length is 0 or > 64)
+        {
+            return Result<JiraPageCreateIssueAgentPreview>.Failure(new Error("jira.project_invalid", "Project key is required.", ErrorKind.Validation));
+        }
+
+        var issueTypeId = (request.IssueTypeId ?? string.Empty).Trim();
+        if (issueTypeId.Length is 0 or > 64)
+        {
+            return Result<JiraPageCreateIssueAgentPreview>.Failure(new Error("jira.issuetype_invalid", "Issue type id is required.", ErrorKind.Validation));
+        }
+
+        var summary = string.IsNullOrWhiteSpace(request.Summary) ? request.Quote?.Exact : request.Summary;
+        if (string.IsNullOrWhiteSpace(summary))
+        {
+            return Result<JiraPageCreateIssueAgentPreview>.Failure(new Error("jira.summary_required", "A summary is required.", ErrorKind.Validation));
+        }
+
+        var types = await jira.IssueTypesAsync(connector.Value, projectKey, ct).ConfigureAwait(false);
+        if (!types.IsSuccess)
+        {
+            return Result<JiraPageCreateIssueAgentPreview>.Failure(types.Error!);
+        }
+
+        if (!types.Value.Any(t => string.Equals(t.Id, issueTypeId, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Result<JiraPageCreateIssueAgentPreview>.Failure(new Error("jira.issuetype_invalid", "Issue type is not valid for this project.", ErrorKind.Validation));
+        }
+
+        var description = BuildDescription(request.Description, request.AppendSourceTemplate != false, page.Value, request.Quote);
+        return Result<JiraPageCreateIssueAgentPreview>.Success(new JiraPageCreateIssueAgentPreview(
+            contentId, page.Value.Title, page.Value.SpaceKey, connector.Value.Id, connector.Value.Name,
+            projectKey, issueTypeId, summary.Trim(), description, request.AppendSourceTemplate != false));
+    }
 
     public async Task<Result<IReadOnlyList<PageIssueLinkDto>>> ListForPageAsync(Guid contentId, CancellationToken ct)
     {
@@ -57,11 +187,27 @@ public sealed class PageIssueLinkService(
             return Result<IReadOnlyList<PageIssueLinkDto>>.Failure(PageNotFound);
         }
 
-        var rows = await db.PageIssueLinks.AsNoTracking()
+        var rows = await db.PageIssueLinks
             .Where(l => l.ContentId == contentId && l.StatusFlag == PageIssueLinkStatus.Active)
             .OrderByDescending(l => l.CreatedAt)
             .Take(200)
             .ToListAsync(ct).ConfigureAwait(false);
+        foreach (var link in rows)
+        {
+            if (link.SyncState is PageIssueSyncState.PendingRemoteLink or PageIssueSyncState.RemoteLinkFailed)
+            {
+                await TryAdoptExistingRemoteLinkAsync(link, ct).ConfigureAwait(false);
+            }
+
+            if (link.SyncState is PageIssueSyncState.RemoteLinkFailed
+                && PageIssueLinkRemoteSync.IsStoredRemoteLinkPermissionError(link.LastSyncError)
+                && PageIssueLinkRemoteSync.HasDisplayableIssueMetadata(link))
+            {
+                link.MarkRemoteLink(null, clock.UtcNow);
+            }
+        }
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Result<IReadOnlyList<PageIssueLinkDto>>.Success(await ToDtosAsync(rows, ct).ConfigureAwait(false));
     }
 
@@ -98,6 +244,77 @@ public sealed class PageIssueLinkService(
         return await PersistLinkAsync(
             page.Value, connector.Value, created.Value.Id, created.Value.Key, created.Value.Url,
             PageIssueLinkSource.CreatedFromRaavi, summary.Trim(), status: "Open", issueType: null, request.Quote, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Confluence migration: link Jira issue keys from macros without an interactive user session.</summary>
+    public async Task<ConfluenceJiraLinkImportResult> ImportFromMigrationAsync(
+        Guid actorUserId,
+        Guid contentId,
+        Guid connectorId,
+        IReadOnlyList<string> issueKeys,
+        CancellationToken ct)
+    {
+        var page = await ResolvePageForIssueLinkAsync(contentId, ct).ConfigureAwait(false);
+        if (page is null)
+        {
+            return new ConfluenceJiraLinkImportResult(0, 0, issueKeys.Count);
+        }
+
+        var connector = await LoadJiraAsync(connectorId, ct).ConfigureAwait(false);
+        if (!connector.IsSuccess)
+        {
+            return new ConfluenceJiraLinkImportResult(0, 0, issueKeys.Count);
+        }
+
+        var linked = 0;
+        var skipped = 0;
+        var failed = 0;
+        foreach (var raw in issueKeys)
+        {
+            var key = raw.Trim();
+            if (key.Length == 0)
+            {
+                continue;
+            }
+
+            var active = await db.PageIssueLinks.AsNoTracking()
+                .Where(l => l.ContentId == contentId && l.ConnectorId == connectorId && l.StatusFlag == PageIssueLinkStatus.Active)
+                .Select(l => new { l.IssueId, l.IssueKey })
+                .ToListAsync(ct).ConfigureAwait(false);
+            if (active.Any(l => string.Equals(l.IssueKey, key, StringComparison.OrdinalIgnoreCase)))
+            {
+                skipped++;
+                continue;
+            }
+
+            var detail = await jira.GetIssueAsync(connector.Value, key, ct).ConfigureAwait(false);
+            if (!detail.IsSuccess)
+            {
+                failed++;
+                continue;
+            }
+
+            if (active.Any(l => l.IssueId == detail.Value.Id))
+            {
+                skipped++;
+                continue;
+            }
+
+            var result = await PersistLinkAsync(
+                page, connector.Value, detail.Value.Id, detail.Value.Key, detail.Value.Url,
+                PageIssueLinkSource.Imported, detail.Value.Summary, detail.Value.Status, detail.Value.IssueType, null, ct,
+                detail.Value.Priority, detail.Value.Assignee, detail.Value.ProjectKey, actorUserId).ConfigureAwait(false);
+            if (result.IsSuccess)
+            {
+                linked++;
+            }
+            else
+            {
+                failed++;
+            }
+        }
+
+        return new ConfluenceJiraLinkImportResult(linked, skipped, failed);
     }
 
     public async Task<Result<PageIssueLinkDto>> LinkExistingAsync(Guid contentId, LinkJiraIssueRequest request, CancellationToken ct)
@@ -164,6 +381,7 @@ public sealed class PageIssueLinkService(
         var pageText = await pages.ReadAsync(contentId, ct).ConfigureAwait(false);
         PublishEvent("jira.page_issue_unlinked", link, pageText);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await relationships.RemoveExternalAsync(contentId, ExternalKey(link.ConnectorId, link.IssueId), RelationshipSourceSystem, ct).ConfigureAwait(false);
 
         if (link.RemoteLinkId is not null)
         {
@@ -211,7 +429,21 @@ public sealed class PageIssueLinkService(
         link.ApplyIssue(detail.Value.Id, detail.Value.Key, detail.Value.Summary, detail.Value.Status, detail.Value.IssueType, detail.Value.Priority, detail.Value.Assignee, detail.Value.ProjectKey, detail.Value.Url, clock.UtcNow);
         PublishEvent("jira.page_issue_metadata_updated", link, null);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return Result<PageIssueLinkDto>.Success((await ToDtosAsync([link], ct).ConfigureAwait(false))[0]);
+        await TrySyncRemoteLinkAsync(link, ct).ConfigureAwait(false);
+        var fresh = await db.PageIssueLinks.AsNoTracking().FirstAsync(l => l.Id == linkId, ct).ConfigureAwait(false);
+        return Result<PageIssueLinkDto>.Success((await ToDtosAsync([fresh], ct).ConfigureAwait(false))[0]);
+    }
+
+    private async Task TrySyncRemoteLinkAsync(PageIssueLink link, CancellationToken ct)
+    {
+        if (link.SyncState is PageIssueSyncState.Synced)
+        {
+            return;
+        }
+
+        link.MarkPending(clock.UtcNow);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await SyncRemoteLinkAsync(link.Id, ct).ConfigureAwait(false);
     }
 
     public async Task<Result<IReadOnlyList<RelatedPageDto>>> PagesForIssueAsync(Guid connectorId, string issueId, CancellationToken ct)
@@ -248,7 +480,7 @@ public sealed class PageIssueLinkService(
         }
 
         var connector = await db.IssueConnectors.FirstOrDefaultAsync(c => c.Id == link.ConnectorId, ct).ConfigureAwait(false);
-        var page = await pages.ReadAsync(link.ContentId, ct).ConfigureAwait(false);
+        var page = await ResolvePageForIssueLinkAsync(link.ContentId, ct).ConfigureAwait(false);
         if (connector is null || page is null)
         {
             link.MarkSyncFailure("page_or_connector_missing", clock.UtcNow);
@@ -259,20 +491,41 @@ public sealed class PageIssueLinkService(
         var baseUrl = await urls.GetCanonicalUrlAsync(tenant.Tenant.TenantId, ct).ConfigureAwait(false);
         if (baseUrl is null)
         {
-            link.MarkSyncFailure("canonical_url_missing", clock.UtcNow);
+            if (link.Source is PageIssueLinkSource.Imported)
+            {
+                link.MarkRemoteLink(null, clock.UtcNow);
+            }
+            else
+            {
+                link.MarkSyncFailure("canonical_url_missing", clock.UtcNow);
+            }
+
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             return;
         }
 
         var pageUrl = $"{baseUrl.ToString().TrimEnd('/')}/spaces/{page.SpaceKey}/pages/{link.ContentId:D}";
-        var remote = await jira.UpsertRemoteLinkAsync(connector, link.IssueId, link.RemoteLinkGlobalId, page.Title, pageUrl, ct).ConfigureAwait(false);
+        if (configuration.GetValue("Raavi:Integrations:Jira:SkipRemoteLinkSync", false))
+        {
+            link.MarkRemoteLink(null, clock.UtcNow);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (await TryAdoptExistingRemoteLinkAsync(link, pageUrl, connector, ct).ConfigureAwait(false))
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        var remote = await jira.UpsertRemoteLinkAsync(connector, link.IssueKey, link.RemoteLinkGlobalId, page.Title, pageUrl, ct).ConfigureAwait(false);
         if (remote.IsSuccess)
         {
             link.MarkRemoteLink(remote.Value.Id, clock.UtcNow);
         }
-        else
+        else if (!PageIssueLinkRemoteSync.TryCompleteWithoutRemoteLink(link, remote.Error!, clock.UtcNow))
         {
-            link.MarkSyncFailure(remote.Error!.Code, clock.UtcNow);
+            link.MarkSyncFailure(SyncErrorText(remote.Error!), clock.UtcNow);
             PublishEvent("jira.relationship_sync_failed", link, page);
         }
 
@@ -293,25 +546,34 @@ public sealed class PageIssueLinkService(
         CancellationToken ct,
         string? priority = null,
         string? assignee = null,
-        string? projectKey = null)
+        string? projectKey = null,
+        Guid? actorUserId = null)
     {
+        var userId = actorUserId ?? current.UserId;
         var globalId = $"raavi:page:{tenant.Tenant.TenantId:N}:{page.ContentId:N}";
         try
         {
             var link = PageIssueLink.Create(
-                page.ContentId, page.SpaceId ?? Guid.Empty, connector.Id, issueId, issueKey, source, globalId, current.UserId, clock.UtcNow,
+                page.ContentId, page.SpaceId ?? Guid.Empty, connector.Id, issueId, issueKey, source, globalId, userId, clock.UtcNow,
                 summary, status, issueType, priority, assignee, projectKey, issueUrl);
             db.PageIssueLinks.Add(link);
             if (quote?.Exact is { Length: > 0 })
             {
-                db.PageIssueLinkContexts.Add(PageIssueLinkContext.Create(link.Id, quote.Exact, quote.Prefix, quote.Suffix, quote.AnchorJson, current.UserId, clock.UtcNow));
+                db.PageIssueLinkContexts.Add(PageIssueLinkContext.Create(link.Id, quote.Exact, quote.Prefix, quote.Suffix, quote.AnchorJson, userId, clock.UtcNow));
             }
 
             // Fill SpaceId from a lightweight authorize path: re-read is expensive; store empty then update from page if we add SpaceId to PageText
             PublishEvent("jira.page_issue_linked", link, page);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            var title = string.IsNullOrWhiteSpace(summary) ? issueKey : $"{issueKey}: {summary}";
+            await relationships.UpsertExternalAsync(
+                page.ContentId, "RelatedTo", ExternalKey(connector.Id, issueId), title, RelationshipSourceSystem, userId, ct).ConfigureAwait(false);
             jobs.Enqueue<PageIssueRemoteLinkJob, PageIssueRemoteLinkArgs>(new PageIssueRemoteLinkArgs(link.Id));
-            await SyncRemoteLinkAsync(link.Id, ct).ConfigureAwait(false);
+            // Migration imports hundreds of links; remote-link upsert runs in Hangfire (same as interactive create).
+            if (source != PageIssueLinkSource.Imported)
+            {
+                await SyncRemoteLinkAsync(link.Id, ct).ConfigureAwait(false);
+            }
             var fresh = await db.PageIssueLinks.AsNoTracking().FirstAsync(l => l.Id == link.Id, ct).ConfigureAwait(false);
             return Result<PageIssueLinkDto>.Success((await ToDtosAsync([fresh], ct).ConfigureAwait(false))[0]);
         }
@@ -342,6 +604,20 @@ public sealed class PageIssueLinkService(
             ["syncState"] = link.SyncState.ToString(),
         };
         db.Outbox.Add(OutboxMessage.Create(tenant.Tenant.TenantId, type, payload, clock.UtcNow));
+    }
+
+    private async Task<PageText?> ResolvePageForIssueLinkAsync(Guid contentId, CancellationToken ct)
+    {
+        var read = await pages.ReadAsync(contentId, ct).ConfigureAwait(false);
+        if (read is not null)
+        {
+            return read;
+        }
+
+        var meta = await migrationPages.TryGetAsync(contentId, ct).ConfigureAwait(false);
+        return meta is null
+            ? null
+            : new PageText(meta.ContentId, meta.Title, meta.SpaceKey, string.Empty, SpaceId: meta.SpaceId);
     }
 
     private async Task<Result<IssueConnector>> LoadJiraAsync(Guid connectorId, CancellationToken ct)
@@ -390,11 +666,18 @@ public sealed class PageIssueLinkService(
         var connectorNames = await db.IssueConnectors.AsNoTracking().Where(c => connectorIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name, ct).ConfigureAwait(false);
         var userIds = links.Select(l => l.CreatedBy).Distinct().ToList();
         var names = await directory.GetUserNamesAsync(userIds, ct).ConfigureAwait(false);
-        return links.Select(l => new PageIssueLinkDto(
-            l.Id, l.ContentId, l.ConnectorId, connectorNames.GetValueOrDefault(l.ConnectorId, string.Empty), l.IssueId, l.IssueKey, l.Summary, l.Status, l.IssueType,
-            l.Priority, l.Assignee, l.ProjectKey, l.IssueUrl, l.Source.ToString(), l.SyncState.ToString(), l.CreatedAt, names.GetValueOrDefault(l.CreatedBy),
-            l.LastSyncedAt, l.LastSyncError,
-            contexts.Where(c => c.LinkId == l.Id).Select(c => new PageIssueLinkContextDto(c.Id, c.Exact, c.Prefix, c.Suffix, c.CreatedAt)).ToList())).ToList();
+        var dtos = new List<PageIssueLinkDto>(links.Count);
+        foreach (var l in links)
+        {
+            var issueUrl = await hrefRewriter.RewriteAsync(l.IssueUrl, ct).ConfigureAwait(false);
+            dtos.Add(new PageIssueLinkDto(
+                l.Id, l.ContentId, l.ConnectorId, connectorNames.GetValueOrDefault(l.ConnectorId, string.Empty), l.IssueId, l.IssueKey, l.Summary, l.Status, l.IssueType,
+                l.Priority, l.Assignee, l.ProjectKey, issueUrl, l.Source.ToString(), l.SyncState.ToString(), l.CreatedAt, names.GetValueOrDefault(l.CreatedBy),
+                l.LastSyncedAt, l.LastSyncError,
+                contexts.Where(c => c.LinkId == l.Id).Select(c => new PageIssueLinkContextDto(c.Id, c.Exact, c.Prefix, c.Suffix, c.CreatedAt)).ToList()));
+        }
+
+        return dtos;
     }
 
     private static string BuildDescription(string? userDescription, bool appendTemplate, PageText page, TextQuoteDto? quote)
@@ -482,6 +765,65 @@ public sealed class PageIssueLinkService(
 
         return JsonDocument.Parse(stream.ToArray());
     }
+
+    private async Task TryAdoptExistingRemoteLinkAsync(PageIssueLink link, CancellationToken ct)
+    {
+        if (link.SyncState is PageIssueSyncState.Synced)
+        {
+            return;
+        }
+
+        var connector = await db.IssueConnectors.AsNoTracking().FirstOrDefaultAsync(c => c.Id == link.ConnectorId, ct).ConfigureAwait(false);
+        var page = await ResolvePageForIssueLinkAsync(link.ContentId, ct).ConfigureAwait(false);
+        if (connector is null || page is null)
+        {
+            return;
+        }
+
+        var baseUrl = await urls.GetCanonicalUrlAsync(tenant.Tenant.TenantId, ct).ConfigureAwait(false);
+        if (baseUrl is null)
+        {
+            if (link.Source is PageIssueLinkSource.Imported)
+            {
+                link.MarkRemoteLink(null, clock.UtcNow);
+            }
+
+            return;
+        }
+
+        var pageUrl = $"{baseUrl.ToString().TrimEnd('/')}/spaces/{page.SpaceKey}/pages/{link.ContentId:D}";
+        await TryAdoptExistingRemoteLinkAsync(link, pageUrl, connector, ct).ConfigureAwait(false);
+    }
+
+    private async Task<bool> TryAdoptExistingRemoteLinkAsync(PageIssueLink link, string pageUrl, IssueConnector connector, CancellationToken ct)
+    {
+        var remotes = await jira.ListRemoteLinksAsync(connector, link.IssueKey, ct).ConfigureAwait(false);
+        if (!remotes.IsSuccess)
+        {
+            return false;
+        }
+
+        var pageId = link.ContentId.ToString("D");
+        foreach (var remote in remotes.Value)
+        {
+            if (!string.IsNullOrEmpty(remote.GlobalId) && string.Equals(remote.GlobalId, link.RemoteLinkGlobalId, StringComparison.Ordinal))
+            {
+                link.MarkRemoteLink(remote.Id, clock.UtcNow);
+                return true;
+            }
+
+            if (remote.Url is not null && (remote.Url.Contains(pageId, StringComparison.OrdinalIgnoreCase) || remote.Url.Contains($"/pages/{pageId}", StringComparison.OrdinalIgnoreCase)))
+            {
+                link.MarkRemoteLink(remote.Id, clock.UtcNow);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string SyncErrorText(Error error) =>
+        string.IsNullOrWhiteSpace(error.Message) ? error.Code : $"{error.Code}: {error.Message}";
 }
 
 public sealed record PageIssueRemoteLinkArgs(Guid LinkId);

@@ -11,6 +11,8 @@ public enum MigrationMode
     /// <summary>Reads and converts everything, writes nothing to the workspace, produces the report.</summary>
     DryRun = 1,
     Execute = 2,
+    /// <summary>Imports only pages modified since <see cref="Confluence.MigrationJobOptions.DeltaSinceUtc"/> (REST CQL); produces the same job report/events as a migration.</summary>
+    DeltaExecute = 3,
 }
 
 public enum MigrationStatus
@@ -114,6 +116,8 @@ public sealed class MigrationJob : Entity, ITenantOwned
 
     public void SetToken(string protectedToken) => ProtectedToken = protectedToken;
 
+    public void PatchOptions(string optionsJson) => OptionsJson = optionsJson.Length > 4000 ? optionsJson[..4000] : optionsJson;
+
     public void Queue()
     {
         if (IsActive)
@@ -205,6 +209,8 @@ public sealed class MigrationDbContext(DbContextOptions<MigrationDbContext> opti
 
     public DbSet<MigrationEvent> Events => Set<MigrationEvent>();
 
+    public DbSet<TenantConfluenceConnection> ConfluenceConnections => Set<TenantConfluenceConnection>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
@@ -225,6 +231,20 @@ public sealed class MigrationDbContext(DbContextOptions<MigrationDbContext> opti
             b.Ignore(x => x.IsActive);
             b.Ignore(x => x.IsFinished);
             b.HasIndex(x => new { x.TenantId, x.CreatedAt });
+        });
+
+        modelBuilder.Entity<TenantConfluenceConnection>(b =>
+        {
+            b.ToTable("ConfluenceConnections", HistorySchema);
+            b.HasKey(x => x.Id).IsClustered(false);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.HasIndex(x => x.TenantId).IsUnique().IsClustered();
+            b.Property(x => x.BaseUrl).HasMaxLength(TenantConfluenceConnection.MaxUrlLength);
+            b.Property(x => x.ProtectedToken).HasMaxLength(TenantConfluenceConnection.MaxProtectedTokenLength);
+            b.Property(x => x.LastDeltaSyncAt);
+            b.Property(x => x.SyncSpacesJson).HasMaxLength(TenantConfluenceConnection.MaxSyncJsonLength);
+            b.Property(x => x.SyncKeyMapJson).HasMaxLength(TenantConfluenceConnection.MaxSyncJsonLength);
+            b.Property(x => x.RowVersion).IsRowVersion();
         });
 
         modelBuilder.Entity<MigrationEvent>(b =>

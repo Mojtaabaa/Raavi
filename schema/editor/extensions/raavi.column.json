@@ -1,0 +1,11 @@
+{
+  "id": "raavi.column",
+  "name": "column",
+  "version": 1,
+  "kind": "node",
+  "group": "raavi.columnSlot",
+  "content": "block+",
+  "attributes": {},
+  "search": "text",
+  "migrations": []
+}

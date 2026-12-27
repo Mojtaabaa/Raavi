@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useToast } from 'primevue/usetoast'
 import Tree from 'primevue/tree'
 import type { TreeNode as PrimeTreeNode } from 'primevue/treenode'
+import type { TreeNodeDropEvent } from 'primevue/tree'
 import { wikiApi, type TreeNode } from '@/core/api/wiki'
 
 /**
- * Lazily loaded page tree of one space. Children are fetched on expand (the API only returns what the caller may view);
- * `expandPath` opens the ancestors of the current page.
+ * Lazily loaded page tree of one space. Children are fetched on expand;
+ * when `reorderable` is true, nodes can be dragged to reparent or reorder them.
  */
 const props = defineProps<{
   spaceKey: string
@@ -17,8 +19,11 @@ const props = defineProps<{
   version?: number
   /** Ids that cannot be selected (e.g. the page being moved). */
   disabledIds?: string[]
+  /** When true, enables drag-and-drop reordering / reparenting. */
+  reorderable?: boolean
 }>()
 const emit = defineEmits<{ select: [node: TreeNode] }>()
+const toast = useToast()
 const { t } = useI18n()
 
 const nodes = ref<PrimeTreeNode[]>([])
@@ -30,9 +35,9 @@ const selectionKeys = ref<Record<string, boolean>>({})
 function toNode(n: TreeNode): PrimeTreeNode {
   return {
     key: n.id,
-    label: n.title,
+    label: n.isUnpublished ? `${n.title} (${t('wiki.draft.unpublished')})` : n.title,
     leaf: !n.hasChildren,
-    icon: n.contentType === 'folder' ? 'pi pi-folder' : 'pi pi-file',
+    icon: n.contentType === 'folder' ? 'pi pi-folder' : n.isUnpublished ? 'pi pi-pencil' : 'pi pi-file',
     selectable: !(props.disabledIds ?? []).includes(n.id),
     data: n,
   }
@@ -95,6 +100,32 @@ watch(
 function onSelect(node: PrimeTreeNode) {
   emit('select', node.data as TreeNode)
 }
+
+async function onDrop(event: TreeNodeDropEvent) {
+  const dragged = event.dragNode
+  const target = event.dropNode
+  if (!dragged?.data || !target?.data) return
+  const dragData = dragged.data as TreeNode
+  const targetData = target.data as TreeNode
+  if (dragData.isUnpublished) {
+    toast.add({ severity: 'warn', summary: t('wiki.tree.moveUnpublished'), life: 5000 })
+    await loadRoot()
+    return
+  }
+
+  // dropPosition: 0 = into target (new child), -1 = before, 1 = after
+  const parentId = event.dropPosition === 0 ? targetData.id : targetData.parentId
+  const position = event.dropPosition === 0 ? 0 : event.index
+
+  try {
+    await wikiApi.move(dragData.id, `"r${dragData.revision}"`, { spaceKey: props.spaceKey, parentId, position })
+    // Reload from root to reflect new structure
+    await loadRoot()
+  } catch {
+    toast.add({ severity: 'error', summary: t('wiki.tree.moveFailed'), life: 4000 })
+    await loadRoot()
+  }
+}
 </script>
 
 <template>
@@ -111,9 +142,12 @@ function onSelect(node: PrimeTreeNode) {
       :meta-key-selection="false"
       loading-mode="icon"
       :aria-label="t('wiki.tree.label')"
+      :draggable-nodes="reorderable"
+      :droppable-nodes="reorderable"
       class="tree"
       @node-expand="loadChildren"
       @node-select="onSelect"
+      @node-drop="onDrop"
     />
   </div>
 </template>

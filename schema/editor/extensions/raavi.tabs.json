@@ -1,0 +1,17 @@
+{
+  "id": "raavi.tabs",
+  "name": "tabs",
+  "version": 1,
+  "kind": "node",
+  "group": "block",
+  "content": "tab{1,8}",
+  "attributes": {
+    "activeTab": {
+      "type": "integer",
+      "default": 0,
+      "minimum": 0
+    }
+  },
+  "search": "text",
+  "insertable": true
+}

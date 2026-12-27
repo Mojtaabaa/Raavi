@@ -54,6 +54,25 @@ public sealed class StorageFormatConverterTests
     }
 
     [Fact]
+    public void Nested_list_items_do_not_keep_duplicate_leading_empty_paragraphs()
+    {
+        var (r, _) = Convert("<ul><li><p></p><p></p><ul><li><p></p>deep</li></ul></li></ul>");
+        var item = r.Doc["content"]![0]!["content"]![0]!["content"]!.AsArray();
+        var leadingEmpty = item.TakeWhile(n => n is not null && (string?)n["type"] == "paragraph" && (n["content"] is null || n["content"]!.AsArray().Count == 0)).Count();
+        Assert.InRange(leadingEmpty, 0, 1);
+    }
+
+    [Fact]
+    public void Lists_drop_spacer_list_items_without_text()
+    {
+        var (r, v) = Convert("<ul><li></li><li></li><li>real</li></ul>");
+        var items = r.Doc["content"]![0]!["content"]!.AsArray();
+        Assert.Single(items);
+        Assert.Contains("real", v.PlainText, StringComparison.Ordinal);
+    }
+
+
+    [Fact]
     public void Tables_become_header_and_data_cells_with_spans()
     {
         var (r, _) = Convert("<table><tbody><tr><th>H</th><th colspan=\"2\">H2</th></tr><tr><td>a</td><td>b</td><td><ul><li>c</li></ul></td></tr></tbody></table>");
@@ -128,8 +147,9 @@ public sealed class StorageFormatConverterTests
         var (plain, _) = Convert(body);
         Assert.Null((string?)plain.Doc["content"]![0]!["attrs"]!["attachmentId"]);
         var (foreign, _) = Convert("<ac:image><ri:attachment ri:filename=\"a.png\"><ri:page ri:content-title=\"Other\"/></ri:attachment></ac:image>", new ConversionContext(tenantA, "confluence:abc", "10"));
-        Assert.Null((string?)foreign.Doc["content"]![0]!["attrs"]!["attachmentId"]);
-        Assert.Contains(foreign.Warnings, w => w.Code == "image.other_page");
+        Assert.Equal(Raavi.Application.Abstractions.Content.ImportIds.Attachment(tenantA, "confluence:abc", "10", "a.png").ToString("D"), (string?)foreign.Doc["content"]![0]!["attrs"]!["attachmentId"]);
+        Assert.Contains(foreign.References, r => r.Kind == ReferenceKind.OtherPageAttachment && r.FileName == "a.png");
+        Assert.DoesNotContain(foreign.Warnings, w => w.Code == "image.other_page");
     }
 
     [Fact]
@@ -207,6 +227,31 @@ public sealed class StorageFormatConverterTests
     }
 
     [Fact]
+    public void Include_macro_becomes_include_node_with_space_and_title()
+    {
+        var link = "<ac:structured-macro ac:name=\"include\"><ac:parameter ac:name=\"\"><ac:link><ri:page ri:content-title=\"Shared policy\" ri:space-key=\"ENG\"/></ac:link></ac:parameter></ac:structured-macro>";
+        var (a, _) = Convert(link);
+        Assert.Equal("include", (string)a.Doc["content"]![0]!["type"]!);
+        Assert.Null((string?)a.Doc["content"]![0]!["attrs"]!["pageId"]);
+        Assert.Equal("ENG", (string)a.Doc["content"]![0]!["attrs"]!["spaceKey"]!);
+        Assert.Equal("Shared policy", (string)a.Doc["content"]![0]!["attrs"]!["title"]!);
+        Assert.Empty(a.UnsupportedMacros);
+
+        var (b, _) = Convert(Macro("include", ("page", "OPS:Runbook")), new ConversionContext(Guid.NewGuid(), "confluence:x", "1", "in"));
+        Assert.Equal("include", (string)b.Doc["content"]![0]!["type"]!);
+        Assert.Equal("OPS", (string)b.Doc["content"]![0]!["attrs"]!["spaceKey"]!);
+        Assert.Equal("Runbook", (string)b.Doc["content"]![0]!["attrs"]!["title"]!);
+
+        var (same, _) = Convert(Macro("include", ("page", "Only title")), new ConversionContext(Guid.NewGuid(), "confluence:x", "1", "in"));
+        Assert.Equal("in", (string)same.Doc["content"]![0]!["attrs"]!["spaceKey"]!);
+        Assert.Equal("Only title", (string)same.Doc["content"]![0]!["attrs"]!["title"]!);
+
+        var (bad, _) = Convert(Macro("include") + Macro("include", ("page", "X"), ("bogus", "1")));
+        Assert.All(bad.Doc["content"]!.AsArray(), n => Assert.Equal("unsupported", (string)n!["type"]!));
+        Assert.Equal(2, bad.UnsupportedMacros["include"]);
+    }
+
+    [Fact]
     public void Layouts_are_flattened_and_comment_markers_keep_their_text()
     {
         var (r, v) = Convert("<ac:layout><ac:layout-section ac:type=\"two_equal\"><ac:layout-cell><p>left <ac:inline-comment-marker ac:ref=\"1\">marked</ac:inline-comment-marker></p></ac:layout-cell><ac:layout-cell><p>right</p></ac:layout-cell></ac:layout-section></ac:layout>");
@@ -239,5 +284,82 @@ public sealed class StorageFormatConverterTests
         var (r, v) = Convert(string.Empty);
         Assert.Equal(RaaviDocument.Empty.Json, v.Json);
         Assert.Empty(r.Warnings);
+    }
+
+    [Fact]
+    public void Excerpt_macro_becomes_excerpt_node_with_named_param()
+    {
+        var (a, _) = Convert("<ac:structured-macro ac:name=\"excerpt\"><ac:parameter ac:name=\"name\">my-excerpt</ac:parameter><ac:rich-text-body><p>Excerpt body</p></ac:rich-text-body></ac:structured-macro>");
+        Assert.Equal("excerpt", (string)a.Doc["content"]![0]!["type"]!);
+        Assert.Equal("my-excerpt", (string)a.Doc["content"]![0]!["attrs"]!["named"]!);
+        Assert.Contains("Excerpt body", Walk(a.Doc).Where(n => (string)n["type"]! == "text").Select(n => (string)n["text"]!));
+        Assert.Empty(a.UnsupportedMacros);
+
+        // No name parameter → empty named attr
+        var (b, _) = Convert("<ac:structured-macro ac:name=\"excerpt\"><ac:rich-text-body><p>content</p></ac:rich-text-body></ac:structured-macro>");
+        Assert.Equal("excerpt", (string)b.Doc["content"]![0]!["type"]!);
+        Assert.Equal(string.Empty, (string)b.Doc["content"]![0]!["attrs"]!["named"]!);
+    }
+
+    [Fact]
+    public void Excerpt_include_macro_becomes_excerptInclude_node()
+    {
+        var xml = "<ac:structured-macro ac:name=\"excerpt-include\"><ri:page ri:content-title=\"Source page\" ri:space-key=\"ENG\"/></ac:structured-macro>";
+        var (r, _) = Convert(xml);
+        Assert.Equal("excerptInclude", (string)r.Doc["content"]![0]!["type"]!);
+        Assert.Null((string?)r.Doc["content"]![0]!["attrs"]!["pageId"]);
+        Assert.Equal("Source page", (string)r.Doc["content"]![0]!["attrs"]!["pageTitle"]!);
+        Assert.False(r.Doc["content"]![0]!["attrs"]!["noPanelStyle"]!.GetValue<bool>());
+        Assert.Equal(ReferenceKind.Page, Assert.Single(r.References).Kind);
+        Assert.Empty(r.UnsupportedMacros);
+
+        // nopanel=true
+        var (b, _) = Convert(Macro("excerpt-include", ("0", "My page"), ("nopanel", "true")));
+        Assert.Equal("excerptInclude", (string)b.Doc["content"]![0]!["type"]!);
+        Assert.True(b.Doc["content"]![0]!["attrs"]!["noPanelStyle"]!.GetValue<bool>());
+
+        // No title → still a valid excerptInclude (empty pageTitle)
+        var (c, _) = Convert(Macro("excerpt-include"));
+        Assert.Equal("excerptInclude", (string)c.Doc["content"]![0]!["type"]!);
+        Assert.Equal(string.Empty, (string)c.Doc["content"]![0]!["attrs"]!["pageTitle"]!);
+    }
+
+    [Fact]
+    public void Roadmap_macro_becomes_roadmap_node()
+    {
+        var (a, _) = Convert(Macro("roadmap", ("title", "Q4 Roadmap")));
+        Assert.Equal("roadmap", (string)a.Doc["content"]![0]!["type"]!);
+        Assert.Equal("Q4 Roadmap", (string)a.Doc["content"]![0]!["attrs"]!["title"]!);
+        Assert.Equal("[]", (string)a.Doc["content"]![0]!["attrs"]!["items"]!);
+        Assert.Empty(a.UnsupportedMacros);
+
+        var (b, _) = Convert(Macro("roadmap"));
+        Assert.Equal("roadmap", (string)b.Doc["content"]![0]!["type"]!);
+        Assert.Equal(string.Empty, (string)b.Doc["content"]![0]!["attrs"]!["title"]!);
+    }
+
+    [Fact]
+    public void Legacy_ac_macro_element_is_converted_like_structured_macro()
+    {
+        var xml = "<ac:macro ac:name=\"info\"><ac:rich-text-body><p>Legacy panel</p></ac:rich-text-body></ac:macro>";
+        var (r, _) = Convert(xml);
+        Assert.Equal("panel", (string)r.Doc["content"]![0]!["type"]!);
+        Assert.Equal("info", (string)r.Doc["content"]![0]!["attrs"]!["type"]!);
+        Assert.Empty(r.UnsupportedMacros);
+    }
+
+    [Fact]
+    public void Recently_updated_macro_becomes_recentlyUpdated_node()
+    {
+        var (a, _) = Convert(Macro("recently-updated", ("max", "5"), ("spaces", "@self")), new ConversionContext(Guid.NewGuid(), "confluence:x", "1", "ENG"));
+        Assert.Equal("recentlyUpdated", (string)a.Doc["content"]![0]!["type"]!);
+        Assert.Equal(5, a.Doc["content"]![0]!["attrs"]!["limit"]!.GetValue<int>());
+        Assert.Equal("ENG", (string)a.Doc["content"]![0]!["attrs"]!["spaceKey"]!);
+        Assert.Empty(a.UnsupportedMacros);
+
+        var (b, _) = Convert(Macro("recently-updated-dashboard", ("max", "20"), ("spaces", "@all")));
+        Assert.Equal("recentlyUpdated", (string)b.Doc["content"]![0]!["type"]!);
+        Assert.Equal(20, b.Doc["content"]![0]!["attrs"]!["limit"]!.GetValue<int>());
+        Assert.Equal(string.Empty, (string)b.Doc["content"]![0]!["attrs"]!["spaceKey"]!);
     }
 }

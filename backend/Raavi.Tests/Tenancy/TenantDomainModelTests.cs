@@ -78,6 +78,17 @@ public sealed class TenantDomainModelTests
     }
 
     [Fact]
+    public void Presentation_validates_direction_class_css_and_ga_id()
+    {
+        var p = TenantWebPresentation.CreateEmpty();
+        p.Update("migrated-rtl", "rtl", ".raavi-doc { line-height: 1.9; }", "G-ABCDEFGHIJ");
+        Assert.Equal("rtl", p.PageBodyDirection);
+        Assert.Throws<DomainException>(() => p.Update("bad class!", "rtl", null, null));
+        Assert.Throws<DomainException>(() => p.Update(null, "rtl", "@import x;", null));
+        Assert.Throws<DomainException>(() => p.Update(null, "rtl", null, "not-ga"));
+    }
+
+    [Fact]
     public void Branding_accepts_only_hex_colors()
     {
         var b = TenantBranding.CreateEmpty();

@@ -1,0 +1,50 @@
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:31:public sealed record JiraRemoteLinkDto(string? Id, string GlobalId);
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:348:    public async Task<Result<JiraRemoteLinkDto>> UpsertRemoteLinkAsync(
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:356:        var existing = await FindRemoteLinkAsync(connector, issueIdOrKey, globalId, ct).ConfigureAwait(false);
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:359:            return Result<JiraRemoteLinkDto>.Failure(existing.Error!);
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:377:            var put = await SendAsync(connector, HttpMethod.Put, $"{root}/issue/{Uri.EscapeDataString(issueIdOrKey)}/remotelink/{Uri.EscapeDataString(rid)}", payload, ct).ConfigureAwait(false);
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:379:                ? Result<JiraRemoteLinkDto>.Success(new JiraRemoteLinkDto(rid, globalId))
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:380:                : Result<JiraRemoteLinkDto>.Failure(put.Error!);
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:383:        var post = await SendAsync(connector, HttpMethod.Post, $"{root}/issue/{Uri.EscapeDataString(issueIdOrKey)}/remotelink", payload, ct).ConfigureAwait(false);
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:386:            return Result<JiraRemoteLinkDto>.Failure(post.Error!);
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:392:            return Result<JiraRemoteLinkDto>.Success(new JiraRemoteLinkDto(JsonIdStr(doc.RootElement, "id"), globalId));
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:396:            return Result<JiraRemoteLinkDto>.Success(new JiraRemoteLinkDto(null, globalId));
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:400:    public async Task<Result> DeleteRemoteLinkAsync(IssueConnector connector, string issueIdOrKey, string remoteLinkId, CancellationToken ct)
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:403:        var del = await SendAsync(connector, HttpMethod.Delete, $"{root}/issue/{Uri.EscapeDataString(issueIdOrKey)}/remotelink/{Uri.EscapeDataString(remoteLinkId)}", null, ct).ConfigureAwait(false);
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:407:    private async Task<Result<JiraRemoteLinkDto?>> FindRemoteLinkAsync(IssueConnector connector, string issueIdOrKey, string globalId, CancellationToken ct)
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:410:        var raw = await SendAsync(connector, HttpMethod.Get, $"{root}/issue/{Uri.EscapeDataString(issueIdOrKey)}/remotelink", null, ct).ConfigureAwait(false);
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:413:            return Result<JiraRemoteLinkDto?>.Failure(raw.Error!);
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:423:                    return Result<JiraRemoteLinkDto?>.Success(new JiraRemoteLinkDto(JsonIdStr(el, "id"), globalId));
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:427:            return Result<JiraRemoteLinkDto?>.Success(null);
+backend/Raavi.Integrations/Connectors/JiraIssueClient.cs:431:            return Result<JiraRemoteLinkDto?>.Failure(IssueLookupService.BadResponse);
+backend/Raavi.Integrations/Connectors/PageIssueLinkOutboxHandler.cs:79:            var remote = await jira.UpsertRemoteLinkAsync(connector, link.IssueKey, link.RemoteLinkGlobalId, page.Title, pageUrl, cancellationToken).ConfigureAwait(false);
+backend/Raavi.Integrations/Connectors/PageIssueLinkOutboxHandler.cs:82:                link.MarkRemoteLink(remote.Value.Id, clock.UtcNow);
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:174:        if (link.RemoteLinkId is not null)
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:179:                await jira.DeleteRemoteLinkAsync(connector, link.IssueId, link.RemoteLinkId, ct).ConfigureAwait(false);
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:220:        await TrySyncRemoteLinkAsync(link, ct).ConfigureAwait(false);
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:225:    private async Task TrySyncRemoteLinkAsync(PageIssueLink link, CancellationToken ct)
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:234:        await SyncRemoteLinkAsync(link.Id, ct).ConfigureAwait(false);
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:262:    public async Task SyncRemoteLinkAsync(Guid linkId, CancellationToken ct)
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:288:        var remote = await jira.UpsertRemoteLinkAsync(connector, link.IssueKey, link.RemoteLinkGlobalId, page.Title, pageUrl, ct).ConfigureAwait(false);
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:291:            link.MarkRemoteLink(remote.Value.Id, clock.UtcNow);
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:336:            jobs.Enqueue<PageIssueRemoteLinkJob, PageIssueRemoteLinkArgs>(new PageIssueRemoteLinkArgs(link.Id));
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:337:            await SyncRemoteLinkAsync(link.Id, ct).ConfigureAwait(false);
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:513:public sealed record PageIssueRemoteLinkArgs(Guid LinkId);
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:515:public sealed class PageIssueRemoteLinkJob(PageIssueLinkService links) : ITenantJob<PageIssueRemoteLinkArgs>
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:517:    public Task ExecuteAsync(PageIssueRemoteLinkArgs args, CancellationToken cancellationToken) =>
+backend/Raavi.Integrations/Connectors/PageIssueLinkService.cs:518:        links.SyncRemoteLinkAsync(args.LinkId, cancellationToken);
+backend/Raavi.Integrations/Connectors/PageIssueLinks.cs:23:    PendingRemoteLink = 2,
+backend/Raavi.Integrations/Connectors/PageIssueLinks.cs:24:    RemoteLinkFailed = 3,
+backend/Raavi.Integrations/Connectors/PageIssueLinks.cs:79:    public PageIssueSyncState SyncState { get; private set; } = PageIssueSyncState.PendingRemoteLink;
+backend/Raavi.Integrations/Connectors/PageIssueLinks.cs:81:    public string RemoteLinkGlobalId { get; private set; } = string.Empty;
+backend/Raavi.Integrations/Connectors/PageIssueLinks.cs:83:    public string? RemoteLinkId { get; private set; }
+backend/Raavi.Integrations/Connectors/PageIssueLinks.cs:108:        string remoteLinkGlobalId,
+backend/Raavi.Integrations/Connectors/PageIssueLinks.cs:125:            RemoteLinkGlobalId = Clamp(remoteLinkGlobalId, MaxGlobalIdLength) ?? string.Empty,
+backend/Raavi.Integrations/Connectors/PageIssueLinks.cs:129:            SyncState = PageIssueSyncState.PendingRemoteLink,
+backend/Raavi.Integrations/Connectors/PageIssueLinks.cs:132:        if (link.RemoteLinkGlobalId.Length == 0)
+backend/Raavi.Integrations/Connectors/PageIssueLinks.cs:171:    public void MarkRemoteLink(string? remoteLinkId, DateTimeOffset now)
+backend/Raavi.Integrations/Connectors/PageIssueLinks.cs:173:        RemoteLinkId = Clamp(remoteLinkId, 64);
+backend/Raavi.Integrations/Connectors/PageIssueLinks.cs:183:        SyncState = PageIssueSyncState.RemoteLinkFailed;
+backend/Raavi.Integrations/Connectors/PageIssueLinks.cs:190:        SyncState = PageIssueSyncState.PendingRemoteLink;
+backend/Raavi.Integrations/Connectors/TaskIssueLinkService.cs:142:        if (link.RemoteLinkId is not null)
+backend/Raavi.Integrations/Connectors/TaskIssueLinkService.cs:147:                await jira.DeleteRemoteLinkAsync(connector, link.IssueId, link.RemoteLinkId, ct).ConfigureAwait(false);

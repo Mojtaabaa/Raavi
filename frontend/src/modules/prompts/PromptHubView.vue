@@ -12,7 +12,10 @@ import Tag from 'primevue/tag'
 import Paginator from 'primevue/paginator'
 import Dialog from 'primevue/dialog'
 import RadioButton from 'primevue/radiobutton'
-import { PROMPT_CONTEXTS, promptsApi, type PromptCategory, type PromptSummary } from '@/core/api/prompts'
+import Message from 'primevue/message'
+import Checkbox from 'primevue/checkbox'
+import { legacyAiPromptApi, PROMPT_CONTEXTS, promptsApi, type LegacyAiPromptStatus, type PromptCategory, type PromptSummary } from '@/core/api/prompts'
+import { invalidatePromptListCache } from '@/core/api/promptListCache'
 import { errorMessage } from '@/core/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import CategoryTree from './CategoryTree.vue'
@@ -91,7 +94,45 @@ watch([scope, category, context, sort, showArchived], () => {
   load()
   router.replace({ query: { ...route.query, scope: scope.value } })
 })
-onMounted(() => Promise.all([load(), loadCategories()]))
+const legacyStatus = ref<LegacyAiPromptStatus | null>(null)
+const legacyMigrating = ref(false)
+const legacyIncludeDisabled = ref(false)
+
+async function loadLegacyStatus() {
+  if (!canManage.value) return
+  try {
+    legacyStatus.value = await legacyAiPromptApi.status()
+  } catch {
+    legacyStatus.value = null
+  }
+}
+
+async function migrateLegacy() {
+  if (!canManage.value) return
+  legacyMigrating.value = true
+  try {
+    const r = await legacyAiPromptApi.migrate(legacyIncludeDisabled.value)
+    invalidatePromptListCache()
+    await Promise.all([loadLegacyStatus(), load()])
+    if (r.migrated > 0) {
+      toast.add({ severity: 'success', summary: t('prompts.legacyMigrate.done', { n: r.migrated }), life: 6000 })
+    } else if (r.failed > 0) {
+      toast.add({ severity: 'warn', summary: t('prompts.legacyMigrate.partial', { failed: r.failed }), life: 8000 })
+    } else {
+      toast.add({ severity: 'info', summary: t('prompts.legacyMigrate.nothing'), life: 4000 })
+    }
+  } catch (e) {
+    fail(e)
+  } finally {
+    legacyMigrating.value = false
+  }
+}
+
+const showLegacyPanel = computed(() => !!legacyStatus.value && legacyStatus.value.total > 0)
+
+onMounted(async () => {
+  await Promise.all([load(), loadCategories(), loadLegacyStatus()])
+})
 
 // ── category management ──
 const catDialog = ref<{ mode: 'add' | 'rename'; parentId: string | null; category?: PromptCategory } | null>(null)
@@ -148,6 +189,7 @@ function run(p: PromptSummary) {
 async function fork(p: PromptSummary) {
   try {
     const copy = await promptRunApi.fork(p.id)
+    invalidatePromptListCache()
     toast.add({ severity: 'success', summary: t('prompts.forked'), life: 3000 })
     router.push({ name: 'prompt', params: { id: copy.prompt.id } })
   } catch (e) {
@@ -157,6 +199,7 @@ async function fork(p: PromptSummary) {
 async function duplicate(p: PromptSummary) {
   try {
     const copy = await promptsApi.duplicate(p.id)
+    invalidatePromptListCache()
     router.push({ name: 'prompt', params: { id: copy.prompt.id } })
   } catch (e) {
     fail(e)
@@ -165,6 +208,7 @@ async function duplicate(p: PromptSummary) {
 async function setStatus(p: PromptSummary, status: 'Archived' | 'Published') {
   try {
     await promptsApi.setStatus(p.id, status)
+    invalidatePromptListCache()
     await Promise.all([load(), loadCategories()])
   } catch (e) {
     fail(e)
@@ -180,6 +224,7 @@ function removeForever(p: PromptSummary) {
     accept: async () => {
       try {
         await promptsApi.remove(p.id)
+        invalidatePromptListCache()
         await Promise.all([load(), loadCategories()])
       } catch (e) {
         fail(e)
@@ -202,6 +247,25 @@ const statusSeverity = (s: string) => (s === 'Published' ? 'success' : s === 'Dr
     </header>
 
     <PromptAnalytics v-if="analyticsOpen && canManage" />
+
+    <Message v-if="showLegacyPanel" severity="info" :closable="false" class="legacy-panel" data-testid="legacy-ai-prompts">
+      <p class="legacy-title">{{ t('prompts.legacyMigrate.title') }}</p>
+      <p class="muted">{{ t('prompts.legacyMigrate.intro', legacyStatus!) }}</p>
+      <label v-if="(legacyStatus?.pendingDisabled ?? 0) > 0" class="check legacy-check">
+        <Checkbox v-model="legacyIncludeDisabled" :binary="true" input-id="legacy-include-disabled" data-testid="legacy-include-disabled" />
+        {{ t('prompts.legacyMigrate.includeDisabled') }}
+      </label>
+      <Button
+        v-if="(legacyStatus?.pending ?? 0) + (legacyIncludeDisabled ? (legacyStatus?.pendingDisabled ?? 0) : 0) > 0"
+        size="small"
+        icon="pi pi-arrow-right-arrow-left"
+        :label="t('prompts.legacyMigrate.run')"
+        :loading="legacyMigrating"
+        data-testid="legacy-migrate"
+        @click="migrateLegacy"
+      />
+    </Message>
+
     <div class="layout">
       <aside>
         <CategoryTree
@@ -313,4 +377,7 @@ h1 { margin: 0; font-size: 1.4rem; }
 .form { display: grid; gap: var(--raavi-space-2); }
 .radio { display: flex; gap: 0.5rem; align-items: center; }
 .row { display: flex; gap: var(--raavi-space-2); justify-content: flex-end; }
+.legacy-panel { margin: 0; }
+.legacy-title { margin: 0 0 0.35rem; font-weight: 600; }
+.legacy-check { margin-block: var(--raavi-space-2); display: inline-flex; gap: 0.4rem; align-items: center; }
 </style>

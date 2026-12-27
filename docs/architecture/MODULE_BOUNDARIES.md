@@ -14,6 +14,7 @@
 | `Raavi.Search` | Feature module | OpenSearch index management, analyzers, indexing consumers, query service with ACL filtering, Persian normalization |
 | `Raavi.AI` | Feature module | AI providers (Microsoft.Extensions.AI), embeddings, RAG, prompt templates, usage tracking |
 | `Raavi.Integrations` | Feature module | Jira/GitHub/GitLab/Teams/Outlook/Google connectors, webhooks, SSRF-guarded HTTP |
+| `Raavi.Agents` | Feature module | Prepare / approve / commit for autonomous operations (MCP, integrations, workflows) |
 | `Raavi.Api` | Host | Composition root, endpoint mapping, OpenAPI, SignalR hubs |
 | `Raavi.Workers` | Host | Composition root for Hangfire server and outbox dispatchers |
 | `Raavi.Tests` | Tests | Unit, architecture, API integration tests (database integration tests added in Phase 1 with Testcontainers or a dedicated SQL instance) |
@@ -45,6 +46,7 @@ Each module owns its tables in its own SQL schema and its own EF Core `DbContext
 | `migration` | Migration |
 | `search` | Search (outbox cursor, index state) |
 | `ai` | AI |
+| `agent` | Agents (autonomous operation approval orchestration) |
 | `integration` | Integrations |
 | `hangfire` | Hangfire |
 

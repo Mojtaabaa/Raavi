@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Raavi.Application.Abstractions.Authorization;
 using Raavi.Application.Abstractions.Content;
 using Raavi.Application.Abstractions.Time;
 using Raavi.Domain.Common;
@@ -88,9 +89,18 @@ public sealed class ContentImporter(WikiDbContext db, IClock clock) : IContentIm
             }
 
             var first = parsed[0];
-            node = ContentNode.Create(request.SpaceId, parentId, PageContentProvider.Type, first.Title, request.Position, request.ActorId, first.Version.CreatedAt);
+            var contentType = string.Equals(request.ContentType, BlogPostContentProvider.Type, StringComparison.Ordinal)
+                ? BlogPostContentProvider.Type
+                : PageContentProvider.Type;
+            if (contentType == BlogPostContentProvider.Type)
+            {
+                parentId = null;
+            }
+
+            node = ContentNode.Create(request.SpaceId, parentId, contentType, first.Title, request.Position, request.ActorId, first.Version.CreatedAt);
             node.MarkImported(request.SourceSystem, request.SourceId, request.SourceUrl, first.Version.CreatedAt, parsed[^1].Version.CreatedAt);
             db.Nodes.Add(node);
+            db.ContentGovernance.Add(ContentGovernance.CreateForNew(node.Id, request.ActorId, node.Status, clock.UtcNow));
             db.Closure.Add(ContentClosure.Link(node.Id, node.Id, 0));
             if (parentId is { } p)
             {
@@ -293,6 +303,43 @@ public sealed class ContentImporter(WikiDbContext db, IClock clock) : IContentIm
         return changed;
     }
 
+    public async Task<int> ApplySpaceViewGrantsAsync(Guid spaceId, IReadOnlyList<ImportSubject> subjects, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(subjects);
+        if (subjects.Count == 0)
+        {
+            return 0;
+        }
+
+        var ct = cancellationToken;
+        var have = await db.Grants.AsNoTracking()
+            .Where(g => g.SpaceId == spaceId && g.Action == PermissionAction.View && g.Effect == PermissionEffect.Allow)
+            .Select(g => new { g.SubjectType, g.SubjectId })
+            .ToListAsync(ct).ConfigureAwait(false);
+        var set = have.Select(g => (g.SubjectType, g.SubjectId)).ToHashSet();
+        var added = 0;
+        foreach (var s in subjects)
+        {
+            var type = s.Kind == ImportSubjectKind.User ? PermissionSubjectType.User : PermissionSubjectType.Group;
+            var key = (type, (Guid?)s.Id);
+            if (set.Contains(key))
+            {
+                continue;
+            }
+
+            db.Grants.Add(PermissionGrant.ForSpace(spaceId, type, s.Id, PermissionAction.View, PermissionEffect.Allow));
+            set.Add(key);
+            added++;
+        }
+
+        if (added > 0)
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+
+        return added;
+    }
+
     public async Task<CommentImportResult> ImportCommentsAsync(string sourceSystem, string pageSourceId, IReadOnlyList<ImportComment> comments, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(comments);
@@ -334,7 +381,7 @@ public sealed class ContentImporter(WikiDbContext db, IClock clock) : IContentIm
 
             try
             {
-                var body = RaaviDocument.Parse($"{{\"schema\":\"raavi.doc\",\"schemaVersion\":{RaaviDocument.CurrentSchemaVersion},\"doc\":{c.DocJson}}}");
+                var body = ParseImportedDocJson(c.DocJson);
                 Comment? root = null;
                 if (c.ParentSourceId is not null)
                 {
@@ -403,6 +450,21 @@ public sealed class ContentImporter(WikiDbContext db, IClock clock) : IContentIm
         return new ImportedCounts(pages, versions);
     }
 
+    public async Task<IReadOnlyDictionary<string, Guid>> ImportedPageIdsBySourceAsync(string sourceSystem, CancellationToken cancellationToken)
+    {
+        var rows = await db.Nodes.AsNoTracking()
+            .Where(n => n.SourceSystem == sourceSystem && n.ContentType == "page" && n.SourceId != null)
+            .Select(n => new { n.SourceId, n.Id })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var map = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            map.TryAdd(row.SourceId!, row.Id);
+        }
+
+        return map;
+    }
+
     public async Task<LinkPassResult> ResolveLinksAsync(string sourceSystem, CancellationToken cancellationToken)
     {
         var ct = cancellationToken;
@@ -426,9 +488,11 @@ public sealed class ContentImporter(WikiDbContext db, IClock clock) : IContentIm
             var versions = await db.PageVersions.Where(v => batch.Contains(v.Id)).ToListAsync(ct).ConfigureAwait(false);
             foreach (var v in versions)
             {
-                if (!v.ContentJson.Contains(LinkPlaceholder, StringComparison.Ordinal))
+                // Bodies are gzip-compressed in SQL; ContentJson decompresses on read, so filtering stays in-process.
+                if (!v.ContentJson.Contains(LinkPlaceholder, StringComparison.Ordinal)
+                    && !v.ContentJson.Contains("\"type\":\"include\"", StringComparison.Ordinal))
                 {
-                    continue; // bodies are stored compressed, so this cannot be filtered in SQL
+                    continue;
                 }
 
                 var root = JsonNode.Parse(v.ContentJson)!.AsObject();
@@ -444,6 +508,35 @@ public sealed class ContentImporter(WikiDbContext db, IClock clock) : IContentIm
                     if (node is not JsonObject o)
                     {
                         return;
+                    }
+
+                    if ((string?)o["type"] == "include" && o["attrs"] is JsonObject includeAttrs)
+                    {
+                        var existing = (string?)includeAttrs["pageId"];
+                        if (string.IsNullOrEmpty(existing) && (string?)includeAttrs["title"] is { Length: > 0 } includeTitle)
+                        {
+                            changed = true;
+                            var spaceKey = (string?)includeAttrs["spaceKey"] ?? string.Empty;
+                            Guid? targetSpace = string.IsNullOrEmpty(spaceKey)
+                                ? contentOf.TryGetValue(v.ContentId, out var own) ? own.SpaceId : null
+                                : spaceBySource.TryGetValue(spaceKey, out var sBySource)
+                                    ? sBySource.Id
+                                    : spaces.FirstOrDefault(x => string.Equals(x.Key, spaceKey, StringComparison.OrdinalIgnoreCase))?.Id;
+                            if (targetSpace is { } ts && byTitle.TryGetValue((ts, includeTitle), out var target))
+                            {
+                                includeAttrs["pageId"] = target.ToString("D");
+                                includeAttrs["spaceKey"] = spaceById[ts].Key;
+                                resolved++;
+                            }
+                            else
+                            {
+                                unresolved++;
+                                if (examples.Count < 50)
+                                {
+                                    examples.Add(new UnresolvedLink(spaceKey, includeTitle, v.ContentId));
+                                }
+                            }
+                        }
                     }
 
                     if (o["marks"] is JsonArray marks)
@@ -522,5 +615,17 @@ public sealed class ContentImporter(WikiDbContext db, IClock clock) : IContentIm
         }
 
         return (space, title);
+    }
+
+    private static RaaviDocument ParseImportedDocJson(string docJson)
+    {
+        var trimmed = docJson.AsSpan().TrimStart();
+        if (trimmed.StartsWith("{\"schema\"", StringComparison.Ordinal))
+        {
+            return RaaviDocument.Parse(docJson);
+        }
+
+        return RaaviDocument.Parse(
+            $"{{\"schema\":\"raavi.doc\",\"schemaVersion\":{RaaviDocument.CurrentSchemaVersion},\"doc\":{docJson}}}");
     }
 }

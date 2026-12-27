@@ -1,6 +1,782 @@
 # Implementation Status
 
-**Last updated:** 2026-11-11 (Jira ↔ Wiki page linking)
+**Last updated:** 2026-12-27 (structural cleanup after release 0.30.11.32)
+
+### 2026-12-27 — Structural cleanup (migration discovery, module boundaries, release traceability)
+- Wiki/AI repair migrations with discoverable Designer files: `20261227055311_WikiOrphanColumnRepair` (`CalendarEvents.SourceUid`, nullable `Notifications.ContentId`, public SEO columns, `ContentPagePersonalHighlights` + RLS) and `20261227060016_TaskSearchIndexRepair` (`ai.Chunks.TaskId` + index, `ai.IndexedTasks` + RLS). Removed three orphan hand-written migrations without Designer. Added `MigrationDiscoveryTests` so a migration class without `[Migration]` Designer fails the build tests.
+- Backend boundaries: removed the `Raavi.Search` project reference from `Raavi.Wiki`; `DependencyRulesTests` and `TenantIsolationModelTests` pass.
+- Frontend boundaries: added `index.ts` barrels for module roots and routed cross-module imports through module barrels.
+- Release traceability: README and package versions aligned to `0.30.11.32`; `New-ReleasePackage.ps1` passes `-Version` to `dotnet publish`; `.gitignore` covers `*all_keys.txt`.
+- Tests: backend solution builds; targeted architecture/RLS/migration-discovery tests pass (13/13); frontend `npm run build` passes; `npm test` 66 files / 349 tests pass (fixed brittle POST assertion selectors and missing `ConfirmationService` in five tests); release package self-test passes (17/17 checks).
+
+### 2026-12-21 — Release 0.30.11.32 (task complete comment + history tab)
+- Remove grid complete checkbox; mandatory completion comment API; assignees panel; History tab (activity/time).
+- Package `artifacts/raavi-0.30.11.32.zip`.
+
+### 2026-12-21 — Release 0.30.11.31 (task modal UX + attachment count)
+- Task number badge in detail/grid; attachmentCount excludes soft-deleted; «تکمیل وظیفه»; modal footer layout.
+- Package `artifacts/raavi-0.30.11.31.zip`.
+
+### 2026-12-21 — Release 0.30.11.30 (task attachments tab)
+- Dedicated attachments tab in task detail/edit; preview by type; download-only for non-previewable files.
+- Package `artifacts/raavi-0.30.11.30.zip`.
+
+### 2026-12-21 — Release 0.30.11.29 (tasks KPI polish)
+- Clear list filters; open/done split on KPI bar; grid loading state; attachment KPI jumps to More tab in detail modal.
+- Package `artifacts/raavi-0.30.11.29.zip`.
+
+### 2026-12-21 — Release 0.30.11.28 (tasks polish + EF warning)
+- Attachment column/KPI; TaskWorkflowPanel; grid count; `WorkTask.Visibility` HasSentinel.
+- Package `artifacts/raavi-0.30.11.28.zip`.
+
+### 2026-12-21 — Release 0.30.11.27 (tasks dashboard + grid)
+- Unified `TaskListGrid` (sort, paginate, space columns); richer `TaskInboxKpiBar`; metrics single-pass; debounced search; detail cache; async detail dialog.
+- Package `artifacts/raavi-0.30.11.27.zip`.
+
+### 2026-12-20 — Release 0.30.11.26 (task detail modal + KPI)
+- `TaskDetailDialog` read-only tabs; edit only via button; `TaskInboxKpiBar` on list views; lazy More tab.
+- Package `artifacts/raavi-0.30.11.26.zip`.
+
+### 2026-12-20 — Release 0.30.11.25 (font + inbox grid)
+- Vazirmatn/Inter via npm font-face (Vite `/assets/` URLs; fixes browser sanitizer + broken `/node_modules/` path).
+- `/tasks` inbox: DataTable grid, quick search, title click opens task (checkbox separate).
+- User guide `#u-tasks`; package `artifacts/raavi-0.30.11.25.zip`.
+
+### 2026-12-20 — Release 0.30.11.24 (tasks UX + frontend perf)
+- Task wizard create, tabbed edit, inbox copy, board move, assignee-only complete, tooltips; reminder `dueDate` body; text attachment sniff.
+- Vite: vendor code splitting, gzip sidecars; docs user + technical fa updated.
+- Package: `artifacts/raavi-0.30.11.24.zip` (build via `New-ReleasePackage.ps1`).
+
+### 2026-12-20 — Release 0.30.11.23 (UI tasks)
+- Bulk category tree import; principal picker avatars; `/tasks` create + advanced query; `attachmentCount` on task list API.
+- Guide `docs/user-guide/fa/index.html` (index path `/admin/ai`, task create paths).
+- Package: `artifacts/raavi-0.30.11.23.zip` (~134.5 MB, 1360 files, commit `40d5f8c`, built 2026-12-20 UTC).
+
+### 2026-12-20 — Release 0.30.11.21 (shippable)
+
+- Hotfix: EF migration `20261220052508_TaskExternalTodoLinks` + Wiki snapshot (fixes Migrator `PendingModelChangesWarning` on upgrade).
+- Guides: `RELEASE_0.30.11.21_UPGRADE_fa.md`, `RELEASE_NOTES_fa.md`; TM2 doc points to 0.30.11.21.
+- Package: `artifacts/raavi-0.30.11.21.zip` (~135 MB, 1357 files).
+
+### 2026-12-20 — Release 0.30.11.20 (superseded)
+
+- First 0.30.11.20 zip lacked Wiki snapshot sync; use **0.30.11.21** for production.
+
+### 2026-12-19 — Office preview: Excel drawings + PPT images
+
+### 2026-12-19 — Office preview: Excel drawings + PPT images
+
+- Worksheet drawing parts (floating pictures on xlsx); all embedded blips per PowerPoint slide (multi-image gallery); tests for xlsx drawing + pptx dual image.
+
+### 2026-12-19 — Office preview enhancements
+
+- Excel: all workbook sheets; Word: embedded raster images as sandboxed `data:` URIs; CSP `img-src data:`.
+
+### 2026-12-19 — Office attachment preview
+
+- `OfficeAttachmentPreview` (Open XML → sanitized HTML): Word paragraphs/tables, PowerPoint slide text.
+- `GET …/preview/office` on page and task attachments; `AttachmentInlinePreview` iframe for `.docx`/`.xlsx`/`.pptx`.
+- Tests: `OfficeAttachmentPreviewTests`, task collaboration docx path.
+
+### 2026-12-19 — Rich attachment previews
+
+- `Attachment.ResolveMediaType` + `GetPreviewServeType` / `SupportsInlineBrowserDisplay` (magic bytes, extensions, UTF-8 text) shared by page + task attachment download/preview.
+- Frontend `AttachmentInlinePreview.vue` + `attachmentPreview.ts` (image, SVG iframe, PDF, audio, video, text with truncation).
+- Task collaboration panel uses shared preview component; vitest `attachmentPreview.test.ts`.
+
+### 2026-12-19 — Task attachment UX
+
+- `GET /api/v1/task-attachments/{id}/preview` (sandbox CSP); multi-file upload in collaboration panel.
+
+### 2026-12-19 — Task management priority backlog (P16)
+
+- `docs/deployment/RELEASE_TM2_PREVIEW_UPGRADE_fa.md` — operator checklist for branch deploy (migrations, smoke, package build); linked from `RELEASE_NOTES_fa.md`.
+- Task categories admin: info banner + link to `/help/technical/fa/#tm2`.
+
+### 2026-12-19 — Task management priority backlog (P15)
+
+- Smart search ↔ wiki search cross-links preserve `q`, space (`space`/`spaces`), and `taskCategory` (+ `scope=tasks` on wiki → smart when category set).
+
+### 2026-12-19 — Confluence / integration backlog (P14)
+
+- `docs/technical/fa/index.html`: Confluence delta/ops + TM2 migrator section; links to `CONFLUENCE_OPERATIONS_fa.md` / `TM2_DATABASE_UPGRADE_fa.md`.
+- Migration admin: link to technical help; refresh `lastDeltaSyncAt` when a `DeltaExecute` job completes; `migration.test.ts` connection mock.
+
+### 2026-12-19 — Confluence / integration backlog (P13)
+
+- Operator doc `docs/deployment/CONFLUENCE_OPERATIONS_fa.md`; `CONFLUENCE_MIGRATION.md` §8 link; Jira/Templar resolve APIs in `WIKI_API.md`.
+- `CONFLUENCE_MIGRATED_JIRA_LINKS.md` gaps 2/4 aligned with shipped APIs.
+- Confluence panel UI: attachment version limitation note (en/fa); `ConfluencePageSyncTests` covers `GET …/jira/migrated-pages/resolve`.
+
+### 2026-12-19 — Task management priority backlog (P12)
+
+- Operator doc: `docs/deployment/TM2_DATABASE_UPGRADE_fa.md` (Wiki/AI/Identity migrations, Workers, index smoke).
+- Task list + analytics: deep link to **`/wiki/search`** with `taskCategory` (+ space) beside smart search.
+
+### 2026-12-19 — Task management priority backlog (P11)
+
+- Quick find task hits: match **notes**; DTO **`categoryPath`**; palette shows `displayNumber` + category breadcrumb.
+- Tests: `TaskQuickFindTests.Quick_find_matches_notes_and_returns_category_path`.
+
+### 2026-12-19 — Task management priority backlog (P10)
+
+- Classic wiki search `GET /api/v1/search` accepts `taskCategory` (subtree on `PrimaryCategoryId`); task hits match titles/notes and `TASK-{n}` / display numbers.
+- `/wiki/search` facet panel: task category picker + shareable `taskCategory` query; `TaskCategoryFilterTests.Wiki_search_task_hits_respect_category_subtree`.
+
+### 2026-12-19 — Task management priority backlog (P9)
+
+- Analytics and task list link to smart search with `scope=tasks` + `taskCategory` (+ space); category names in analytics chart are clickable.
+- Smart search applies `taskCategory` / `scope` from URL on load and when the route changes.
+
+### 2026-12-19 — Task management priority backlog (P8)
+
+- Smart search: `taskCategory` query + UI picker; subtree filter on live + indexed task hits (`IViewableTaskFilter.FilterByCategorySubtreeAsync`).
+- Task CSV export adds **Category** and **Visibility** columns (tests updated).
+
+### 2026-12-19 — Task management priority backlog (P7)
+
+- `GET /ai/search?scope=all|pages|tasks` controls page vs task hits; `scope=tasks` still returns tasks when page discovery facets are set.
+- Smart search UI scope toggles + saved-search `scope`; i18n en/fa.
+
+### 2026-12-19 — Task management priority backlog (P6)
+
+- MCP `get_indexing_status` description + `TOOL_CATALOG` documents task index fields; ADR-049 updated.
+- Frontend `ai.test.ts` covers AI settings index panel (task stats + index run).
+
+### 2026-12-19 — Task management priority backlog (P5)
+
+- `GET /ai/index` reports task index counts (`tasks`, `tasksToIndex`, `taskChunks`, …); rebuild clears `IndexedTasks` + task chunks.
+- `RagService` caches one query embedding per HTTP request (search/ask no longer double-call the embed API).
+- AI settings UI shows task index stats when present.
+
+### 2026-12-19 — Task management priority backlog (P4)
+
+- Smart search merges keyword + vector (RRF) on indexed task chunks; Ask wiki includes permitted task passages as numbered sources (`taskId` in API).
+- External todo links removed when Graph/Google returns 404/410 (push, complete, inbound poll).
+
+### 2026-12-19 — Task management priority backlog (P3)
+
+- Smart search indexes active tasks into `ai.Chunks` (`TaskId`, `IndexedTasks`) with embeddings when configured; hits merged with live SQL task search.
+- Inbound sync reopens Raavi when Microsoft/Google un-complete; `WikiActor.ActAs` for background transitions.
+- Hangfire `system:task-external-todo-sync` every 30 minutes per tenant.
+
+### 2026-12-19 — Task management priority backlog (P2)
+
+- Inbound external todo sync (`SyncInboundCompletionsAsync`); `POST /tasks/sync-external-todos`; runs before mine To Do panels.
+- Smart search returns `tasks` via `ITaskSmartSearchSource` (keyword, RBAC); SPA + full-text search parity.
+- Kanban `GET .../tasks/board/columns/{statusId}?cursor=` + Load more per lane.
+
+### 2026-12-19 — Task management priority backlog (P1 continue)
+
+- External todo links (`TaskExternalTodoLink`); push upsert + complete-on-done (Graph / Google PATCH).
+- Wiki full-text search returns task hits (RBAC + visibility); category admin tree drag-drop + `move` API client.
+- `/tasks/mine` includes scoped `task.view`; analytics `?category=` + `byCategory` breakdown.
+- Migration `20261219103000_TaskExternalTodoLinks`; tests `TaskMineScopedViewTests`.
+
+### 2026-12-19 — Task management priority backlog (P0–P2 slice)
+
+- Roadmap Phase 0 discovery table aligned with TM2 delivery.
+- RBAC: `task.assign` assign-only updates; transitions use scoped `task.edit`; bulk per-item edit; archive scoped.
+- Quick find: tasks by title / `TASK-n` / number; Command palette uses API hits.
+- Google Tasks push (`POST /tasks/{id}/push-google-tasks`); tests `TaskQuickFindTests`.
+
+### 2026-12-19 — Task Management 2.0 (Phase 5)
+
+### 2026-12-19 — Task Management 2.0 (Phase 5)
+
+- `IPermissionEvaluator` for `TaskCategory` + `TaskPrincipalGrantsResolver` (breaks WikiAuthorizer cycle).
+- Task create/edit honor scoped `task.create` / `task.edit`; MCP create supports `primaryCategoryId`.
+- Microsoft Graph To Do: list panel + push from task; Outlook OAuth `Tasks.ReadWrite`.
+- SPA: Microsoft To Do panel on `/tasks`, push button in task editor.
+
+### 2026-12-19 — Task Management 2.0 (Phase 4 templates)
+
+### 2026-12-19 — Task Management 2.0 (Phase 4 templates)
+
+- Task template JSON payload stores `primaryCategoryId` + `visibility`; create-from-template wires `TaskRequest` (category assignee/workflow inheritance).
+- List summaries include `primaryCategoryId`; SPA filters templates when category filter is active.
+- Tests: extended `TaskTemplateTests`.
+
+### 2026-12-19 — Task Management 2.0 (Phase 3+)
+
+- `TaskDto`: `primaryCategoryId`, `categoryPath`; list/board query `?category=` (subtree).
+- Category default workflow applied on create via `TaskCategoryAssignmentService` + `TaskWorkflowService`.
+- Analytics/timeline/workload honor confidential visibility; analytics export gated on `task.export`.
+- SPA: category filter + kanban; i18n `tasks.categories.clearFilter`.
+- Tests: `TaskCategoryFilterTests`; analytics outsider case in `TaskVisibilityTests`.
+
+### 2026-12-19 — Task Management 2.0 (Phase 3)
+
+- `WorkTaskVisibility`, confidential participant-only view (`TaskVisibilityService`), list/get 404 for outsiders.
+- Tenant-scoped `TASK-{n}` via `TaskNumberSequence`; DTO `number` / `displayNumber`; CSV column; SPA picker + list key.
+- Tests: `TaskVisibilityTests`.
+
+### 2026-12-19 — Task Management 2.0 (Phase 1 RBAC)
+
+- `TaskPermissions` catalog, custom roles + scoped assignments (`TaskCustomRoles`, `TaskPrincipalRoleAssignments`, RLS).
+- `TaskPermissionService` wired to category admin, task delete/export, DTO `rights.canDelete`.
+- API `/api/v1/task-security/*`; admin SPA `/admin/task-security`; tests `TaskSecurityTests`.
+- Roadmap: Phase 2 categories + assignment + admin UI marked complete in `TASK_MANAGEMENT_2.0_MASTER_ROADMAP.md`.
+
+### 2026-12-14 — Task Management 2.0 (Phase 2.1 started)
+
+- Master roadmap: `docs/task-management/TASK_MANAGEMENT_2.0_MASTER_ROADMAP.md`
+- Tenant `TaskCategories` table + CRUD/tree API (`/api/v1/task-categories/*`); tests `TaskCategoryTests`
+
+### 2026-12-14 — Release 0.30.11.19
+
+- Templar S2S `migrated-pages/resolve-by-url`; `AbsoluteTimeoutHours` default 168; knowledge graph label layout.
+- Package: `artifacts/raavi-0.30.11.19.zip`; upgrade `docs/deployment/RELEASE_0.30.11.19_UPGRADE_fa.md`. Templar **0.30.7** paired.
+
+### 2026-12-13 — Release 0.30.11.18
+
+- Administration menu + system nav link to `/help/technical/fa/` (static HTML shipped in `web/help/technical/fa/` each release).
+- Mobile CSS pass: AppShell, Tasks, Calendar, PageView, global SelectButton/dialog max-width, safe-area already in tokens.
+- Package: `artifacts/raavi-0.30.11.18.zip`; upgrade notes `docs/deployment/RELEASE_0.30.11.18_UPGRADE_fa.md`.
+
+### 2026-12-13 — Tasks UX, Google sync (partial), technical guide
+
+- **Tasks:** smart list filters (My day / Planned / Important) on `/tasks` mine view; Google Tasks read-only panel + `GET /api/v1/integrations/google/tasks`.
+- **Calendar:** OAuth scopes `calendar` + `tasks`; `GoogleCalendarPushService` pushes non-recurring personal events to Google `primary` (create/update/cancel/delete best-effort); reconnect hint in profile UI.
+- **Docs:** Persian technical guide `docs/technical/fa/index.html` shipped to `web/help/technical/fa/` in release scripts; user guide cross-link + task/calendar notes.
+- **Config:** `Raavi:Calendar:Google` / Outlook placeholders in `sandbox-defaults/config/calendar.json` (both sandbox trees).
+- **Still partial:** full two-way Google for recurring series; Google Tasks write/sync into `WorkTask`; comprehensive automated tests for Google push.
+
+### P2.03 — Page custom fields (2026-12-06)
+
+- `SpacePageFieldSchema` + `ContentPageCustomFields`; shared `DbColumnSchema` with databases; migration `PageCustomFields`.
+- API: `GET/PUT /spaces/{key}/page-fields`, `GET/PUT /content/{id}/custom-fields` (If-Match).
+- UI: space settings tab, page view (read) + draft editor (edit).
+- **P2.03b:** `required` on schema fields; publish gate; `GET /search?cf=` filters; wiki search facets. Report: `P2_CUSTOM_FIELDS_REPORT.md`; `PageCustomFieldTests`.
+- **P2.03c:** Wiki search space facet UI + shareable query; workflow `PageCustomField` conditions. Report: `P2_03C_REPORT.md`.
+- **P3.04:** Workflow designer UX — canvas preview, action catalog, run/save diagnostics, ErrorHelp. Report: `P3_04_WORKFLOW_DESIGNER_REPORT.md`.
+
+### P2.02 — Template library (2026-12-05)
+
+- Template `category` + `TemplateRevisions` (migration `TemplateLibraryCategoryRevisions`).
+- API: list/restore template revisions; UI in space settings + grouped new-page picker.
+- Report: `docs/enterprise-knowledge-operating-system/P2_TEMPLATE_LIBRARY_REPORT.md`.
+
+### P2.01 — Knowledge lifecycle (2026-12-05)
+
+Governance lifecycle synced with publish approval (`InReview` → `Current` / decline); stewardship tag on page view; governance quick actions; report `P2_KNOWLEDGE_LIFECYCLE_REPORT.md`; `PublishingTests` lifecycle assertions.
+
+### EKOS-4.1 — Meeting → knowledge (2026-12-05)
+
+Global `meeting-minutes` template; `MeetingKnowledgePanel` + `POST /calendar/events/{id}/link-page`; page create auto-links via `calendarEventId` query; report `P2_MEETING_KNOWLEDGE_REPORT.md`; `CalendarTests.Meeting_events_link_minutes_pages_via_link_page_endpoint`, `frontend/tests/meeting-knowledge.test.ts`.
+
+### EKOS-3.3 — System catalog (2026-12-05)
+
+Global `system-catalog` template, `RecordKind=System`, `/systems` hub + nav/palette; backfill `systemTagged`; report `P2_SYSTEM_CATALOG_REPORT.md`; `KnowledgeRecordHeadingMatcherTests`.
+
+**Last updated (prior):** 2026-12-05 (simple public pages, P3.01 server presets)
+
+### Simple public pages (2026-12-05)
+
+`Raavi:PublicDocumentation:SimplePublicPages` (default true): public flag + publish only; short URL `/p/{space}/{slug}`; page-level toggle via «Public link» dialog; no portal/restriction gates for anonymous read.
+
+### P3.01 — Task saved filter presets v1 (2026-12-05)
+
+Per-user, per-space task view presets in `taskFilterPresetsStorage.ts` (status, source, layout, archived); save/load/delete on space `TasksView`.
+
+### P3.01 — Server task filter presets (2026-12-05)
+
+`UserTaskFilterPresets` + `GET|PUT|DELETE /me/task-filter-presets`, `PUT /me/task-filter-presets/merge`; `taskFilterPresetSync.ts` migrates localStorage once per user.
+
+### P2.09 — RecordKind backfill + navigation (2026-12-05)
+
+`KnowledgeRecordHeadingMatcher` + `POST /api/v1/admin/knowledge-records/backfill` (tenant admin); button on Knowledge maintenance admin page. Palette «Decision register», `g`+`d`, home quick link.
+
+### EKOS-3.1 — Decision record closure (2026-12-05)
+
+Backlog/docs aligned with P2.09: `P2_DECISION_RECORD_REPORT.md`, `frontend/tests/knowledge-records.test.ts`.
+
+### P2.09 — Decision / ADR hub (2026-12-05)
+
+`content.ContentGovernance.RecordKind` (migration `ContentGovernanceRecordKind`) set when creating pages from decision/incident system templates; initial stewardship lifecycle **Draft**. `GET /api/v1/knowledge-records?kind=Decision|Incident` (ACL-filtered). UI: `/decisions`, `/incidents`, nav «Decisions», create flow via `?systemTemplate=` on page create. Tests: `KnowledgeRecordRegisterTests`.
+
+### P2.08 — Knowledge graph visualization (EKOS-14, 2026-12-05)
+
+`GET /api/v1/content/{id}/graph?depth=1..3` returns ACL-filtered nodes/edges (max 60 nodes). UI: `KnowledgeGraphView` at `/spaces/{key}/pages/{id}/graph`, link from relationships panel and page «More actions»; fa/en i18n + fa user guide. Tests: `KnowledgeRelationshipTests.Graph_neighborhood_respects_view_permissions_and_depth`.
+
+### P1.06 — Navigation chords g+s / g+t (2026-12-05)
+
+`AppShell`: after `g`, `s` → smart search, `t` → tasks; shortcuts dialog + fa user guide.
+
+### P1.01 — Home quick nav (2026-12-05)
+
+Home header links to smart search, knowledge queue, collections; captures widget opens knowledge queue when Wiki is on.
+
+### P0.02 — MCP harness wiki.page.create (2026-12-05)
+
+`AgentWriteE2EHarnessTests` adds PAT → session → PAT round-trip for `wiki.page.create`.
+
+### P1.05 — Collection sharing v1 (2026-12-05)
+
+`UserNamedListShares` + `GET/PUT /me/collections/{id}/shares`; grantees see shared lists read-only (`canEdit`); items filtered by view permission; `CollectionsView` share picker.
+
+### P1.06 — Mobile + navigation polish (2026-12-05)
+
+Whiteboard toolbar/tools horizontal scroll and shorter canvas on ≤640px; header hides button captions only when an icon is present; `g` then `c` → collections (Wiki); shortcuts dialog + fa user guide.
+
+### P1.01 — AI daily briefing (2026-12-05)
+
+`POST /ai/daily-briefing` + `DailyBriefingContextReader` (tasks, meetings, approvals, counts); home widget `aiBriefing` (session cache per day).
+
+### P1.05 — Named collections v1 (2026-12-04)
+
+`UserNamedLists` / `UserNamedListItems` + `/me/collections` CRUD; `/me/collections/{id}/items`; `CollectionsView`; add-from-page on `PageView`.
+
+### P1.02 — Inbox filter/archived prefs server sync (2026-12-04)
+
+`InboxViewPreferences` + `GET/PUT /me/inbox-ui`; `inboxUiSync.ts` on `/inbox`.
+
+### P1.06 — Navigation chord shortcuts (2026-12-04)
+
+`g` then `h` / `i` / `f` / `c` / `q` → home, inbox, favorites, collections, knowledge queue (`AppShell.vue`); documented in shortcuts dialog.
+
+### P1.04 — Quick capture web → queue (2026-12-05)
+
+After saving a web URL capture, toast + navigate to `/knowledge-queue`.
+
+### P1.04 — Quick capture space picker (2026-12-05)
+
+`QuickCaptureDialog` space selector (optional; default recent space) for note/task/web captures.
+
+### P1.04 — Quick capture polish (2026-12-05)
+
+Space picker for **link** captures; save success toast; shortcut hint in dialog; `frontend/tests/quick-capture.test.ts`. Roadmap P1.04 → completed.
+
+### Editor AI — compact selection menu (2026-12-05)
+
+Page edit selection bar: six inline AI actions on wide viewports; «AI actions» popup menu below 48rem. i18n `editor.ai.menu`; user guide fa updated.
+
+### P2.10 — Hybrid search UI polish (2026-12-05)
+
+Smart search: collapsible filters, space facet chips, cross-link to classic wiki search; wiki search links to smart/hybrid search.
+
+### P2.10 — Persian title/query folding (2026-12-05)
+
+`SearchText.TitleQueryVariants` for quick find, SQL wiki search, and public space search; smart-search query embeddings use normalized Persian/Arabic forms; fa user guide aligned.
+
+### P1.05 — Collection group sharing (2026-12-05)
+
+`UserNamedListGroupShares` + `groupIds` on `PUT /me/collections/{id}/shares`; members of shared groups see read-only collections.
+
+### P3.06–P3.07 — Space playbook library (2026-12-07)
+
+- `SpaceRequestPlaybooks` (max 30/space) + `GET/POST/PUT/DELETE /spaces/{key}/request-playbooks`.
+- Request form links `RequestFormPlaybookId` or inline steps; migration `SpaceRequestPlaybooks`.
+- Space settings UI: library manager + mode (none / library / custom).
+
+### P3.06 / P3.05b / P3.04b / P2.03b (2026-12-06)
+
+- **P3.05b:** optional approval or publish-request after page submit; `PageRequestFollowUpService`.
+- **P3.06:** playbook lines → linked task + checklist.
+- **P3.04b:** workflow trigger `schedule.cron` (UTC) + `CronSweepJob` every 15m (webhooks only).
+- **P2.03b:** custom field values appended to smart-search index text in `ContentIndexSource`.
+
+### P3.05 — Page request forms on custom fields (2026-12-06)
+
+Space settings → Page fields: mark fields **on request form**, enable submissions. Members use **Submit request** in the space menu; `POST /spaces/{key}/page-requests` creates a **draft** page with validated custom values. Migration `PageRequestForm` on `SpacePageFieldSchemas`.
+
+### P2.06 — Knowledge queue polish (2026-12-06)
+
+`/knowledge-queue`: kind filter, text search, manual sync with offline hint; `knowledgeQueueFilters` unit test.
+
+### P2.06 — Knowledge queue all capture kinds (2026-12-05)
+
+`/knowledge-queue` shows note/link/task/web; actions: web import (link+web), create page from note, create task; `PageEditView` prefill from capture query; inbox capture rows use same handlers.
+
+### P2.06 — Knowledge queue mobile (2026-12-05)
+
+`KnowledgeQueueView` stacks toolbar and row actions on ≤640px.
+
+### P2.06 — Server quick-capture queue (2026-12-04)
+
+`UserQuickCaptures` + `/me/captures` CRUD/merge; `captureSync.ts`; dedup URL server-side.
+
+### P1.01 — Server recent page visits (2026-12-04)
+
+`UserRecentPageVisits` + `GET /me/recent-pages`, `POST /content/{id}/recent-visit`, merge; `pageRecentSync.ts`.
+
+### P1.01 — Server home widget layout (2026-12-04)
+
+`HomeUserPreferences` + `/me/home-layout` PUT/merge; `homeLayoutSync.ts` on home customize.
+
+### P1.05 — Aggregated favorites API (2026-12-04)
+
+`GET /me/favorites` (pages + whiteboards); `FavoritesView` one request via `loadMeFavorites` (feature-gated boards).
+
+### P1.05 — Server-synced page favorites (2026-12-03)
+
+`ContentPageFavorites` + `/me/favorite-pages`, `PUT/DELETE /content/{id}/favorite`, merge from localStorage once; hub + home use `pageFavoriteSync.ts`.
+
+### P1.02 — Inbox snooze/archive server sync (2026-12-03)
+
+`InboxRowDispositions` + `/me/inbox-states`; frontend merge from localStorage once per user/device.
+
+### P2.07 — Space quality trends (2026-12-05)
+
+`SpaceQualityDailySnapshots` + `GET /spaces/{key}/quality/trends`; snapshot on admin quality refresh; stacked chart in **Analytics** (`SpaceQualityTrendChart.vue`).
+
+### P2.07 — Nightly quality snapshot job (2026-12-05)
+
+Workers `system:space-quality-snapshot` (`TenantFanOut` daily 03:15): `SpaceQualitySnapshotSweep` counts per space and upserts daily KPIs without opening Analytics.
+
+### P0.02 — MCP agent write harness (in-process) (2026-12-05)
+
+`AgentWriteE2EHarnessTests`: PAT prepare → session approve → PAT commit for `task.create`, `calendar.event.create`, `wiki.page.label.add` (mirrors `mcp/scripts/agent-write-e2e.mjs`). Live tenant run still operator-owned.
+
+### P2.07 — Space knowledge quality dashboard (2026-12-03)
+
+`GET /spaces/{key}/quality` + **Analytics** space view: KPIs, maintenance table (review/stale/duplicate), create task; popular pages unchanged.
+
+### P2.06 — Knowledge queue UI + URL dedup (2026-12-03)
+
+Route `/knowledge-queue` (web captures only); nav More + palette; client `normalizeCaptureUrl` merge on save — extends P1.04 storage.
+
+### P1.05 — Favorites hub (2026-12-03)
+
+`/me/favorites`: server-synced starred pages + favorited whiteboards per accessible space (no single cross-entity list API yet).
+
+### P1.04 — Quick capture v1 (2026-12-03)
+
+Note/link/task/web queue in localStorage; inbox + home widget; Ctrl+Shift+K — `docs/product/P1_04_QUICK_CAPTURE_REPORT.md`.
+
+### Prior 2026-12-03
+
+Inbox snooze/archive, home layout, palette quick-create.
+
+### P1.02 — Inbox snooze / archive / dedup v1.1 (2026-12-03)
+
+Client-side row archive, 1d/7d snooze, notification dedup on `/inbox`.
+
+### P1.01 — Home widget layout (2026-12-03)
+
+Per-user home section toggles (`homeLayoutStorage.ts`).
+
+### P1.03 — Command palette v1 (2026-12-02)
+
+Ctrl/⌘+K palette: navigation commands, task title search, directory people, issue-key lookup — `docs/product/P1_03_COMMAND_PALETTE_REPORT.md`.
+
+### P1.01 — Recent & favorite pages (2026-12-02)
+
+Client-side recent visits + favorites on home; star on page view (`pagePinsStorage.ts`).
+
+### P1.02 — Unified Inbox v1 (2026-11-30)
+
+Aggregate **Inbox** at `/inbox` (notifications + approvals + pending agent ops + task mine inbox); header nav + bell link (`P1_02_UNIFIED_INBOX_REPORT.md`).
+
+### P1.01 — My Day widgets on home (2026-11-30)
+
+Home **روز من / My day**: overdue & due-today tasks, upcoming tasks, 7-day meetings, approval inbox, pending agent operations, unread notification count — see `docs/product/P1_01_MY_DAY_REPORT.md`. Master roadmap: `docs/product/MASTER_ROADMAP_EKOS.md`.
+
+### UX — drafts in tree, Markdown import, workflow errors, MCP status (2026-11-30)
+
+- **Space page tree** includes the signed-in author’s **unpublished draft pages** (`IsUnpublished`); click opens page edit; label «منتشرنشده».
+- **Create page:** client-side **Markdown (.md)** import with per-block `dir` for mixed fa/en (`markdownToDoc.ts`); file picker accepts `.md`.
+- **Errors:** API `detail` surfaced when present; i18n for `feature.disabled`, `task.workflow.not_found`; **ErrorHelp** on task workflow tab.
+- **MCP:** `GET /api/v1/admin/mcp/gateway-status` probes `Raavi:Mcp:GatewayHealthUrl` (sandbox default `http://127.0.0.1:7823/health`); **MCP admin** UI section.
+- User guide (fa) + sandbox config synced.
+
+### MCP Phase 9 (2026-12-07)
+
+- Composite read tools `get_my_day_context`, `get_page_ekos_context`, `get_page_prompt_context` — [PHASE_9_IMPLEMENTATION_REPORT.md](mcp/PHASE_9_IMPLEMENTATION_REPORT.md).
+
+### MCP Phase 10 (2026-12-07)
+
+- Agent ops `wiki.page.publish`, `wiki.page.restrictions.set`; MCP `publish_page`, `set_page_restrictions`; Approval Center previews — [PHASE_10_IMPLEMENTATION_REPORT.md](mcp/PHASE_10_IMPLEMENTATION_REPORT.md).
+
+### MCP Phase 11 — OAuth (2026-12-07)
+
+- **Design:** ADR-060 addendum; [PHASE_11_IMPLEMENTATION_PLAN.md](mcp/PHASE_11_IMPLEMENTATION_PLAN.md).
+- **11a:** RFC 9728 `/.well-known/oauth-protected-resource` + `/api/v1/mcp/oauth/challenge` — [PHASE_11A_IMPLEMENTATION_REPORT.md](mcp/PHASE_11A_IMPLEMENTATION_REPORT.md).
+- **11b:** OpenIddict authorize/token (PKCE), `identity.McpOAuthClients`, admin CRUD, JWT bearer on API — [PHASE_11B_IMPLEMENTATION_REPORT.md](mcp/PHASE_11B_IMPLEMENTATION_REPORT.md).
+
+### MCP Phases 6.5–8 (2026-12-06)
+
+- **6.5:** [PHASE_6_5_OPERATOR_RUNBOOK.md](mcp/PHASE_6_5_OPERATOR_RUNBOOK.md), [PHASE_6_5_CLOSURE.md](mcp/PHASE_6_5_CLOSURE.md).
+- **7a:** MCP tools `list_prompts`, `get_prompt`, `render_prompt` → Prompt Hub REST.
+- **7b:** `list_knowledge_records`, `get_knowledge_graph`, `get_page_custom_fields`, `list_saved_searches`.
+- **7c:** `get_my_captures`, `list_notifications`, `get_recent_pages`.
+- **8:** Agent ops `wiki.page.custom_fields.set`, `wiki.page.comment.add`, `wiki.page.append` + MCP tools; `RaaviDocument.AppendPlainText`; Approval Center previews.
+
+### Release 0.30.11.16 — package (2026-12-09)
+
+Includes **0.30.11.15**. **Per-page SEO** API + dialog + portal sitemap/robots; **SSR HTML** for public `/docs` and `/p` (IIS `web.config` proxy rule). **Personal read highlights** (member + guest cookie), list panel, merge on login. Wiki migrations: `PagePublicSeo`, `ContentPagePersonalHighlights`. Operator: `docs/deployment/RELEASE_0.30.11.16_UPGRADE_fa.md`; user guide footer **0.30.11.16**. Package built **2026-12-09**: `artifacts\raavi-0.30.11.16.zip` (~134 MB, 1332 files; `release.json` commit `40d5f8c`). Backend: `dotnet build` Release OK. Frontend: `npm run build` OK.
+
+**Last updated:** 2026-12-09 (release **0.30.11.16** — public SEO + personal highlights)
+
+### Release 0.30.11.15 — package (2026-12-07)
+
+Includes **0.30.11.14**. MCP Phase **11a** (RFC 9728 protected resource metadata) + **11b** (OpenIddict authorize/token, PKCE, `identity.McpOAuthClients`, admin API, JWT bearer). Identity migration `McpOAuthOpenIddict`. Operator: `docs/deployment/RELEASE_0.30.11.15_UPGRADE_fa.md`; user guide footer **0.30.11.15**. Package built **2026-12-07**: `artifacts\raavi-0.30.11.15.zip` (~134 MB, 1328 files; `release.json` commit `40d5f8c`). Backend: `dotnet build` Release OK; `McpOAuth*` tests green.
+
+### Release 0.30.11.14 — package (2026-12-06)
+
+Includes **0.30.11.13**. EKOS stage: **page custom fields**, **page request form** + **follow-up** (publish request, approval, playbook tasks), **workflow `schedule.cron`** (15‑minute sweep, webhook-only), **smart-search index** includes custom field text, knowledge-queue filters/sync, template library revisions, systems knowledge hub. Wiki migrations: `TemplateLibraryCategoryRevisions`, `PageCustomFields`, `PageRequestForm`, `PageRequestFollowUpAndWorkflowCron`, `PageRequestFollowUpSync`. Operator: `docs/deployment/RELEASE_0.30.11.14_UPGRADE_fa.md`; user guide footer **0.30.11.14**. Package rebuilt **2026-12-07**: `artifacts\raavi-0.30.11.14.zip` (~128 MB, 1215 files; `release.json` commit `9d87b8b` — MCP phases 6.5–10, space playbook library, migration `SpaceRequestPlaybooks`). Backend: `dotnet build` OK; targeted PageRequest + Workflow domain tests green. Frontend: `npm run build` OK; Vitest 331+ passed (workflows + knowledge-records harness fix).
+
+### Release 0.30.11.13 — package (2026-12-05)
+
+Includes **0.30.11.12**. EKOS slices (knowledge graph, label/Jira graph projection EKOS-1.4, Smart Search filter bar EKOS-1.6, saved searches EKOS-1.5, decision/incident register, queue/web import, quality snapshots, Persian search folding, server task filter presets), **SimplePublicPages** + `/p/{space}/{slug}`, Wiki migrations through `UserTaskFilterPresets`. Module-boundary fix: wiki web-import AI via `IAiTextCompletionService`; legacy AI-prompt migration orchestrated in API host; page tree lists **folder** nodes again. Operator: `docs/deployment/RELEASE_0.30.11.13_UPGRADE_fa.md`; user guide footer **0.30.11.13**. Package built **2026-12-05**: `artifacts\raavi-0.30.11.13.zip` (~127 MB, 1198 files; tree commit at build `6e090fa` — **rebuild zip** after post-build fixes: `isSafeHref` aligned with server, read-only selection quoting + jsdom-safe selection bar, Vitest harness). Backend: `dotnet build` OK; architecture + web-import HTML tests green; full `dotnet test` still has unrelated integration failures on this machine (auth challenge ordering, migration fakes). Frontend: `npm run build` + **318/318 Vitest** OK (2026-12-05).
+
+**Last updated:** 2026-12-05 (release **0.30.11.13** — EKOS + simple public pages)
+
+### Release 0.30.11.12 — MCP gateway package (2026-11-29)
+
+### MCP agent gateway (2026-11-28)
+
+Phase **0** (`docs/mcp/`, **ADR-060**): repository assessment, security/approval design, tool catalog. Phase **1** (`mcp/` Node package): read-only knowledge tools over existing `/api/v1` with **PAT**; STDIO + Streamable HTTP hosts; no DB migrations. Phase **1.1 stabilization:** complete (`PHASE_1_1_STABILIZATION_REPORT.md`). Phase **2 (2026-11-28):** **ADR-061** — `Raavi.Agents`, wiki page agent operations, Approval Center (`PHASE_2_FINAL_VERIFICATION_REPORT.md`, `PHASE_2B_IMPLEMENTATION_REPORT.md`, `PHASE_2C_IMPLEMENTATION_REPORT.md`, [APPROVAL_POLICY.md](./mcp/APPROVAL_POLICY.md)). Phase **3a (2026-11-28):** read-only task + calendar MCP tools (`PHASE_3_IMPLEMENTATION_REPORT.md`). Phase **3b (2026-11-28):** task writes via ADR-061 handlers + MCP + Approval Center previews (`PHASE_3B_IMPLEMENTATION_REPORT.md`). Phase **3b.1 (2026-11-28):** architecture review + hardening tests (`PHASE_3B1_HARDENING_REPORT.md`; Agents **36/36**). Phase **3c.1 (2026-11-28):** calendar hardening (`PHASE_3C1_HARDENING_REPORT.md`). **Phase 3 closed** (`docs/mcp/PHASE_3_CLOSURE.md`). **Pre-production (blocking):** live MCP E2E only (`calendarId` Create grant closed — `EnsureCanCreateOnCalendarAsync` + 6 grant tests). Phase **4a (2026-11-28):** governance + integration **read** MCP tools (`PHASE_4A_IMPLEMENTATION_REPORT.md`). Phase **4b (2026-11-28):** wiki governance/relationship + Jira page agent writes — closure [PHASE_4B_CLOSURE.md](./mcp/PHASE_4B_CLOSURE.md). Phase **4c (2026-11-29):** task↔Jira agent writes (`jira.task.*`, ProjectManager MCP tools) — [PHASE_4C_IMPLEMENTATION_REPORT.md](./mcp/PHASE_4C_IMPLEMENTATION_REPORT.md). Phase **5a–5b (2026-11-29):** composite MCP tools incl. knowledge quality (`missing_knowledge_links`, `page_knowledge_quality`, `batch_review_due_knowledge_quality`); production read smoke `npm run smoke:governance` — [PHASE_5_IMPLEMENTATION_REPORT.md](./mcp/PHASE_5_IMPLEMENTATION_REPORT.md). Phase **6 (2026-11-29):** `AdminAgent` MCP tools + `/admin/mcp` analytics UI — [PHASE_6_IMPLEMENTATION_REPORT.md](./mcp/PHASE_6_IMPLEMENTATION_REPORT.md). **Pre-production:** system admin bootstrap on E2E DB verified in browser; live MCP E2E still pending tenant PAT + scenarios ([LIVE_E2E_ENVIRONMENT_READINESS.md](./mcp/LIVE_E2E_ENVIRONMENT_READINESS.md), [AGENT_WRITE_E2E.md](./mcp/AGENT_WRITE_E2E.md)). **Deferred:** OAuth, delegated approvers, Prompt Hub MCP.
+
+**Last updated:** 2026-11-24 (AI Handoff module)
+
+### AI Handoff — client-side external AI transfer (2026-11-24)
+
+Clipboard + new-tab workflow (no provider APIs): installation `Raavi:Handoff:DefaultProviders`, tenant admin CRUD (`ai.HandoffProviders`, `ai.HandoffUserPreferences`), API `/api/v1/handoff/*`, SPA module `frontend/src/modules/handoff` on page view/edit (incl. **block** at cursor + Prompt Hub `section` context), profile preferences, comments, tasks, smart search, **whiteboards** (incl. untexted shape markers), **databases** (visible rows), **calendar** (single event + visible range), **blog posts**, and Prompt Hub render for instructions. Wiki migration `PendingModelSyncHandoff` widens `TenantPathLinkRewrites.Prefix` to varchar(200) (no data loss). Tests: `AiHandoffTests` (11), Vitest `handoff-*`. API: `docs/api/HANDOFF_API.md`; admin merged `GET /admin/providers`, bulk `PUT /admin/providers/reorder`. Admin UX: drag reorder + confirm delete. User guide: `docs/user-guide/fa/index.html` (#u-handoff). Docs: `docs/architecture/AI_HANDOFF.md`. **Still deferred:** Playwright E2E, minor module surfaces.
+
+**Last updated:** 2026-11-27 (PDF/Word file import on page create)
+
+### Page create — PDF / Word import (2026-11-27)
+
+`POST /api/v1/spaces/{key}/file-import` (multipart `file`, ≤25 MB, `.pdf` / `.docx`) converts text into a validated `raavi.doc` for the create-draft flow; UI on **Create content** (`wiki.draft.fileImport`). Package **PdfPig** (MIT). **`PdfExtractedTextNormalizer`** fixes reversed Persian/Arabic glyph order from many PDFs. Not preserved: images, tables, rich layout; legacy `.doc` not supported. Tests: `FilePageImportTests` (2), `PdfExtractedTextNormalizerTests`.
+
+**Last updated:** 2026-11-27 (release 0.30.11.9: delta sync + ADR-012 + page share/grants UI)
+
+### Release 0.30.11.17 — Confluence per-page refresh (2026-12-13)
+
+Migrated pages: panel on view/edit (`GET /content/{id}/confluence`, `POST …/sync`), quick-find (`POST /confluence/resolve-page`); workspace token from `migration.ConfluenceConnections` only (no PAT in member UI). Package `artifacts/raavi-0.30.11.17.zip`; `RELEASE_0.30.11.17_UPGRADE_fa.md`; `WIKI_API.md` + `CONFLUENCE_MIGRATION.md` §6c; `/help/fa/`; `ConfluencePageSyncTests`.
+
+### Confluence incremental sync (2026-11-26)
+
+REST delta sync (`MigrationMode.DeltaExecute`, CQL `lastmodified`), workspace connection fields `LastDeltaSyncAt` / sync space map, API `POST …/sync` + `PUT …/sync-settings`, admin UI **هم‌اکنون همگام‌سازی کن** with migration-style report/events. Docs: `CONFLUENCE_MIGRATION.md` §6b.
+
+**Last updated:** 2026-11-24 (Phase 8: XML comments + migration report UI)
+
+### Confluence comment import fix (2026-11-24)
+
+Inline comment quotes longer than 500 characters are truncated at import (Confluence allows longer selections); avoids `comment.anchor_invalid` skipping every comment on real corpora.
+
+### Jira remote-link migration fix (2026-11-24)
+
+Confluence `ImportFromMigrationAsync` used `IPageTextReader` (needs interactive user) → background job linked 0 Jira issues despite remote-link matches. Fixed via `IPageIssueMigrationPageLookup`; imported links defer inline Jira remote upsert to Hangfire.
+
+### Release 0.30.10 — package (2026-11-24)
+
+AI Handoff (API + SPA + admin reorder/merge + DB migrations `AiHandoff`, `PendingModelSyncHandoff`). Operator: `docs/deployment/RELEASE_0.30.10_UPGRADE_fa.md`; `artifacts\raavi-0.30.10.zip`.
+
+### Release 0.30.9 — package (2026-11-24)
+
+Jira remote-link migration fix + 0.30.8 feature set. Operator: `docs/deployment/RELEASE_0.30.9_UPGRADE_fa.md`; `artifacts\raavi-0.30.9.zip`.
+
+### Release 0.30.8 — package (2026-11-24)
+
+Operator doc: `docs/deployment/RELEASE_0.30.8_UPGRADE_fa.md`; build: `New-ReleasePackage.ps1 -Version 0.30.8` → `artifacts\raavi-0.30.8.zip` (includes Prompt Hub wave 2 + Phase 8 migration report/XML comments).
+
+### Phase 8 — XML comments + report UI (2026-11-24)
+
+`SiteXmlBackupSource.ListCommentsAsync` parses `Comment` + `BodyContent` from `entities.xml` (replies via `parent`, inline metadata when present). Migration report panel shows `comments` totals (fa/en). Docs: `CONFLUENCE_MIGRATION.md` §5.1–5.2.
+
+### Prompt Hub wave 2 + 0.30.8 (2026-11-24)
+
+Legacy wiki AI prompts: admin status panel on Prompt Hub (`GET|POST /admin/legacy-wiki-ai-prompts/*`), integration test. Stream run: final SSE metadata, stop (`AbortSignal`), fallback to `execute`. `invalidatePromptListCache` on publish/share and hub mutations. Page edit: flush pending draft on tab hide. Confluence: `manualMacroPages` in report UI; optional `spacePermissionsXmlArchivePath` on jobs. Upgrade: `docs/deployment/RELEASE_0.30.8_UPGRADE_fa.md`.
+
+### Editor UX + Prompt Hub on edit (2026-11-24)
+
+`PageEditView` uses Prompt Hub only; legacy wiki `ai-prompts` admin API/UI removed. Prompt run dialog streams via `execute-stream`; copy-only prompts offer insert on page. Smart draft autosave, prompt list cache on page picker, Markdown insert via `markdownToDoc`. `PageTextReader` prefers draft body for editors. Confluence migration wizard (5 steps) + key-map suggestions from dry-run report.
+
+### Release 0.30.7 — Confluence migration admin, tenant path link rewrites (2026-11-23)
+
+### Release 0.30.7 — Confluence migration admin, tenant path link rewrites (2026-11-23)
+
+Migration jobs: PATCH/DELETE when not running; report lists failed pages with Confluence/Raavi links. Per-tenant `TenantPathLinkRewrites` + admin **نگاشت پیوندها** (merged with installation `Raavi:Links:PathRewrites` for HTML render, editor and export). Checklist: `docs/development/FEATURE_SHIPPING.md`. Upgrade: `docs/deployment/RELEASE_0.30.7_UPGRADE_fa.md`.
+
+### Confluence migration — Jira page–issue links (2026-11-22, complete for Raavi; Templar sync in sibling repo)
+
+Confluence job imports `PageIssueLink` from in-page `jira` macros and optional Jira remote-link scan (`JiraRemoteLinkScanMaxIssues`, optional `JiraRemoteLinkProjectKeys` in job UI). `GET /integrations/jira/migrated-pages/resolve` and Templar inbound `GET|POST /integrations/templar/*` (`TemplarInboundApiKey`). User guide (fa) updated. Release **0.30.6**. Docs: `CONFLUENCE_MIGRATED_JIRA_LINKS.md`.
+
+### Phase 7b — S3 object storage + attachments (2026-11-17, complete)
+
+`IObjectStorage` → `S3ObjectStorage` (AWS SDK) / `LocalObjectStorage` fallback; `Attachment.StorageKey`; migration `AttachmentsS3`; `AttachmentService` persists to object storage. Frontend: attachment quota display, `attachmentQuota()` API.
+
+### Phase 7c — Full-text search (2026-11-17, complete)
+
+`IFullTextIndex` wired into `PublishingService` (index on publish, remove on trash/purge, re-index on restore); `WikiSearchService` routes to OpenSearch / EF LIKE fallback with ACL post-filter; `SearchView.vue` at `/wiki/search`; `CommandPalette.vue` full-text entry. API: `GET /search`.
+
+### Phase 7b — Browser Web Push notifications (2026-11-17, complete)
+
+VAPID (RFC 8292) + aes128gcm message encryption (RFC 8291) using native .NET 10 crypto (no external NuGet). `PushSubscription` entity + migration `PushSubscriptions`; `NotificationFanOut` sends push after in-app fan-out; `GET /notifications/push/key`, `POST/DELETE /notifications/push/subscribe`; service worker `public/sw.js`; `webPush.ts`; profile page browser-push toggle. Configure: `Raavi:Notifications:WebPush:VapidSubject/PublicKey/PrivateKey`.
+
+### Tenant page presentation + media embeds (2026-11-15, complete)
+
+Per-tenant `system.TenantWebPresentation` (direction, extra class/CSS, GA4 measurement id); `GET/PUT /api/v1/tenant/presentation`; public field on `GET /host/context`. Editor `raavi.embed` (YouTube, Vimeo, OSM, Google Maps embed URL), schema v6, admin **صفحات و جاسازی** (`/admin/presentation`). Installation secrets template: `sandbox-defaults/installation.env.example` (includes `RAAVI_Raavi__PublicDocumentation__AttachmentSigningKey`). Tests: `PresentationSettingsTests`, `EmbedMediaTests`, editor fixture suite.
+
+### Jira linking + Confluence migration UX (2026-11-15, complete)
+
+Jira Cloud REST v3 auto-detect (`JiraRestApi`), create-meta extra fields in page/task Jira dialogs, `SpaceLayout` router remount removed, migration report “copy author suggestions” + REST space view grants import (when API readable). Docs: `JIRA_CLOUD_REST.md`, `JIRA_INSTANCE_QA.md`.
+
+### Workspace feature toggles (2026-11-15, complete)
+
+Installation caps in `sandbox/config/feature-flags.json`; per-workspace disable list in `system.TenantFeatureFlags`; effective flags on `GET /host/context` and admin `GET/PUT /tenant/features`; module route groups return 404 `feature.disabled` when off. Frontend: `/admin/features`, router/nav guards. Tests: `TenantFeatureTests`. Docs: `TENANCY_API.md`, user guide (fa).
+
+### Enterprise Task Management — G analytics / harden (2026-11-15, complete)
+
+`GET /spaces/{key}/tasks/analytics` + JSON export, **Overview** task view, CSV columns extended, worker `HostCompositionTests` fix. Report: [G_TASK_ANALYTICS_REPORT.md](task-management/G_TASK_ANALYTICS_REPORT.md). Tests: `TaskGTests`. **Stages B–G complete.**
+
+### Enterprise Task Management — F task AI (2026-11-15, complete)
+
+Task draft, page/meeting extract (confirm-to-apply), assist, factual risks, assignee recommendations; `TaskAiService` + wiki ports; Tasks `TaskAiPanel`, page/meeting UI. Report: [F_TASK_AI_REPORT.md](task-management/F_TASK_AI_REPORT.md). Tests: `TaskAiTests`.
+
+### Enterprise Task Management — E4 automation / bulk / SLA (2026-11-14, complete)
+
+`task.*` workflow triggers, `POST /spaces/{key}/tasks/bulk`, `SlaResolveBy` + `TaskSlaSweepJob`, UI bulk + workflow designer. Report: [E4_TASK_AUTOMATION_REPORT.md](task-management/E4_TASK_AUTOMATION_REPORT.md). Tests: `TaskE4Tests`.
+
+### Enterprise Task Management — E3 task templates (2026-11-14, complete)
+
+`TaskTemplates`, template API, save-from-task / create-from-template, Tasks UI. Report: [E3_TASK_TEMPLATES_REPORT.md](task-management/E3_TASK_TEMPLATES_REPORT.md). Test: `TaskTemplateTests`.
+
+### Enterprise Task Management — E2 task recurrence (2026-11-14, complete)
+
+`TaskRecurrences`, materialized instances, recurrence API/job, task editor **Repeat** panel. Report: [E2_TASK_RECURRENCE_REPORT.md](task-management/E2_TASK_RECURRENCE_REPORT.md). Tests: `TaskRecurrenceTests`.
+
+### Enterprise Task Management — E1 task due reminders (2026-11-14, complete)
+
+`TaskReminders`, `GET/PUT /tasks/{id}/reminders`, `TaskReminderJob`, task editor reminders panel. Report: [E1_TASK_REMINDERS_REPORT.md](task-management/E1_TASK_REMINDERS_REPORT.md). Tests: `TaskReminderTests`.
+
+### Enterprise Task Management — D5 unified inbox (2026-11-14, complete)
+
+`tasks/inbox` with `sourceKind`; list **Source** filter. Report: [D5_UNIFIED_INBOX_REPORT.md](task-management/D5_UNIFIED_INBOX_REPORT.md). Test: `TaskInboxTests.Inbox_merges_native_tasks_and_linked_jira_issues`. **Stage D complete.**
+
+### Enterprise Task Management — D4 task Jira links (2026-11-14, complete)
+
+`TaskIssueLinks`, task editor Jira panel, `/tasks/{id}/jira-links`. Report: [D4_TASK_JIRA_LINKS_REPORT.md](task-management/D4_TASK_JIRA_LINKS_REPORT.md). Test: `TaskIssueLinkTests.Create_and_link_jira_issue_from_task`.
+
+### Enterprise Task Management — D3 meeting actions (2026-11-14, complete)
+
+`TaskMeetingCaptures`, calendar **Action items** panel, `GET/POST /calendar/events/{id}/tasks`. Report: [D3_MEETING_ACTIONS_REPORT.md](task-management/D3_MEETING_ACTIONS_REPORT.md). Test: `CalendarTests.Meeting_events_capture_manual_action_items_as_tasks`.
+
+### Enterprise Task Management — D2 task↔content links (2026-11-14, complete)
+
+`TaskContentLinks`, ADR-059, API + task editor **Related pages**; page task list includes secondary links. Report: [D2_TASK_CONTENT_LINKS_REPORT.md](task-management/D2_TASK_CONTENT_LINKS_REPORT.md). Test: `TaskTests.Task_content_links_support_secondary_pages_and_primary_sync`.
+
+### Enterprise Task Management — D1 page task links (2026-11-14, complete)
+
+`GET /content/{id}/tasks`, page **Related tasks** panel, create from selection (read + edit), `?task=` deep link. Report: [D1_PAGE_TASK_LINKS_REPORT.md](task-management/D1_PAGE_TASK_LINKS_REPORT.md). Test: `TaskTests.Content_tasks_list_requires_page_view_and_returns_linked_tasks_only`.
+
+### Enterprise Task Management — C7 stabilization (2026-11-14, complete)
+
+List cursor (opt-in), `task.status.changed` activity, task date index, cross-view regression. Report: [C7_STABILIZATION_REPORT.md](task-management/C7_STABILIZATION_REPORT.md). **Stage C complete.**
+
+### Enterprise Task Management — C6 workload & allocation (2026-11-14, complete)
+
+`TaskEstimateAllocations`, workload API, tenant default capacity, space **Workload** view + allocation editor. Report: [C6_WORKLOAD_REPORT.md](task-management/C6_WORKLOAD_REPORT.md). Test: `TaskTests.Workload_allocations_enforce_sum_and_unassign_clears_rows`.
+
+### Enterprise Task Management — C5 timeline / Gantt-lite (2026-11-14, complete)
+
+`TaskDependencies` + timeline API; space tasks **Timeline** view with bars and FS deps (cycle-safe). Report: [C5_TIMELINE_REPORT.md](task-management/C5_TIMELINE_REPORT.md). Test: `TaskTests.Timeline_tree_and_dependencies_reject_cycles`.
+
+### Enterprise Task Management — C4 calendar overlay (2026-11-14, complete)
+
+Tasks with start/due dates on `/calendar/occurrences` as `sourceKind=Task` overlay (`TaskCalendarOverlay`); calendar UI toggle, filter, drag-reschedule via task PUT. Report: [C4_CALENDAR_OVERLAY_REPORT.md](task-management/C4_CALENDAR_OVERLAY_REPORT.md). Test: `CalendarTests.Task_overlay_*`.
+
+### Enterprise Task Management — C3 Kanban board (2026-11-14, complete)
+
+`GET /spaces/{key}/tasks/board` (columns by workflow status key, cap 50/column); transition `toStatusId` resolves across pinned versions; space tasks **List | Board** UI with drag-and-drop. Report: [C3_KANBAN_REPORT.md](task-management/C3_KANBAN_REPORT.md). Tests: `TaskTests` **17**; `tasks.test.ts` **5**.
+
+### Enterprise Task Management — C2 workflow designer (2026-11-14, complete)
+
+Draft/publish, transition matrix UI, enable/disable, migrate-tasks-to-latest, version list. Report: [C2_WORKFLOW_DESIGNER_REPORT.md](task-management/C2_WORKFLOW_DESIGNER_REPORT.md). Tests: `TaskTests` **16**; `dotnet test` **598** (with C1/C2 suite).
+
+### Enterprise Task Management — C1 workflow foundation (2026-11-14)
+
+ADR-057 Accepted. Default open/done workflow per space; transitions-only status changes; lazy + list/get backfill for legacy tasks. Report: [C1_WORKFLOW_FOUNDATION_REPORT.md](task-management/C1_WORKFLOW_FOUNDATION_REPORT.md). Tests: `TaskTests` 13; `dotnet test` **595**; `tasks.test.ts` 4.
+
+### Public documentation portal — Phases B–F complete (2026-11-13)
+
+**2026-12-09 — Personal read highlights:** per-user SQL (`ContentPagePersonalHighlights`) + anonymous guest cookie (`raavi_hl_guest`) on public pages; text-quote decorations on view, draft edit, and `/docs`/`/p`; list panel (jump, clear, orphan prune), click-to-remove, active highlight, `POST /me/highlights/merge-guest` on login. API: `GET/PUT /content/{id}/highlights`, `GET/PUT /api/v1/public/docs/spaces/{key}/pages/{slug}/highlights`. Migration: `20261209143000_ContentPagePersonalHighlights`. Tests: `PageHighlightTests` (incl. guest merge).
+
+ADR-058 Accepted. Anonymous portal (`/docs/**`, `/api/v1/public/docs/*`), admin (`SpacePublicDocsPanel`, wiki admin API), HMAC attachments + SQL search, preview tokens. **2026-12-08 — Public page SEO (layers 1–4):** per-page SEO fields (`GET/PUT /api/v1/content/{id}/seo`) with quality hints (`titleLength`, `imagesMissingAlt`, …), portal defaults (site name, default OG image), JSON/API meta + OG/Twitter/JSON-LD on public pages, sitemap index + space home in sitemap, configurable `RobotsDisallowPaths`, **SSR** at `GET /docs/{spaceKey}/{slug}` and `GET /p/{spaceKey}/{slug}` (+ `/api/v1/public/docs/spaces/{spaceKey}/pages/{slug}/html`; Vite dev proxies `/docs` and `/p` document navigations to the API). UI: `PageSeoDialog` (SERP/social preview, length meters, alt warning). Migration: `20261208123000_PagePublicSeo`. Docs: [WIKI_API.md](api/WIKI_API.md), user guide fa `#a-seo`, [PHASE_F_STABILIZATION.md](public-documentation/PHASE_F_STABILIZATION.md). Regression: `PublicDocumentationTests` (SSR `/docs` + `/p`, page SEO, images missing alt), `PublicPageSeoHelperTests`. IIS SPA `deployment/iis/web.config` proxies public page GET/HEAD to API.
+
+### Enterprise Task Management — C0 Stage C architecture (2026-11-12)
+
+Design-only package under `docs/task-management/stage-c/` (assessment, target architecture, data/API/UI, C1–C7 roadmap, risks). No code/schema/API changes. Awaiting PO for C1 (+ proposed ADR-057).
+
+### Enterprise Task Management — B6 testing & stabilization (2026-11-12)
+
+Regression suite hardening (cycle/ETag, soft-delete attachment 404, includeDeleted Edit gate, ActualSpent reconcile flag, active time index). Security/API/docs pass for B1–B5. Report: `docs/task-management/B6_STABILIZATION_REPORT.md`. Awaiting PO for Stage C.
+
+### Enterprise Task Management — B5 estimation & time tracking (2026-11-12)
+
+`TaskTimeEntries` + ActualSpent recompute (opening-balance seed for legacy ActualSpentMinutes). Manual Remaining/Progress policies. FE time panel + estimate fields. Report: `docs/task-management/B5_ESTIMATION_TIME_TRACKING_REPORT.md`.
+
+### Enterprise Task Management — B4 task collaboration (2026-11-12)
+
+TaskComments / TaskAttachments / TaskWatchers + Activity.TaskId; reuse RaaviDocument mentions, sniff/limits, outbox; in-app notify only with linked page (ADR-056). FE collaboration panel. Report: `docs/task-management/B4_TASK_COLLABORATION_REPORT.md`. Awaiting PO for B5.
+
+### Enterprise Task Management — B3 subtasks & checklists (2026-11-12)
+
+Parent/child (depth ≤8, promote, delete guard), task checklists (mandatory items block complete), FE tree + checklist UI. Report: `docs/task-management/B3_SUBTASKS_CHECKLISTS_REPORT.md`.
+
+### Enterprise Task Management — B2 multiple assignees (2026-11-12)
+
+Hardening: one Responsible max, role-change history (soft-remove+insert), primary unique index, assignees history API, FE role select, concurrency/conflict mapping. Report: `docs/task-management/B2_MULTIPLE_ASSIGNEES_REPORT.md`. Awaiting PO for B3.
+
+### Enterprise Task Management — B1 data model (2026-11-12)
+
+Approved plan `docs/task-management/B1_DATA_MODEL_AND_MIGRATION_PLAN.md`. M1: `ActualSpentMinutes`, `ProgressPercent`, `BlockCompleteWhenOpenChildren`; assignee unique tightened to one user/task; parent-complete policy; docs/ADR-056 updated.
+
+### EKOS Phase 2 — Ask citations UX (EKOS-10) (2026-11-12)
+
+`CitationRefs` strips invalid `[n]` from Ask answers; sources carry `cited`. Smart-search links only valid cites, highlights on jump, Cited/Not cited badges. Report: `P2_ASK_CITATIONS_REPORT.md`.
+
+### EKOS Phase 2 — Maintenance scanners (EKOS-8) (2026-11-12)
+
+On-demand `GET /admin/knowledge-maintenance` (tenant admin): review-due, stale pages (`Raavi:KnowledgeMaintenance`), near-duplicate titles. UI can create space tasks; no auto-edit. Report: `P2_MAINTENANCE_SCANNERS_REPORT.md`.
+
+### EKOS Phase 2 — Label suggestions (EKOS-9) (2026-11-12)
+
+Heuristic `GET /content/{id}/label-suggestions` via `ILabelSuggestionProvider` / `ILabelCatalog`. AI `GET /ai/pages/{id}/label-suggestions` picks only catalog slugs (`label_suggest`). Page view merges both; AI badge on AI picks. Report: `docs/enterprise-knowledge-operating-system/P2_LABEL_SUGGESTIONS_REPORT.md`.
+
+### EKOS Phase 2 — Editor AI actions (EKOS-2.1) (2026-11-12; doc/test refresh 2026-12-05)
+
+Confirm-to-apply editor selection actions: summarize, rewrite, expand, simplify, fix-grammar, continue (`POST /ai/pages/{id}/editor/*`). Edit via `IPageEditGate`; selection client-only (no draft body to the model). `EditorAiDialog` on page edit; continue inserts after the range, others replace it in the draft only. Report: `docs/enterprise-knowledge-operating-system/P2_EDITOR_AI_REPORT.md`. FE: `frontend/tests/editor-ai.test.ts`.
+
+### Editor — Persian / RTL polish (2026-11-12)
+
+Tri-state paragraph direction (Auto / LTR / RTL), list markers via `:dir()`, fa UI skips English Typography, ZWNJ via toolbar + `/نیم‌فاصله` + Ctrl+Shift+Space, list indent/outdent, justify align, localized direction labels, slash suggestion positioning with `inset-inline-start`.
+
+### Phase 8 — `raavi.include` (2026-11-12)
+
+Editor schema v5: full-page include node (Confluence `include` macro). Converter + import link pass (`pageId`); view loads published body via existing `GET /content/{id}` (View → unavailable); nesting/cycle depth ≤ 3; slash command; fa/en. Excerpt-include/roadmap still unsupported.
+
+### EKOS C1/C2 — Decision/Incident templates + Jira graph edges (2026-11-11)
+
+Global Decision/Incident page templates (structured sections, no entities). Jira PageIssueLinks project to `KnowledgeRelationships` (Origin=Integration). See `docs/enterprise-knowledge-operating-system/C1_C2_REPORT.md`.
+
+### EKOS Stage B4–B5 (2026-11-11)
+
+Outbox coverage for governance/relationship events (`B4_REPORT.md`). Regression: governance, relationships, Rag, SpacePage, LabelTaxonomy, EndpointAuthorization, Calendar — all green in filtered runs (`B5_REPORT.md`).
+
+### EKOS Stage B3 — Unified Discovery Filters (2026-11-11)
+
+`IDiscoveryContentFilter` + `/ai/search` facets (owner, review owner, classification, lifecycle, reviewDue, relationshipType, contentType, updated range). Smart-search UI + URL state for classification/lifecycle/relationship/reviewDue; tags remain AND with LabelService. No new migration. See `B3_REPORT.md`.
+
+### EKOS Stage B2 — Knowledge Relationships (2026-11-11)
+
+Table `content.KnowledgeRelationships` (ADR-055, migration `KnowledgeRelationships`). Content↔Content edges: RelatedTo, References, DependsOn, Documents, Implements, Supersedes; Origin Manual/SystemGenerated/Integration; external target columns reserved. APIs list/create/delete; UI panel on page; outbox `content.relationship_created|removed`. Manual-only delete; View both ends. Tests: `KnowledgeRelationshipTests`.
+
+### EKOS Stage B1 — Knowledge Governance Foundation (2026-11-11)
+
+Additive `content.ContentGovernance` (ADR-054, migration `ContentGovernance`). Page DTO + `PUT /content/{id}/governance` + `GET /content/review-due`; outbox `content.owner_changed|review_scheduled|reviewed|classification_changed|governance_updated`. UI: page governance panel + home “pages needing review”. Restricted classification gated from Ask/RAG model context. Retention/Legal Hold not implemented. Tests: `ContentGovernanceTests`.
+
+### EKOS Stage A — assessment only (2026-11-11)
+
+Product vision and target architecture for Raavi as an Enterprise Knowledge Operating System. Docs under `docs/enterprise-knowledge-operating-system/` (vision, capability matrix, domain/graph/search/AI/governance/integration, roadmap, backlog, risks, final assessment). Stage B implementation started with B1.
+
+### Enterprise Labels / Tags (2026-11-11)
+
+Evolved `content.Labels` + `ContentLabels` (no parallel Tags module). Migration `LabelTaxonomy`: DisplayName, NormalizedName, Slug, hierarchy, archive, `LabelAliases` + RLS. `LabelService` + admin APIs; multi-label AND/OR + descendants search; page suggestions; smart-search tag filter; admin UI `/admin/labels`; outbox `label.*` / `content.label_added|removed`. Docs: `docs/tags/*`. Tests: `dotnet test --filter Label` → **17 passed**.
+
+### Jira ↔ Wiki page linking (2026-11-11)
 
 ### Jira ↔ Wiki page linking (2026-11-11)
 
@@ -8,7 +784,19 @@ Bidirectional Page–Issue relationships (Raavi owns links; Jira owns issue fiel
 
 ### Calendar V1 — Stage A foundation (2026-11-11)
 
-Enterprise calendar assessment + locked decisions in `docs/calendar/` (Templar shell/Blocked live, Jira read-only, sync keep-both, archive-first delete, OAuth secrets, Free/Busy+Full share, recurrence scopes + TTS as V1). **Backend:** `Calendars` / `CalendarAccessGrants`; `CalendarEvent.CalendarId` + meta columns; migration `CalendarBoards` with RLS-off backfill (default Space calendar per space that has events, event-count guard); create-event resolves/creates space default calendar; APIs list/create/update/archive/restore/purge + `calendarIds` on occurrences. Templar contract stub: `docs/calendar/TEMPLAR_API_CONTRACT.md`. Tests: `dotnet test --filter FullyQualifiedName~Calendar` → **17 passed**. **Not done yet in Stage A:** share-grant APIs/UI, multi-view frontend, reminders/TTS, Jira/Templar/OAuth sync.
+Calendar V1 core P0 + overlays (`docs/calendar/`): grants FreeBusy/Full, rich events, personal/org create, recurrence scopes, reminders job + prefs/TTS UI, Day/Week/Agenda + picker, Templar disabled shell (`Raavi:Calendar:Templar`), Jira read-only due overlay. Migrations `CalendarBoards` + `CalendarV1Core`.
+
+### Calendar V1 — continued (2026-11-11)
+
+Year view; recurrence presets (standup/weekdays/biweekly); grants UI + archive/restore/purge; ICS import (`POST /calendars/{id}/import`, max 1 MB / 200 events) + occurrence `q` search; offline last-view cache and edit block.
+
+### Calendar V1 — tranche 3 (2026-11-11)
+
+Timeline view + now line; drag-drop move (ThisOccurrence for series); context menu (open/duplicate/cancel/delete); create/edit calendar + favourites; type/source filters; `POST /calendar/events/{id}/move`; quiet-hours prefs UI. Tests: `dotnet test --filter Calendar` → **21 passed**; `vitest calendar + locales` → **15**.
+
+### Calendar V1 — tranche 4 (2026-11-11)
+
+Attendees + RSVP (`CalendarEventAttendees`, `POST /calendar/events/{id}/rsvp`); linked page/whiteboard ids (validated via view rights); monthly Nth-weekday recurrence (`RecurMonthWeek` / `monthWeek`); migration `CalendarMeetings` + RLS. In-app invite/reminder notifications only when a linked page exists (Notification Content FK). Tests: `dotnet test --filter Calendar` → **25 passed**; `vitest calendar + locales` → **15**. **Still out:** Google/Outlook/CalDAV/OAuth, sync conflict UI, scheduling assistant, resize, content-less calendar notifications.
 
 ### Whiteboard roadmap (Phases 1–5)
 
@@ -26,7 +814,7 @@ Schema **v3**: `textStyle` gains `backgroundColor`, `fontFamily`, `fontSize`, `l
 
 ### Editor / login polish (2026-11-10)
 
-LTR login: password reveal icon moves to the inline-start so typed text does not cover it. Editor link dialog: pick a page via space + page tree (cross-space) or type a URL; stored as `/spaces/{key}/pages/{id}`. Configurable `Raavi:Links:PathRewrites` (sandbox + defaults) rewrites path-prefix hrefs such as `vianna/UI/...` to an absolute base (default `https://svn.viannacloud.ir`); allow-list, HTML render and SPA click use the same rules (`GET /editor/link-rewrites`). Resolved inline comments keep quote anchors when "show resolved" is on so quote clicks still jump to the passage. Persian empty search: «موردی یافت نشد». RTL bullet lists: list-item paragraphs inherit direction and CSS flips markers via `:has(> p[dir=rtl|ltr])`.
+LTR login: password reveal icon moves to the inline-start so typed text does not cover it. Editor link dialog: pick a page via space + page tree (cross-space) or type a URL; stored as `/spaces/{key}/pages/{id}`. Configurable `Raavi:Links:PathRewrites` (sandbox + defaults) and tenant **نگاشت پیوندها** rewrite path-prefix hrefs (`vianna/UI/…`) and absolute Jira browse URLs (`jira.…/browse/KEY` → Templar base); bare prefix words without `/` are never rewritten. Jira panel `issueUrl` uses the same rules. Optional `Raavi:Integrations:Jira:SkipRemoteLinkSync` suppresses Remote Link upsert (import/Templar read-only). Deep nested bullet lists: hide Confluence-style empty leading paragraphs in `content.css`. Resolved inline comments keep quote anchors when "show resolved" is on so quote clicks still jump to the passage. Persian empty search: «موردی یافت نشد». RTL bullet lists: list-item paragraphs inherit direction and CSS flips markers via `:has(> p[dir=rtl|ltr])`.
 
 ## Phase 12 — Enterprise readiness (split: 12a workspace export and 12b backup/restore scripts and 12c performance baseline done; deletion/purge, scheduling, HA, large-scale/k6 load tests, hardening pending)
 
@@ -56,7 +844,25 @@ Delete request (code typed, access stops, 14-day grace by `Raavi:Tenants:Deletio
 
 ### 17 — Persian search folding and application-shell improvements
 
-Folding (ADR-049 addendum), 213 frontend tests, backend suite re-run; UI: Menu button for narrow screens, "page does not exist" page (was a silent redirect), shortcut list on ?, / opens smart search, quick-find offers a text search, back-to-top button. **Not verified:** folding on real Persian wikis (only constructed examples), phone layout on a real device.
+Folding (ADR-049 addendum), 213 frontend tests, backend suite re-run; UI: Menu button for narrow screens, "page does not exist" page (was a silent redirect), shortcut list on ?, / opens smart search, quick-find offers a text search, back-to-top button. **2026-11-25 editor:** full keyboard shortcut set in the editor (link, headings, lists, strike, code, ZWNJ); **Ctrl+/** opens the shortcut list while editing; toolbar chart insert; **Ctrl+K** in the editor opens the page link dialog (quick find stays **Ctrl+K** outside text fields). **Not verified:** folding on real Persian wikis (only constructed examples), phone layout on a real device.
+
+### 18 — Integrations write, messaging connectors, Redis cache (Phase 13b)
+
+```
+dotnet build backend/Raavi.Integrations → clean (pre-existing WebPushSender error in Raavi.Infrastructure unrelated)
+vue-tsc → not re-run (no frontend changes)
+```
+
+**GitHub/GitLab write:** `GitHubIssueClient` (create issue, add comment — PAT auth, `X-GitHub-Api-Version: 2022-11-28`); `GitLabIssueClient` (create issue, add note — `PRIVATE-TOKEN` header, project path URL-encoded). Endpoints: `POST /integrations/github/{connectorId}/issues`, `POST /integrations/github/{connectorId}/issues/{owner}/{repo}/{number}/comments`, and GitLab equivalents. **Jira write was already done in 13a** (`JiraIssueClient.CreateIssueAsync`, `UpsertRemoteLinkAsync`). **Messaging connectors (Teams + Google Chat):** `MessagingConnector` entity (name, kind, encrypted webhook URL), `MessagingConnectorService` (admin CRUD + member send); Teams payload: Adaptive Card v1.4; Google Chat: `{text}`. Migration `MessagingConnectors` with RLS + FK to `system.Tenants`. Endpoints: `GET/POST /integrations/messaging` (admin), `PUT/DELETE /integrations/messaging/{id}` (admin), `POST /integrations/messaging/{id}/send` (member). **Redis / HybridCache:** `IssueConnectorService.ListAsync` now uses `ITenantCache` (HybridCache → Redis L2 when configured) with 30 s TTL and explicit invalidation on Create/Update/Delete; `IssueLookupService` already migrated to `ITenantCache` in 13a. **Not done:** Outlook (requires OAuth/Graph — planned); per-node messaging rate limit; connector-level send audit log; Adaptive Card rich formatting (images, buttons).
+
+### 17 — AI writing help, related pages, Ask Wiki panel (Phase 11b extension)
+
+```
+dotnet build backend/Raavi.AI → clean (no test run; new endpoints only extend existing AiService + RagService)
+vue-tsc → clean; EditorAiDialog.vue, RelatedPagesPanel.vue, WikiAskPanel.vue, PageView.vue, PageEditView.vue, api/ai.ts updated
+```
+
+Writing help: 4 new editor actions (expand, simplify, fix grammar, continue) added to `AiService.EditorActionAsync` with per-action prompts; endpoints `POST /ai/pages/{id}/editor/{expand,simplify,fix-grammar,continue}`; `EditorAiDialog` extended to handle all 6 actions (continue inserts after selection instead of replacing). AI label suggestions: already complete since Phase 11a — no new backend work. Related pages: `RagService.RelatedAsync` uses the page title + first 300 chars as query, hybrid retrieval with ACL filtering, excludes the source page; endpoint `GET /ai/pages/{id}/related`; `RelatedPagesPanel` in `PageView` loads automatically and shows up to 5 hits. Ask Wiki panel (Phase 11b): `WikiAskPanel` added to `PageView` as a collapsible panel calling the existing `/ai/ask` endpoint. **Not verified:** writing help output quality on real Persian text; related page ranking on a production corpus; Ask Wiki streaming.
 
 ### 16 — Smart search and "ask the wiki" (ADR-049, Phase 11b)
 
@@ -236,7 +1042,7 @@ Per-tenant OpenAI-compatible provider (base URL, model, write-only key protected
 
 **Not in 11a:** embeddings/RAG over spaces (no vector store: SQL Server 2016 compat 130, OpenSearch deferred), editor writing help, streaming, retry/fallback/multiple providers, non-OpenAI protocols, Jira/GitHub/GitLab/Teams/Outlook/Google integrations, webhooks.
 
-## Phase 10 — Workflows & automation (split: 10a rules engine, 10b approvals and 10c scheduling done; drag-and-drop designer, branching, external actions pending)
+## Phase 10 — Workflows & automation (split: 10a–10c done; designer branching + CallWebhook added 2026-11-25; per-workflow cron, parallel steps, approval-as-action still pending)
 
 ### 10c — Scheduling, reminders, flow view (ADR-033)
 
@@ -248,7 +1054,61 @@ cd frontend && npm run build && npm test → ok; 18 files, 131 tests (workflows.
 
 Approvals with a due date get a reminder (one day before) and an overdue notice (at the due date) as per-request tenant jobs that re-check the request when they run. New workflow trigger `content.stale` (N days without an update): daily system job `TenantFanOut<StaleSweepJob,…>` enqueues a per-tenant sweep through the new `ITenantJobScheduler.EnqueueForTenant`; a page is handled once per update, within the workflow's hourly run budget. UI: stale-day field, read-only flow view (list toggle + live preview in the editor), two new notification kinds. **Not verified:** the Hangfire recurring registration and real execution by a running worker (tests call the job code directly; the fan-out was tested with a recording scheduler); UI not exercised in a real browser. Not covered: the "failed sweep run" path.
 
-**Not in 10c:** drag-and-drop designer, branching/parallel steps, per-workflow cron schedules, configurable reminder lead time, escalation to space administrators, reminders for tasks/calendar, run retention.
+**Not in 10c (still):** per-workflow cron schedules, reminders for tasks/calendar, run retention, parallel workflow branches. *(Approval reminder lead time is now `Raavi:Approvals:ReminderLeadDays`; overdue escalation to space administrators who hold `ManagePermissions` on the space.)*
+
+### 10b+ — Approval chains, groups & workflow link (2026-11-25) · release **0.30.11**
+
+Operator doc: `docs/deployment/RELEASE_0.30.11_UPGRADE_fa.md`; user guide footer **0.30.11**.
+
+### Release 0.30.11.12 — package (2026-11-29)
+
+Includes **0.30.11.11**. **MCP agent gateway** (`mcp/` in release zip), `Raavi.Agents` + Approval Center UI, admin **MCP agents** analytics (`GET /admin/agent-operations/summary`), MCP Phases 5–6 composite/admin tools. **DB migration:** `AgentOperationsInitial` (`agent` schema) if not already applied. Operator: `docs/deployment/RELEASE_0.30.11.12_UPGRADE_fa.md`; user guide footer **0.30.11.12**. Package: `artifacts\raavi-0.30.11.12.zip` (commit `6e090fa`, ~1365 files, ~126 MB, incl. `mcp/` + `docs/mcp/`).
+
+### Release 0.30.11.11 — package (2026-11-27)
+
+Includes **0.30.11.10**. PDF import: **`PdfExtractedTextNormalizer`** reorders reversed Persian/Arabic glyphs from common PDFs; warning `pdf.rtl_reordered`. No DB migration. Operator: `docs/deployment/RELEASE_0.30.11.11_UPGRADE_fa.md`; `artifacts\raavi-0.30.11.11.zip` (commit `6e090fa`, 1239 files, ~126 MB).
+
+### Release 0.30.11.10 — package (2026-11-27)
+
+Includes **0.30.11.9**. PDF/Word (`.docx`) file import on page create (`file-import` API + create-form UI). No DB migration. Operator: `docs/deployment/RELEASE_0.30.11.10_UPGRADE_fa.md`; `artifacts\raavi-0.30.11.10.zip`.
+
+### Release 0.30.11.9 — package (2026-11-27)
+
+Confluence delta sync, ADR-012 MVP (nested groups, content grants, share links, messaging/integrations hub), page UI for grants + share (`/share/:token`). DB migrations: `ConfluenceConnectionDeltaSync`, `Adr012NestedGroups`, `Adr012AclAndShareSettings`, `Adr012ContentGrantsAndShareLinks`. Operator: `docs/deployment/RELEASE_0.30.11.9_UPGRADE_fa.md`; `artifacts\raavi-0.30.11.9.zip` (commit `6e090fa`, 1214 files, ~121 MB).
+
+### Patch 0.30.11.8 (2026-11-26) — path rewrites on API page body (no DB migration)
+
+`DocumentDisplayEnricher` on published page GET: plain-text linkify + absolute `href` in memory so mapping works without relying on `/editor/link-rewrites` on the client.
+
+### Patch 0.30.11.7 (2026-11-26) — read-view stability + related-page links (no DB migration)
+
+Fix blank read view: skip double list-prune on API bodies, safe `setContent` fallbacks, linkify only in inline containers. Related pages / wiki-ask use correct route params (`key`/`id`). Path-prefix hrefs clickable via `looksLikePathPrefixHref`.
+
+### Patch 0.30.11.6 (2026-11-26) — plain-text path linkify (no DB migration)
+
+`PathPrefixPlainTextLinkify`: same `PathRewrites` rules linkify plain `vianna/…` and matching `http(s)` (Jira→Templar) in read view + HTML export; storage unchanged. Confluence migration accepts path-prefix `href`s.
+
+### Patch 0.30.11.5 (2026-11-26) — fix blank page after list prune (no DB migration)
+
+Do not strip the leading empty paragraph before a nested list (`listItem` requires `paragraph` first); drop empty `bulletList`/`orderedList` after ghost prune; safe `setContent` fallback. Operator: `RELEASE_0.30.11.5_UPGRADE_fa.md`. **Required if 0.30.11.4 leaves page body empty.**
+
+### Patch 0.30.11.4 (2026-11-25) — Confluence list wrapper hoist + AI Handoff copy (no DB migration)
+
+Hoists `listItem` rows that only contain empty paragraph(s) + one nested list (common Confluence depth wrapper); strips leading empty paragraphs before nested lists; frontend `pruneListGhosts` on read view; CSS uses adjacent-sibling selectors (Chromium mis-matches `:has(> p:not(:where(…)))`). AI Handoff: copy via `execCommand` **before** `window.open`; modal **کپی متن** / **Copy text** button; empty-content warning; footer layout; page handoff prefers editor plain text. Operator: `docs/deployment/RELEASE_0.30.11.4_UPGRADE_fa.md`; user guide **0.30.11.4**. Package: `artifacts/raavi-0.30.11.4.zip`.
+
+### Patch 0.30.11.2 (2026-11-25) — nested list ghosts + Jira remote-link permission (no DB migration)
+
+`ListGhostPruner` on `RaaviDocument.Parse`; Confluence converter + `content.css` for spacer/wrapper list items; `PageIssueLinkRemoteSync` treats `issue.upstream_denied`/`forbidden` as synced when issue metadata exists; reconcile on page jira-links list. Operator: `docs/deployment/RELEASE_0.30.11.2_UPGRADE_fa.md`; user guide **0.30.11.2**.
+
+### Patch 0.30.11.3 (2026-11-25) — AI Handoff UX (no DB migration)
+
+Handoff dialog title (`handoff.dialogTitle`), clipboard reliability (`tryExecCommandCopy` + config preload), page-view text fallback (`DocumentBody.getPlainText()`), Prompt Hub filter (`handoffPromptFilter`: page/selection/section/space/generic). Operator: `docs/deployment/RELEASE_0.30.11.3_UPGRADE_fa.md`; user guide **0.30.11.3**. Vitest `handoff-prompt-filter`.
+
+Wiki migration `ApprovalChains` (`FlowKind`, `CurrentStepIndex`, `StepsJson`, assignment `StepIndex`, PK includes step). Sequential chains (≤5 steps, each with All/Any, users + groups expanded via `IPrincipalDirectory.GetActiveGroupMemberUserIdsAsync`); step advance on `DecideAsync` expands only the new step (avoids self-approver on prior steps); overdue escalation to space permission administrators; `Raavi:Approvals:ReminderLeadDays` in both sandbox config files. Workflows: trigger `approval.requested` / `approval.decided`, action `RequestApproval` (runs as workflow author via `WikiActor`). UI: chain request on page, `RequestApproval` in workflow designer. Editor v8 fixtures (`raavi.tabs`/`tab`/`pageProps`/`countdown`) + HTML render smoke. Tests: `ApprovalTests` (incl. sequential chain), `WorkflowTests` (`RequestApproval`), `RaaviDocumentTests` fixtures, `workflows.test.ts` (shortcuts stub).
+
+### 10a+ — Designer branching & webhooks (2026-11-25)
+
+Wiki migration `WorkflowBranching` (`ConditionsMatchAll`, `ElseActionsJson`). Rules: AND/OR conditions, else actions when conditions fail, action `CallWebhook` (explicit webhook id, event type `workflow.invoked` via `IWorkflowWebhookInvoker`). UI: reorder conditions/actions/else actions (HTML5 drag-and-drop), webhook picker, flow preview shows OR/else branch. Tests: `WorkflowTests` +2 (OR/else, webhook), Vitest `workflows.test.ts` updated for new API fields.
 
 ### 10b — Approvals (ADR-032)
 
@@ -260,7 +1120,7 @@ cd frontend && npm run build && npm test → ok; 18 files, 130 tests (new: appro
 
 A page can have one pending approval request with 1–10 named approvers (mode All or Any; any rejection ends it and needs a comment; due date optional). Editors request, assigned approvers decide, requester/space admin cancel; approvers must be able to read the page when asked and when deciding; users who cannot read the page get 404. Revision-token concurrency between simultaneous decisions; "page changed since the request" flag. Notifications through the outbox (requested → approvers, outcome → requester, cancel → pending approvers) with a fresh View check. UI: approvals panel on every page (history, approve/reject/cancel, request dialog with user picker), personal "Approvals" page (waiting for me / requested by me) in the main navigation, four new notification kinds. **Not exercised in a real browser** (component tests only). The simultaneous-decision race (412 + retry) rests on the EF concurrency token and was not tested concurrently.
 
-**Not in 10b:** chains, group approvers, delegation, reminders/escalation (overdue is display-only), approval as a workflow action/trigger, e-mail, approval-before-publish, retention.
+**Not in 10b (original scope):** delegation, e-mail, approval-before-publish, retention. *(Chains, groups, configurable reminder lead, overdue escalation, and workflow action/trigger landed in 10b+ above.)*
 
 ### 10a — Workflows (ADR-031)
 
@@ -272,7 +1132,7 @@ cd frontend && npm run build && npm test → ok; 17 files, 126 tests (new: workf
 
 Rules per space (administrators only): trigger = page event, conditions (title / content type / label, AND), actions `AddLabel` and `Notify` (watchers or the actor; recipients' View right re-checked). Engine = outbox handler: one `WorkflowRun` per (workflow, event) (idempotent), failed runs retried by the outbox with back-off, skipped runs for unmet conditions / missing page / rate limit (100 executed runs per workflow per hour), no action emits page events so rules cannot loop. UI: per-space "Workflows" page (admins), form editor, on/off, run history; new "workflow" notification kind. **Not exercised in a real browser.** Not covered by tests: the Failed→retry path and the hourly rate limit (both rely on code paths that need fault injection / 100 events); the watcher View-right re-check is code-shared with comment notifications and not re-tested here.
 
-**Not in 10a:** approvals, visual designer, time-based triggers, e-mail/webhook/edit actions, explicit-user recipients, run retention, tenant-wide rules.
+**Not in 10a (original scope):** approvals, e-mail/edit-content actions, explicit-user recipients, run retention, tenant-wide rules. *(Branching, else branch, CallWebhook, and drag-and-drop designer landed in 10a+ above; task triggers reuse the same engine.)*
 
 ## Phase 9 — Advanced content types (split: 9a tasks, 9b calendar, 9c databases, 9d slides and 9e whiteboards done; live board co-editing and advanced macros pending)
 
@@ -420,9 +1280,14 @@ New editor nodes (shared manifests + fixtures, backend renderer, frontend views,
 | Authors and restriction subjects → members (explicit map / verified e-mail on opt-in, suggestions in the dry run); groups by name | Tested | live data has no restrictions and e-mails of another domain, so only the suggestion path ran live |
 | Page restrictions (narrowing only, importer always included, never overwritten) | Tested | not exercised on real data (the test server has none) |
 | `children` / `contentbylabel` as dynamic lists | Tested + live conversion | browser rendering of the lists: see below |
+| `include` → `raavi.include` (full page) | Tested (converter + UI) | published body only; View → unavailable; cycle/depth ≤ 3; link pass sets `pageId`; schema v5 |
 | Space permissions | **Not imported** | REST does not expose them on this server; needs the XML reader |
 
-**Still not done:** space permissions (XML backup reader — needs a real Space/Site XML export to verify; none available), blog posts, attachment versions (latest only), attachments of other pages shown in an image, `include`/`excerpt-include`/`roadmap` and the 40 old-style `ac:macro` elements (kept as unsupported text), user/group *creation* from the source, content-hash/hierarchy validation (page counts only), search reindex after import, S3 storage.
+### Phase 8 — Confluence migration **complete** (2026-11-24, acceptance scope)
+
+REST: pages + **blogpost** → `blog` content; macros **excerpt**, **excerpt-include**, **roadmap**, **recently-updated**, legacy **`ac:macro`**; cross-page **images** copy attachment bytes; space **VIEWSPACE** (REST + `spacePermissionsXmlArchivePath` XML); comments REST/XML; post-import **`AiIndexJob`** (`ScheduleSearchReindex`, report `searchReindexScheduled`); validation **hierarchy** (broken parent ids in source tree). Tests: `ConfluenceMigrationTests` + converters **57** passed.
+
+**Deferred / needs customer env:** full permission parity without XML export, attachment **version history**, S3 bytes (7b), auto user/group **creation**, spot content-hash on all pages, Confluence Cloud adapter. Unsupported vendor macros (draw.io, old `ac:macro` without name) remain `unsupported` nodes.
 
 ## Phase 7a — Comments, watching, notifications (Phase 7 is split: 7b media/S3 and 7c OpenSearch follow)
 
@@ -615,7 +1480,7 @@ Browser check (2026-11-07, dev over http, LocalDB): signed in as the dev tenant 
 
 ### Still open after Phase 3
 - Rich editor (Phase 4); version diff/restore, drafts and trash restore (Phase 5).
-- Content-scope grants, shared links, anonymous access, nested groups and cached ACL version stamps (ADR-012) are not implemented yet.
+- **ADR-012 MVP (2026-11-27):** nested groups (`ParentGroupId`, cycle checks, ancestor expansion in `PrincipalDirectory`), `TenantSettings.AclRevision` + `IAclRevisionService`, content-scoped `PermissionGrant` + `GET/PUT /content/{id}/grants`, share links (`ContentShareLink`, admin CRUD, anonymous `GET /share/{token}`), `AllowShareLinks`, messaging admin UI. **Page UI (2026-11-27):** `ContentGrantsDialog`, `ShareLinksDialog` from page **More** (when `canRestrict`; share requires published page), public route `/share/:token` (`SharePageView`). Deferred: `EffectiveViewAcl` materialization, anonymous principal in evaluator, share-link passwords, collaboration revocation bus, tenant UI for `AllowShareLinks`, anonymous comment via share link.
 - Blog posts and shortcuts (feature matrix) were not part of this phase's delivered scope; only `page` and `folder` providers exist.
 - Activity requires the Workers host (outbox poller) to be running in deployments.
 

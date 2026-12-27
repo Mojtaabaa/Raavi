@@ -6,7 +6,8 @@ import Dialog from 'primevue/dialog'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Tag from 'primevue/tag'
-import { promptsApi, type PromptContextRequest, type PromptSummary } from '@/core/api/prompts'
+import type { PromptContextRequest, PromptSummary } from '@/core/api/prompts'
+import { cachedPromptList } from '@/core/api/promptListCache'
 import { errorMessage } from '@/core/api/errors'
 import PromptRunDialog from './PromptRunDialog.vue'
 
@@ -32,8 +33,8 @@ async function load() {
   loading.value = true
   try {
     const [mine, pub] = await Promise.all([
-      promptsApi.list({ scope: 'mine', q: q.value.trim() || undefined, sort: 'updated', take: 50 }),
-      promptsApi.list({ scope: 'public', q: q.value.trim() || undefined, sort: 'newest', take: 50 }),
+      cachedPromptList({ scope: 'mine', q: q.value.trim() || undefined, sort: 'updated', take: 50 }),
+      cachedPromptList({ scope: 'public', q: q.value.trim() || undefined, sort: 'newest', take: 50 }),
     ])
     const seen = new Set<string>()
     items.value = [...mine.items.filter((p) => p.status !== 'Draft' || p.hasDraft), ...pub.items].filter((p) => !seen.has(p.id) && seen.add(p.id) && fits(p))
@@ -52,9 +53,21 @@ watch(q, () => {
 watch(() => props.visible, (open) => open && load())
 
 function context(p: PromptSummary): PromptContextRequest {
-  const useSelection = hasSelection.value && p.contexts.includes('selection')
-  const kind = useSelection ? 'selection' : p.contexts.includes('page') ? 'page' : p.contexts.includes('space') ? 'space' : 'section'
-  return { kind, pageId: props.pageId, selectedText: useSelection ? props.selectedText : null, spaceKey: props.spaceKey }
+  // Opened from a page: pass pageId and prefer kind=page so {{page.*}} resolves (server also infers when the template uses page variables).
+  let kind = 'page'
+  if (hasSelection.value && p.contexts.includes('selection') && !p.contexts.includes('page')) {
+    kind = 'selection'
+  } else if (p.contexts.includes('space') && !p.contexts.includes('page') && p.contexts.length === 1) {
+    kind = 'space'
+  } else if (p.contexts.includes('page')) {
+    kind = 'page'
+  }
+  return {
+    kind,
+    pageId: props.pageId,
+    selectedText: kind === 'selection' ? props.selectedText : hasSelection.value ? props.selectedText : null,
+    spaceKey: props.spaceKey,
+  }
 }
 
 function choose(p: PromptSummary) {

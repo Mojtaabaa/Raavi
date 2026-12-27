@@ -85,6 +85,18 @@ public sealed class PromptHubTests(SqlServerFixture fx)
         using (var stale = await member.PutAsync($"api/v1/prompts/{id}", new { revision, title = "Old revision" })) { Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode); }
         using (var strangerEdit = await reader.PutAsync($"api/v1/prompts/{id}", new { title = "Mine now" })) { Assert.Equal(HttpStatusCode.Forbidden, strangerEdit.StatusCode); }
 
+        revision = (await member.GetJsonAsync($"api/v1/prompts/{id}")).GetProperty("prompt").GetProperty("revision").GetInt32();
+        using (var modeEdit = await member.PutAsync($"api/v1/prompts/{id}", new { revision, modes = 1 }))
+        {
+            var edited = await ReadAsync(modeEdit);
+            var modes = edited.GetProperty("prompt").GetProperty("modes").GetString();
+            Assert.True(modes?.Contains("Automatic", StringComparison.Ordinal) is true);
+            Assert.DoesNotContain("Copy", modes ?? "", StringComparison.Ordinal);
+        }
+
+        var reloaded = await member.GetJsonAsync($"api/v1/prompts/{id}");
+        Assert.Equal("Automatic", reloaded.GetProperty("prompt").GetProperty("modes").GetString());
+
         var republished = await PublishPublicAsync(member, id);
         Assert.Equal(2, republished.GetProperty("published").GetProperty("number").GetInt32());
         Assert.Contains("A better prompt", (await reader.GetJsonAsync($"api/v1/prompts/{id}")).GetProperty("contentText").GetString(), StringComparison.Ordinal);

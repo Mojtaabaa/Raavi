@@ -40,18 +40,32 @@ public sealed class DocumentHtmlRenderer
     }
 
     /// <param name="userNames">Display names of mentioned users the viewer may see (others fall back to the stored label).</param>
-    public string Render(JsonObject doc, IReadOnlyDictionary<Guid, string>? userNames = null)
+    // Public context wrapper; callers (ExcerptRender) pass names and we build the internal Context.
+    public sealed record RenderContext(IReadOnlyDictionary<Guid, string> Names, IReadOnlyList<LinkPathRewrites.Rule> PathRewrites);
+
+    public string Render(JsonObject doc, IReadOnlyDictionary<Guid, string>? userNames = null, IReadOnlyList<LinkPathRewrites.Rule>? pathRewrites = null)
     {
+        var rules = pathRewrites ?? LinkPathRewrites.InstallationRules();
         ArgumentNullException.ThrowIfNull(doc);
+        var displayDoc = rules.Count > 0 ? PathPrefixPlainTextLinkify.Apply(doc, rules) : doc;
         var sb = new StringBuilder();
         var headings = new List<(int Level, string Id, string Text)>();
-        CollectHeadings(doc, headings);
-        var ctx = new Context(userNames ?? new Dictionary<Guid, string>(), headings);
-        Children(doc, sb, ctx);
+        CollectHeadings(displayDoc, headings);
+        var ctx = new Context(userNames ?? new Dictionary<Guid, string>(), headings, rules);
+        Children(displayDoc, sb, ctx);
         return _sanitizer.Sanitize(sb.ToString());
     }
 
-    private sealed record Context(IReadOnlyDictionary<Guid, string> Names, List<(int Level, string Id, string Text)> Headings)
+    /// <summary>Renders the children of <paramref name="node"/> into a sanitized HTML string.</summary>
+    public string RenderChildren(JsonObject node, StringBuilder sb, RenderContext ctx)
+    {
+        sb.Clear();
+        var inner = new Context(ctx.Names, [], ctx.PathRewrites);
+        Children(node, sb, inner);
+        return _sanitizer.Sanitize(sb.ToString());
+    }
+
+    private sealed record Context(IReadOnlyDictionary<Guid, string> Names, List<(int Level, string Id, string Text)> Headings, IReadOnlyList<LinkPathRewrites.Rule> PathRewrites)
     {
         public int HeadingIndex { get; set; }
     }
@@ -100,7 +114,7 @@ public sealed class DocumentHtmlRenderer
         switch (n["type"]!.GetValue<string>())
         {
             case "text":
-                Text(n, sb);
+                Text(n, sb, ctx);
                 break;
             case "paragraph":
                 sb.Append("<p").Append(BlockAttrs(n)).Append('>');
@@ -212,8 +226,102 @@ public sealed class DocumentHtmlRenderer
                 break;
             case "children":
             case "contentByLabel":
-                // Dynamic lists (child pages, pages by label) depend on who is looking; the static HTML only marks the place.
+            case "include":
+            case "recentlyUpdated":
+            case "excerptInclude":
+                // Dynamic lists and page includes depend on who is looking; the static HTML only marks the place.
                 sb.Append("<div class=\"raavi-dynamic\" data-kind=\"").Append(E(n["type"]?.GetValue<string>() ?? string.Empty)).Append("\"></div>");
+                break;
+            case "columns":
+                var dist = Attr(n, "distribution") ?? "equal";
+                sb.Append("<div class=\"raavi-columns raavi-columns-").Append(E(dist)).Append("\">");
+                Children(n, sb, ctx);
+                sb.Append("</div>");
+                break;
+            case "column":
+                sb.Append("<div class=\"raavi-column\">");
+                Children(n, sb, ctx);
+                sb.Append("</div>");
+                break;
+            case "roadmap":
+                var rmTitle = Attr(n, "title");
+                var rmItemsJson = Attr(n, "items") ?? "[]";
+                sb.Append("<div class=\"raavi-roadmap\">");
+                if (!string.IsNullOrWhiteSpace(rmTitle))
+                {
+                    sb.Append("<h4 class=\"raavi-roadmap-title\">").Append(E(rmTitle)).Append("</h4>");
+                }
+                sb.Append("<ul class=\"raavi-roadmap-list\">");
+                try
+                {
+                    var rmItems = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(rmItemsJson);
+                    if (rmItems.ValueKind == System.Text.Json.JsonValueKind.Array)
+                    {
+                        foreach (var item in rmItems.EnumerateArray())
+                        {
+                            var label = item.TryGetProperty("label", out var l) ? l.GetString() ?? string.Empty : string.Empty;
+                            var date = item.TryGetProperty("date", out var d) ? d.GetString() ?? string.Empty : string.Empty;
+                            var status = item.TryGetProperty("status", out var s) ? s.GetString() ?? "planned" : "planned";
+                            sb.Append("<li class=\"raavi-roadmap-item raavi-roadmap-").Append(E(status)).Append("\">");
+                            sb.Append("<span class=\"raavi-roadmap-label\">").Append(E(label)).Append("</span>");
+                            if (!string.IsNullOrWhiteSpace(date))
+                            {
+                                sb.Append("<time class=\"raavi-roadmap-date\">").Append(E(date)).Append("</time>");
+                            }
+                            sb.Append("</li>");
+                        }
+                    }
+                }
+                catch { /* invalid JSON: render empty list */ }
+                sb.Append("</ul></div>");
+                break;
+            case "excerpt":
+                sb.Append("<div class=\"raavi-excerpt\">");
+                Children(n, sb, ctx);
+                sb.Append("</div>");
+                break;
+            case "chart":
+                // Static HTML renders chart data as a table; client-side mermaid provides the visual.
+                var chartTitle = Attr(n, "title");
+                var chartLabels = (Attr(n, "labels") ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var chartValues = (Attr(n, "values") ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                sb.Append("<figure class=\"raavi-chart\">");
+                if (!string.IsNullOrWhiteSpace(chartTitle))
+                {
+                    sb.Append("<figcaption>").Append(E(chartTitle)).Append("</figcaption>");
+                }
+                sb.Append("<table><thead><tr>");
+                for (var ci = 0; ci < Math.Min(chartLabels.Length, chartValues.Length); ci++)
+                {
+                    sb.Append("<th>").Append(E(chartLabels[ci])).Append("</th>");
+                }
+                sb.Append("</tr></thead><tbody><tr>");
+                for (var ci = 0; ci < Math.Min(chartLabels.Length, chartValues.Length); ci++)
+                {
+                    sb.Append("<td>").Append(E(chartValues[ci])).Append("</td>");
+                }
+                sb.Append("</tr></tbody></table></figure>");
+                break;
+            case "smartLink":
+                var slUrl = Attr(n, "url") ?? string.Empty;
+                var slTitle = Attr(n, "title");
+                var slDesc = Attr(n, "description");
+                var slImage = Attr(n, "image");
+                if (!string.IsNullOrWhiteSpace(slUrl) && Uri.TryCreate(slUrl, UriKind.Absolute, out var slUri)
+                    && (slUri.Scheme == Uri.UriSchemeHttps || slUri.Scheme == Uri.UriSchemeHttp))
+                {
+                    sb.Append("<div class=\"raavi-smartlink\"><a href=\"").Append(E(slUrl)).Append("\" target=\"_blank\" rel=\"noopener noreferrer\">");
+                    if (!string.IsNullOrWhiteSpace(slImage))
+                    {
+                        sb.Append("<img src=\"").Append(E(slImage)).Append("\" alt=\"\" loading=\"lazy\">");
+                    }
+                    sb.Append("<strong>").Append(E(!string.IsNullOrWhiteSpace(slTitle) ? slTitle : slUrl)).Append("</strong>");
+                    if (!string.IsNullOrWhiteSpace(slDesc))
+                    {
+                        sb.Append("<p>").Append(E(slDesc)).Append("</p>");
+                    }
+                    sb.Append("</a></div>");
+                }
                 break;
             case "mermaid":
                 sb.Append("<pre class=\"raavi-mermaid\" dir=\"ltr\">").Append(E(Attr(n, "source"))).Append("</pre>");
@@ -250,8 +358,36 @@ public sealed class DocumentHtmlRenderer
                 }
 
                 break;
+            case "embed":
+                var provider = Attr(n, "provider") ?? string.Empty;
+                var reference = Attr(n, "reference") ?? string.Empty;
+                var title = Attr(n, "title");
+                var src = EmbedMedia.BuildEmbedSrc(provider, reference);
+                if (src is not null)
+                {
+                    sb.Append("<div class=\"raavi-embed\"><iframe src=\"").Append(E(src)).Append("\" title=\"").Append(E(title ?? provider)).Append("\" loading=\"lazy\" referrerpolicy=\"no-referrer\" sandbox=\"allow-scripts allow-same-origin allow-presentation\" allowfullscreen></iframe></div>");
+                }
+
+                break;
             case "unsupported":
                 sb.Append("<div class=\"raavi-unsupported\"><pre dir=\"ltr\">").Append(E(Attr(n, "source"))).Append("</pre></div>");
+                break;
+            case "tabs":
+                sb.Append("<div class=\"raavi-tabs\" data-active-tab=\"").Append(E(Attr(n, "activeTab") ?? "0")).Append("\">");
+                Children(n, sb, ctx);
+                sb.Append("</div>");
+                break;
+            case "tab":
+                sb.Append("<section class=\"raavi-tab\" data-label=\"").Append(E(Attr(n, "label"))).Append("\">");
+                Children(n, sb, ctx);
+                sb.Append("</section>");
+                break;
+            case "pageProps":
+                sb.Append("<div class=\"raavi-page-props\" style=\"text-align:end\" data-props=\"").Append(E(Attr(n, "props"))).Append("\"></div>");
+                break;
+            case "countdown":
+                sb.Append("<div class=\"raavi-countdown\" data-target=\"").Append(E(Attr(n, "targetDate"))).Append("\">")
+                    .Append(E(Attr(n, "label"))).Append("</div>");
                 break;
             default:
                 // Unknown node types never reach the renderer (validated on save); render nothing rather than guess.
@@ -266,7 +402,7 @@ public sealed class DocumentHtmlRenderer
         sb.Append(close);
     }
 
-    private static void Text(JsonObject n, StringBuilder sb)
+    private static void Text(JsonObject n, StringBuilder sb, Context ctx)
     {
         var text = E(n["text"]!.GetValue<string>());
         if (n["marks"] is not JsonArray marks || marks.Count == 0)
@@ -289,7 +425,7 @@ public sealed class DocumentHtmlRenderer
                 "superscript" => ("<sup>", "</sup>"),
                 "code" => ("<code>", "</code>"),
                 "link" when Attr(m, "href") is { } href && EditorSchema.IsSafeHref(href) =>
-                    LinkOpen(href),
+                    LinkOpen(href, ctx.PathRewrites),
                 "textStyle" => TextStyleOpen(m),
                 "highlight" => Attr(m, "color") is { } bg ? ($"<mark style=\"background-color:{E(bg)}\">", "</mark>") : ("<mark>", "</mark>"),
                 _ => (string.Empty, string.Empty),
@@ -301,9 +437,9 @@ public sealed class DocumentHtmlRenderer
         sb.Append(open).Append(text).Append(string.Concat(close));
     }
 
-    private static (string Open, string Close) LinkOpen(string href)
+    private static (string Open, string Close) LinkOpen(string href, IReadOnlyList<LinkPathRewrites.Rule> rules)
     {
-        var target = LinkPathRewrites.TryRewrite(href, out var absolute) ? absolute : href;
+        var target = LinkPathRewrites.TryRewrite(rules, href, out var absolute) ? absolute : href;
         var blank = target.StartsWith('/') || target.StartsWith('#') ? string.Empty : " target=\"_blank\"";
         return ($"<a href=\"{E(target)}\" rel=\"noopener noreferrer nofollow\"{blank}>", "</a>");
     }

@@ -41,6 +41,38 @@ public static class TenantIsolationMigrationExtensions
             : $"ALTER SECURITY POLICY {PolicyName} {predicates};");
     }
 
+    /// <summary>Like <see cref="AddTenantIsolation"/> but skips tables that already have a filter predicate (manual repairs, idempotent sync migrations).</summary>
+    public static void AddTenantIsolationIfMissing(this MigrationBuilder migrationBuilder, string schema, string table, bool createPolicy = false)
+    {
+        ArgumentNullException.ThrowIfNull(migrationBuilder);
+        var target = $"[{schema}].[{table}]";
+        var tableObjectId = $"OBJECT_ID(N'{target}', N'U')";
+        var predicates = $"""
+            ADD FILTER PREDICATE security.fn_tenant_predicate(TenantId) ON {target},
+            ADD BLOCK PREDICATE security.fn_tenant_predicate(TenantId) ON {target} AFTER INSERT,
+            ADD BLOCK PREDICATE security.fn_tenant_predicate(TenantId) ON {target} AFTER UPDATE
+            """;
+        var alter = createPolicy
+            ? $"CREATE SECURITY POLICY {PolicyName} {predicates} WITH (STATE = ON);"
+            : $"ALTER SECURITY POLICY {PolicyName} {predicates};";
+        // Defer compilation: SQL Server validates ALTER SECURITY POLICY at parse time even inside IF/BEGIN.
+        var execSql = alter.Replace("'", "''", StringComparison.Ordinal);
+        migrationBuilder.Sql($"""
+            IF {tableObjectId} IS NOT NULL
+            AND NOT EXISTS (
+                SELECT 1
+                FROM sys.security_predicates p
+                INNER JOIN sys.security_policies sp ON sp.object_id = p.object_id
+                WHERE p.target_object_id = {tableObjectId}
+                  AND p.predicate_type = 0
+                  AND sp.name = N'TenantIsolation'
+                  AND SCHEMA_NAME(sp.schema_id) = N'security')
+            BEGIN
+                EXEC(N'{execSql}');
+            END
+            """);
+    }
+
     public static void DropTenantIsolation(this MigrationBuilder migrationBuilder, string schema, string table)
     {
         ArgumentNullException.ThrowIfNull(migrationBuilder);
